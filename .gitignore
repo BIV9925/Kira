@@ -34,3 +34,6 @@ Thumbs.db
 # Python helpers
 __pycache__/
 *.pyc
+
+# APK-urile publicate oficial stau în apk/
+!apk/*.apk

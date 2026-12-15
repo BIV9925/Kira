@@ -7,6 +7,15 @@ nu trimite lista de aplicații, fișierele sau mesajele utilizatorului nicăieri
 
 Versiunea curentă: **2.1.4** · Android 8.0+ (minSdk 26, targetSdk 34) · pachet `com.kira.mobile`
 
+## Descărcare
+**[Kira-2.1.4.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.1.4.apk)** · pachet `com.kira.mobile`, versiunea 2.1.4
+
+SHA-256: `24d6bbbc74aa98ad9add20aa9c119a9e665130474f68dec7b25686953556752f`
+(verifici cu `sha256sum Kira-2.1.4.apk`; amprenta e și în [`apk/SHA256SUMS.txt`](apk/SHA256SUMS.txt)).
+
+APK-ul este semnat cu o cheie de dezvoltare (debug), deci Android îl poate trata ca pe o aplicație de test.
+Dacă o versiune viitoare va fi semnată cu o cheie de release, va trebui să dezinstalezi această versiune înainte.
+
 ## Ce face
 | Funcție | Cum funcționează | Internet? |
 |---|---|---|
@@ -25,7 +34,7 @@ Versiunea curentă: **2.1.4** · Android 8.0+ (minSdk 26, targetSdk 34) · pache
 Mai multe detalii despre ce date pleacă din telefon (și ce nu pleacă niciodată): **[PRIVACY.md](PRIVACY.md)**.
 
 ## Compilare
-Kira nu are un APK publicat: îl compilezi singur, de exemplu pe telefon în Termux cu Debian.
+Poți și să compilezi singur, de exemplu pe telefon în Termux cu Debian.
 ```bash
 git clone https://github.com/BIV9925/Kira.git
 cd Kira
@@ -70,6 +79,8 @@ No account, no analytics, and it never uploads your app list, files or messages.
 - **Optional online checks, with your own API keys:** Google Safe Browsing v5 (only a 4-byte hash prefix of the URL is sent),
   VirusTotal (only the file's SHA-256 fingerprint is sent, never the file), signature list downloads from HaGeZi and
   abuse.ch (MalwareBazaar, URLhaus, ThreatFox). See [PRIVACY.md](PRIVACY.md).
+
+**Download:** [Kira-2.1.4.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.1.4.apk) (debug-signed), SHA-256 `24d6bbbc74aa98ad9add20aa9c119a9e665130474f68dec7b25686953556752f`.
 
 **Build:** `bash build-termux-debian.sh` in Termux/Debian or any Debian/Ubuntu machine (OpenJDK 17+, Gradle 8.13+,
 Android SDK platform 34). Details in [BUILD.md](BUILD.md) (Romanian).
