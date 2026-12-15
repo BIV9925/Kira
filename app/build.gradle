@@ -10,13 +10,14 @@ android {
         applicationId 'com.kira.mobile'
         minSdk 26
         targetSdk 34
-        versionCode 214
-        versionName '2.1.4'
+        versionCode 215
+        versionName '2.1.5'
     }
 
     // Release signing: one private key, kept safe and reused for every update.
-    // Set in ~/.gradle/gradle.properties (never commit it):
-    //   KIRA_STORE_FILE=/root/kira-release.jks  KIRA_STORE_PASSWORD=…  KIRA_KEY_ALIAS=kira  KIRA_KEY_PASSWORD=…
+    // build-termux-debian.sh passes these from ~/chei/kira-release.jks and a password typed at build time
+    // (as ORG_GRADLE_PROJECT_* environment variables, never written to disk). Older alternative, never commit it:
+    //   ~/.gradle/gradle.properties with KIRA_STORE_FILE, KIRA_STORE_PASSWORD, KIRA_KEY_ALIAS, KIRA_KEY_PASSWORD
     signingConfigs {
         release {
             if (project.hasProperty('KIRA_STORE_FILE')) {
@@ -37,6 +38,12 @@ android {
             debuggable false
             if (project.hasProperty('KIRA_STORE_FILE')) signingConfig signingConfigs.release
         }
+    }
+
+    // Release lint needs extra downloads and is slow on a phone; the code is the same as the debug build.
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
     }
 
     compileOptions {

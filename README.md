@@ -13,8 +13,17 @@ Versiunea curentă: **2.1.4** · Android 8.0+ (minSdk 26, targetSdk 34) · pache
 SHA-256: `24d6bbbc74aa98ad9add20aa9c119a9e665130474f68dec7b25686953556752f`
 (verifici cu `sha256sum Kira-2.1.4.apk`; amprenta e și în [`apk/SHA256SUMS.txt`](apk/SHA256SUMS.txt)).
 
-APK-ul este semnat cu o cheie de dezvoltare (debug), deci Android îl poate trata ca pe o aplicație de test.
-Dacă o versiune viitoare va fi semnată cu o cheie de release, va trebui să dezinstalezi această versiune înainte.
+APK-ul 2.1.4 este semnat cu o cheie de dezvoltare (debug). **De la 2.1.5, Kira este semnată cu cheia de release a autorului.**
+
+### Ai instalat 2.1.4 sau mai veche? Dezinstalează o singură dată
+Android acceptă o actualizare doar dacă e semnată cu aceeași cheie ca aplicația instalată. Versiunile până la 2.1.4
+erau semnate cu o cheie debug, iar 2.1.5 cu cheia de release, deci actualizarea directă dă eroarea
+„Aplicația nu a fost instalată” / „pachetul intră în conflict”. Pașii, o singură dată:
+1. (opțional) notează setările și cheile API pe care le-ai pus în Kira; lista de carantină și istoricul se pierd;
+2. dezinstalează Kira (Setări › Aplicații › Kira › Dezinstalează);
+3. instalează 2.1.5. În Obtainium: șterge Kira din listă și adaug-o din nou (sau „Reinstalează”).
+
+De aici încolo, toate actualizările se instalează normal, peste versiunea existentă.
 
 ## Ce face
 | Funcție | Cum funcționează | Internet? |
@@ -43,7 +52,7 @@ bash build-termux-debian.sh
 Cerințe, pași completi, compilare fără Gradle și semnare release: **[BUILD.md](BUILD.md)**.
 
 ## Istoric
-Ce s-a schimbat în fiecare versiune (2.0.0 – 2.1.4): **[CHANGELOG.md](CHANGELOG.md)**.
+Ce s-a schimbat în fiecare versiune (2.0.0 – 2.1.5): **[CHANGELOG.md](CHANGELOG.md)**.
 
 ## Limitări (oneste)
 - Fără cheie MalwareBazaar, baza conține doar semnătura de test EICAR pentru fișiere; detecția aplicațiilor se bazează pe reguli și comportament. Cu cheia (gratuită), se adaugă semnături noi la fiecare actualizare.
@@ -79,6 +88,9 @@ No account, no analytics, and it never uploads your app list, files or messages.
 - **Optional online checks, with your own API keys:** Google Safe Browsing v5 (only a 4-byte hash prefix of the URL is sent),
   VirusTotal (only the file's SHA-256 fingerprint is sent, never the file), signature list downloads from HaGeZi and
   abuse.ch (MalwareBazaar, URLhaus, ThreatFox). See [PRIVACY.md](PRIVACY.md).
+
+**Signing:** from 2.1.5 Kira is signed with the author's release key. If you have 2.1.4 or older (debug-signed),
+uninstall it once before installing 2.1.5; later updates install normally.
 
 **Download:** [Kira-2.1.4.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.1.4.apk) (debug-signed), SHA-256 `24d6bbbc74aa98ad9add20aa9c119a9e665130474f68dec7b25686953556752f`.
 

@@ -50,23 +50,51 @@ print('SQLite OK: %d domenii, %d semnături de fișiere' % (db.execute('SELECT C
 PY
 
 echo "[2/4] Compilez Kira"
-# Versiune release (semnată cu cheia ta) dacă există ~/.gradle/gradle.properties cu KIRA_STORE_FILE; altfel debug.
-if grep -qs '^KIRA_STORE_FILE=' "$HOME/.gradle/gradle.properties"; then
+# Semnare release cu cheia ta. Cheia și parola NU stau niciodată în depozit.
+#  - cheia: KIRA_KEYSTORE=/cale/catre/cheie.jks, altfel ~/chei/kira-release.jks dacă există
+#  - parola: KIRA_KEYSTORE_PASS (opțional); altfel scriptul o cere de la tastatură (nu se vede pe ecran)
+#  - alias: KIRA_KEY_ALIAS (implicit: kira)
+# Varianta veche cu ~/.gradle/gradle.properties (KIRA_STORE_FILE=…) funcționează în continuare.
+KS="${KIRA_KEYSTORE:-}"
+[ -z "$KS" ] && [ -f "$HOME/chei/kira-release.jks" ] && KS="$HOME/chei/kira-release.jks"
+if [ -n "$KS" ]; then
+  [ -f "$KS" ] || fail "Cheia de semnare nu există: $KS"
+  command -v keytool >/dev/null || fail "keytool lipsește (vine cu OpenJDK)."
+  ALIAS="${KIRA_KEY_ALIAS:-kira}"
+  if [ -z "${KIRA_KEYSTORE_PASS:-}" ]; then
+    read -r -s -p "Parola cheii Kira ($KS): " KIRA_KEYSTORE_PASS; echo
+  fi
+  export KIRA_KEYSTORE_PASS
+  keytool -list -keystore "$KS" -storepass:env KIRA_KEYSTORE_PASS -alias "$ALIAS" >/dev/null 2>&1 \
+    || fail "Parolă greșită sau cheia nu conține aliasul „$ALIAS”."
+  # Parola ajunge la Gradle doar prin mediul procesului (nu pe disc, nu în linia de comandă).
+  export ORG_GRADLE_PROJECT_KIRA_STORE_FILE="$KS" ORG_GRADLE_PROJECT_KIRA_KEY_ALIAS="$ALIAS"
+  export ORG_GRADLE_PROJECT_KIRA_STORE_PASSWORD="$KIRA_KEYSTORE_PASS" ORG_GRADLE_PROJECT_KIRA_KEY_PASSWORD="${KIRA_KEY_PASS:-$KIRA_KEYSTORE_PASS}"
+  echo "Semnez cu cheia ta: $KS (alias $ALIAS)"
+  TASK=assembleRelease; APK="$ROOT/app/build/outputs/apk/release/app-release.apk"; KIND=release
+elif grep -qs '^KIRA_STORE_FILE=' "$HOME/.gradle/gradle.properties"; then
   TASK=assembleRelease; APK="$ROOT/app/build/outputs/apk/release/app-release.apk"; KIND=release
 else
   TASK=assembleDebug; APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"; KIND=debug
-  echo "Notă: compilez varianta debug. Pentru o aplicație semnată „de încredere” vezi README › Semnare release."
+  echo "ATENȚIE: nu am găsit cheia ta (~/chei/kira-release.jks). Compilez varianta DEBUG: doar pentru teste, NU o publica."
 fi
 gradle --no-daemon --stacktrace -Pandroid.aapt2FromMavenOverride="$AAPT2_BIN" clean $TASK
 
 [ -s "$APK" ] || fail "Gradle nu a generat APK-ul."
 echo "[3/4] Verific APK-ul"
 APKSIGNER=""; for c in "$ANDROID_HOME"/build-tools/*/apksigner; do [ -x "$c" ] && APKSIGNER="$c"; done
-if [ -n "$APKSIGNER" ]; then "$APKSIGNER" verify "$APK" || fail "Semnătura APK nu este validă."; fi
+if [ -n "$APKSIGNER" ]; then
+  "$APKSIGNER" verify "$APK" || fail "Semnătura APK nu este validă."
+  CERTS="$("$APKSIGNER" verify --print-certs "$APK")"
+  echo "$CERTS" | grep -E "certificate (DN|SHA-256 digest)" || true
+  if [ "$KIND" = release ] && echo "$CERTS" | grep -q "CN=Android Debug"; then
+    fail "APK-ul release este semnat cu cheia DEBUG. Nu-l publica."
+  fi
+fi
 
 echo "[4/4] Copiez APK-ul"
 VERSION=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" app/build.gradle)
 mkdir -p build-output
 cp -f "$APK" "build-output/Kira-$VERSION-$KIND.apk"
-[ -d /sdcard/Download ] && cp -f "$APK" "/sdcard/Download/Kira-$VERSION.apk" || true
+for d in /mnt/dl /sdcard/Download; do [ -d "$d" ] && cp -f "$APK" "$d/Kira-$VERSION.apk" && echo "Copiat în $d/Kira-$VERSION.apk" && break; done || true
 echo "GATA: build-output/Kira-$VERSION-$KIND.apk"

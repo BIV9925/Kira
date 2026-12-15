@@ -2,6 +2,12 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 2.1.5
+- **Semnată cu cheia de release a autorului**, nu cu cheia debug. Cine are 2.1.4 sau mai veche trebuie să dezinstaleze o singură dată (vezi README); actualizările următoare se instalează normal.
+- `build-termux-debian.sh` folosește automat cheia din `~/chei/kira-release.jks`, cere parola la tastatură (nu o scrie pe disc), verifică parola înainte de compilare și refuză un APK „release” semnat cu cheia debug. Fără cheie compilează debug, cu avertisment.
+- `tools/build-without-gradle.sh` folosește aceeași cheie; parolele nu mai apar în linia de comandă.
+- Lint-ul de release este oprit la compilare (cerea descărcări în plus și era lent pe telefon).
+
 ## 2.1.4
 - **Blocarea pe GrapheneOS.** Aplicațiile din magazinul GrapheneOS / Accrescent / Droid-ify nu erau recunoscute ca „din magazin”, deci fiecare era citită complet. Motorul de reguli crea un text temporar de 1 MB pentru fiecare bucată citită, iar memoria cache a scanării se rescria pe disc după fiecare aplicație (SharedPreferences). Android face ecranul să aștepte după aceste scrieri, de unde blocarea și butonul „Oprește” care nu răspundea. Acum: automat Aho-Corasick pe octeți (fără texte temporare, testat identic cu metoda veche), buffer reutilizabil, cache într-un fișier propriu scris în loturi din fundal, magazinele GrapheneOS adăugate, iar „Oprește scanarea” oprește și în mijlocul unui fișier.
 - **Scanare manuală (EICAR):** mesaje exacte („fișierul nu mai există”, „Android a refuzat accesul”, „eroare internă: tip”). Dacă legătura din selector nu merge și Kira are acces la toate fișierele, fișierul e citit direct de pe disc.
