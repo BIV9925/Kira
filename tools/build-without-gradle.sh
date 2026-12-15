@@ -38,13 +38,26 @@ cp "$W/base.apk" "$W/unsigned.apk"
 
 echo "[4/5] Aliniere + semnare"
 zipalign -f -p 4 "$W/unsigned.apk" "$W/aligned.apk"
-KS="${KIRA_KEYSTORE:-$HOME/.android/kira-debug.keystore}"
-if [ ! -f "$KS" ]; then
-  mkdir -p "$(dirname "$KS")"
-  keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias kira -keyalg RSA -keysize 3072 \
-    -validity 10000 -dname "CN=Kira Debug, O=Kira" >/dev/null 2>&1
+KS="${KIRA_KEYSTORE:-}"
+[ -z "$KS" ] && [ -f "$HOME/chei/kira-release.jks" ] && KS="$HOME/chei/kira-release.jks"
+if [ -n "$KS" ]; then
+  # Cheia ta de release: parola se cere la tastatură dacă nu e dată în KIRA_KEYSTORE_PASS.
+  [ -f "$KS" ] || { echo "EROARE: cheia nu există: $KS" >&2; exit 1; }
+  if [ -z "${KIRA_KEYSTORE_PASS:-}" ]; then read -r -s -p "Parola cheii Kira ($KS): " KIRA_KEYSTORE_PASS; echo; fi
+  export KIRA_KEYSTORE_PASS
+else
+  # Fără cheia ta: cheie de test locală (DEBUG, doar pentru teste, nu pentru publicare).
+  KS="$HOME/.android/kira-debug.keystore"
+  if [ ! -f "$KS" ]; then
+    mkdir -p "$(dirname "$KS")"
+    keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias kira -keyalg RSA -keysize 3072 \
+      -validity 10000 -dname "CN=Kira Debug, O=Kira" >/dev/null 2>&1
+  fi
+  export KIRA_KEYSTORE_PASS=android
+  echo "ATENȚIE: semnez cu o cheie de TEST. Nu publica acest APK."
 fi
 APK="$OUT/Kira-$VERSION.apk"
-apksigner sign --ks "$KS" --ks-pass pass:${KIRA_KS_PASS:-android} --ks-key-alias kira --min-sdk-version 26 --out "$APK" "$W/aligned.apk"
+apksigner sign --ks "$KS" --ks-pass env:KIRA_KEYSTORE_PASS --key-pass env:KIRA_KEYSTORE_PASS \
+  --ks-key-alias "${KIRA_KEY_ALIAS:-kira}" --min-sdk-version 26 --out "$APK" "$W/aligned.apk"
 apksigner verify "$APK"
 echo "[5/5] Gata: $APK ($(du -h "$APK" | cut -f1))"

@@ -37,23 +37,37 @@ bash build-termux-debian.sh
 ```
 APK-ul ajunge în `build-output/` și este copiat și în `/sdcard/Download/`.
 
-## Semnare release (aplicație „de încredere”)
-Varianta debug e semnată cu o cheie de test, iar Android/Play Protect o tratează ca pe o aplicație de dezvoltare. Pentru o aplicație
-semnată ca un produs final, creează O SINGURĂ DATĂ o cheie și păstreaz-o (fără ea nu mai poți publica actualizări):
+## Semnare release (cheia ta)
+Varianta debug e semnată cu o cheie de test, publică pentru oricine, iar Android/Play Protect o tratează ca pe o aplicație
+de dezvoltare. Versiunile publicate (de la 2.1.5) sunt semnate cu o cheie de release creată **o singură dată**, pe telefon.
+Fără ea nu mai poți publica actualizări, iar cine o are poate publica „actualizări” false. Deci: nu o pierde și nu o da nimănui.
+
+**1. Creează cheia (o singură dată, în Debian):**
 ```bash
-keytool -genkeypair -v -keystore ~/kira-release.jks -alias kira -keyalg RSA -keysize 4096 -validity 10000
-cat >> ~/.gradle/gradle.properties <<EOT
-KIRA_STORE_FILE=/root/kira-release.jks
-KIRA_STORE_PASSWORD=parola_ta
-KIRA_KEY_ALIAS=kira
-KIRA_KEY_PASSWORD=parola_ta
-EOT
-bash build-termux-debian.sh     # produce build-output/Kira-<versiune>-release.apk
+mkdir -p ~/chei && chmod 700 ~/chei
+keytool -genkeypair -v -storetype PKCS12 -keystore ~/chei/kira-release.jks -alias kira \
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Kira, O=BIV9925"
+chmod 600 ~/chei/kira-release.jks
 ```
+`keytool` cere de două ori o parolă (nu se vede când scrii). Folosește o parolă lungă și notează-o într-un manager de parole.
+
+**2. Compilează:** `bash build-termux-debian.sh`. Scriptul găsește singur `~/chei/kira-release.jks`, îți cere parola,
+compilează varianta release și verifică să nu fie semnată cu cheia debug. Rezultat: `build-output/Kira-<versiune>-release.apk`
+(copiat și în Download). Opțional: `KIRA_KEYSTORE=/altă/cale.jks`, `KIRA_KEY_ALIAS`, `KIRA_KEYSTORE_PASS`.
+Dacă cheia lipsește, scriptul compilează varianta debug și te avertizează să nu o publici.
+
+**3. Backup:** păstrează copii ale fișierului `kira-release.jks` în cel puțin două locuri în afara telefonului
+(stick USB / calculator și un cloud). Fișierul e protejat de parolă, dar parola nu o ține lângă el.
+
+**Nu pune niciodată cheia (`.jks`), parola sau `~/.gradle/gradle.properties` în depozit sau în chat.**
+`.gitignore` blochează `*.jks`, `*.keystore`, `*.p12`, `*.pem`, `*.key`. Ține cheia în `~/chei`, nu în folderul `Kira`.
+
+(Varianta mai veche cu parola scrisă în `~/.gradle/gradle.properties`, `KIRA_STORE_FILE=…`, funcționează în continuare,
+dar parola stă atunci pe disc în clar.)
+
 Kira nu folosește permisiunile pe care Play Protect le blochează la instalare (SMS, Accesibilitate, citirea notificărilor).
 Pentru încredere maximă, aplicația poate fi publicată pe Google Play sau F-Droid; acolo trece prin verificarea magazinului.
 
-**Nu pune niciodată cheia (`.jks`), parolele sau `gradle.properties` din `~/.gradle` în depozit.** Fișierul `.gitignore` le exclude deja.
 
 ## Test rapid
 1. Creează un fișier text care conține exact șirul EICAR (vezi eicar.org) și scanează-l din „Fișiere” → trebuie să apară MALWARE.
