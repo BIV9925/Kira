@@ -1,0 +1,57 @@
+# Confidențialitate – ce pleacă din telefon
+
+*[English below](#english)*
+
+Kira este gândită să funcționeze **fără internet**. Scanarea aplicațiilor, a fișierelor și a linkurilor se face pe telefon,
+cu baza de semnături inclusă în aplicație. Kira nu are cont, nu are statistici (analytics), nu are reclame și nu are
+un server propriu. Autorul Kira nu primește nicio dată de la aplicație.
+
+## Ce NU pleacă niciodată din telefon
+- lista aplicațiilor instalate;
+- fișierele tale sau conținutul lor;
+- mesajele sau textul pe care îl lipești pentru verificare;
+- linkurile complete pe care le verifici;
+- istoricul scanărilor (este doar local și îl poți șterge din aplicație);
+- site-urile pe care le vizitezi când e pornit filtrul web.
+
+## Ce poate pleca, doar dacă pornești funcția respectivă
+Toate funcțiile de mai jos sunt **oprite implicit** și folosesc **cheile tale** (gratuite), introduse de tine în Setări.
+Cheile rămân pe telefon și sunt trimise doar serviciului căruia îi aparțin.
+
+| Funcție | Unde | Ce se trimite | Ce NU se trimite |
+|---|---|---|---|
+| Verificare online a linkurilor | Google Safe Browsing v5 (`safebrowsing.googleapis.com`) | Primii **4 octeți** din hash-ul SHA-256 al adresei normalizate, plus cheia ta Google. Comparația finală se face pe telefon. | Linkul, mesajul, domeniul în clar |
+| Verificare VirusTotal | VirusTotal (`www.virustotal.com`) | **Amprenta SHA-256** a fișierului sau a APK-ului ales de tine, plus cheia ta VirusTotal. Doar când apeși butonul. | Fișierul, numele lui, lista de aplicații |
+| Actualizare semnături | abuse.ch: MalwareBazaar, URLhaus, ThreatFox (`*.abuse.ch`) | Cererea de descărcare a listelor publice întregi, cu cheia ta abuse.ch (Auth-Key). | Orice informație despre telefon sau despre fișierele tale |
+| Actualizare semnături | HaGeZi DNS Blocklists (`raw.githubusercontent.com`) | Doar cererea de descărcare a listelor publice. | Orice informație despre tine |
+| „Află destinația” (linkuri scurtate) | Serviciul de scurtare din link (de ex. bit.ly) | O cerere `HEAD` la linkul scurtat, doar când apeși butonul, ca să afli unde duce. Site-ul final nu este deschis. | Mesajul în care era linkul |
+| Filtru web | DNS-ul normal al rețelei tale | Întrebările DNS obișnuite pentru site-urile care nu sunt blocate (exact ce ar trimite telefonul și fără Kira). | Istoricul; Kira nu-l salvează |
+
+Ca la orice conexiune la internet, serviciile de mai sus văd adresa IP a telefonului în momentul cererii.
+Fiecare are propria politică de confidențialitate: Google, VirusTotal (Google), abuse.ch, GitHub.
+
+## Permisiuni
+Kira **nu** cere acces la SMS, la notificări sau la Accesibilitate. „Acces la toate fișierele” este opțional și e folosit
+doar pentru scanarea memoriei și verificarea automată a descărcărilor. Codul este public în acest depozit, deci oricine
+poate verifica ce face aplicația.
+
+---
+
+<a id="english"></a>
+## English – what leaves the phone
+
+Kira works **offline**. Apps, files and links are scanned on the device against the bundled signature database.
+There is no account, no analytics, no ads and no Kira server; the author receives no data from the app.
+
+**Never sent:** your installed app list, your files or their contents, the messages or text you paste, full URLs you check,
+your local scan history, or the sites you visit while the web filter is on.
+
+**Sent only if you turn the feature on (all off by default, using your own API keys):**
+- **Google Safe Browsing v5:** only a 4-byte prefix of the SHA-256 hash of the normalized URL, plus your API key. Matching is done on the phone.
+- **VirusTotal:** only the SHA-256 fingerprint of a file/APK you pick, plus your API key, when you tap the button. Never the file.
+- **Signature updates:** downloads of whole public lists from abuse.ch (MalwareBazaar, URLhaus, ThreatFox, with your Auth-Key)
+  and HaGeZi (via raw.githubusercontent.com). Nothing about you or your device is sent.
+- **"Find destination" for short links:** a single HEAD request to the URL shortener, only when you tap it.
+- **Web filter:** a local DNS-only VPN; non-blocked queries go to your network's normal DNS server. No browsing log is kept.
+
+These services see your IP address when a request is made, as with any internet connection.

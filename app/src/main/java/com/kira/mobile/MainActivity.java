@@ -1,0 +1,1168 @@
+package com.kira.mobile;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Environment;
+import android.provider.Settings;
+import android.text.format.DateFormat;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.CompoundButton;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.io.File;
+import java.io.InputStream;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+public final class MainActivity extends Activity {
+    static final String EXTRA_TAB = "tab";
+    private static final int REQ_TREE = 1, REQ_FILE = 2, REQ_IMPORT = 3, REQ_RESTORE = 4, REQ_PERMS = 5, REQ_VPN = 6;
+
+    private Ui ui;
+    private LinearLayout content;
+    private ScrollView scroll;
+    private final List<LinearLayout> navButtons = new ArrayList<LinearLayout>();
+    private PrivacyAudit.Result privacy;
+    private String tab = "home";
+    private boolean ready;
+
+    // state kept across tab switches (scans themselves live in ScanEngine, outside the screen)
+    private final List<Verdict> linkResults = new ArrayList<Verdict>();
+    private String pendingLinkText;
+    private volatile boolean updating, singleBusy, statsLoading, privacyLoading;
+    private String singleStatus = "";
+    private String pendingRestoreId;
+    private String renderedSig = "";
+    private long lastRerender;
+    private boolean rerenderQueued;
+    private final ScanEngine.Listener scanListener = new ScanEngine.Listener() {
+        @Override public void onScanChanged() { onScanStateChanged(); }
+    };
+
+    // live views of the current page
+    private ProgressBar progress;
+    private TextView status;
+
+    @Override protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        ui = new Ui(this);
+        getWindow().setStatusBarColor(Ui.BG);
+        getWindow().setNavigationBarColor(Ui.BG);
+        buildShell();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_PERMS);
+        Notifier.ensureChannels(this);
+        showLoading();
+        Workers.MISC.execute(new Runnable() {
+            @Override public void run() {
+                KiraDatabase.get(MainActivity.this);       // installs bundled signatures on first run / after an update
+                ContentRules.get(MainActivity.this);
+                KiraJobService.schedule(MainActivity.this);
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        ready = true;                      // the screen is usable right away; the checks below run in their own rooms
+                        if (GuardService.guardWanted(MainActivity.this)) GuardService.start(MainActivity.this);
+                        handleIntent(getIntent());
+                    }
+                });
+                if (!ScanEngine.APPS.running) Workers.APPS.execute(new Runnable() {
+                    @Override public void run() {
+                        final List<Verdict> newThreats = KiraJobService.scanChangedApps(MainActivity.this, false);
+                        if (newThreats.isEmpty()) return;
+                        Prefs.of(MainActivity.this).edit().putInt("last_threats", newThreats.size()).apply();
+                        ui(new Runnable() { @Override public void run() { if ("home".equals(tab)) rerender(); } });
+                    }
+                });
+            }
+        });
+    }
+
+    /** Re-draws the current tab without jumping back to the top. */
+    private void rerender() {
+        final int y = scroll.getScrollY();
+        show(tab);
+        scroll.post(new Runnable() { @Override public void run() { scroll.scrollTo(0, y); } });
+    }
+
+    private String scanSig() {
+        ScanEngine.Job j = "files".equals(tab) ? ScanEngine.FILES : ScanEngine.APPS;
+        return tab + "|" + j.running + "|" + j.snapshot().size() + "|" + j.summary;
+    }
+
+    /** Called (on the screen thread, throttled) whenever a background scan makes progress. */
+    private void onScanStateChanged() {
+        if (!ready) return;
+        if ("apps".equals(tab) || "files".equals(tab)) {
+            String sig = scanSig();
+            if (!sig.equals(renderedSig)) {
+                // at most ~1 redraw a second while a scan finds things; the screen stays responsive
+                long now = android.os.SystemClock.uptimeMillis();
+                if (now - lastRerender >= 900) { lastRerender = now; rerender(); }
+                else if (!rerenderQueued) {
+                    rerenderQueued = true;
+                    scroll.postDelayed(new Runnable() { @Override public void run() {
+                        rerenderQueued = false; lastRerender = android.os.SystemClock.uptimeMillis();
+                        if (!scanSig().equals(renderedSig)) rerender();
+                    } }, 900 - (now - lastRerender));
+                }
+                return;
+            }
+            ScanEngine.Job j = "files".equals(tab) ? ScanEngine.FILES : ScanEngine.APPS;
+            if (j.running && status != null) { status.setText(j.progress); if (progress != null) progress.setVisibility(View.VISIBLE); }
+        }
+    }
+
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (level >= TRIM_MEMORY_RUNNING_LOW) { privacy = null; if (linkResults.size() > 20) linkResults.clear(); }
+    }
+
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); if (ready) handleIntent(intent); }
+
+    @Override protected void onResume() { super.onResume(); ScanEngine.addListener(scanListener); if (ready) rerender(); }
+
+    @Override protected void onPause() { ScanEngine.removeListener(scanListener); super.onPause(); }
+
+    // Scans are NOT stopped here: they belong to ScanEngine and continue in the background.
+    @Override protected void onDestroy() { ScanEngine.removeListener(scanListener); super.onDestroy(); }
+
+    private void handleIntent(Intent i) {
+        String target = i == null ? null : i.getStringExtra(EXTRA_TAB);
+        if (i != null && Intent.ACTION_PROCESS_TEXT.equals(i.getAction())) {
+            CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
+            pendingLinkText = t == null ? null : t.toString();
+            setIntent(new Intent());
+            show("links");
+            return;
+        }
+        if (i != null && Intent.ACTION_SEND.equals(i.getAction())) {
+            String type = i.getType() == null ? "" : i.getType();
+            Uri stream = i.getParcelableExtra(Intent.EXTRA_STREAM);
+            if (type.startsWith("text/") && stream == null) {
+                pendingLinkText = i.getStringExtra(Intent.EXTRA_TEXT);
+                target = "links";
+            } else if (stream != null) {
+                show("files");
+                scanSingleFile(stream);
+                setIntent(new Intent());
+                return;
+            }
+            setIntent(new Intent());
+        } else if (i != null && Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null) {
+            show("files");
+            scanSingleFile(i.getData());
+            setIntent(new Intent());
+            return;
+        }
+        show(target == null ? tab : target);
+    }
+
+    // ------------------------------------------------------------------ shell
+
+    private void buildShell() {
+        LinearLayout root = ui.column();
+        root.setBackgroundColor(Ui.BG);
+        root.setFitsSystemWindows(true);
+
+        LinearLayout header = ui.row();
+        header.setPadding(ui.dp(18), ui.dp(14), ui.dp(18), ui.dp(6));
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.mipmap.ic_launcher);
+        header.addView(logo, new LinearLayout.LayoutParams(ui.dp(40), ui.dp(40)));
+        LinearLayout names = ui.column();
+        names.setPadding(ui.dp(12), 0, 0, 0);
+        names.addView(ui.title("Kira"));
+        names.addView(ui.muted("Antivirus offline · datele rămân pe telefon"));
+        header.addView(names);
+        root.addView(header);
+
+        scroll = new ScrollView(this);
+        content = ui.column();
+        content.setPadding(ui.dp(16), ui.dp(8), ui.dp(16), ui.dp(24));
+        scroll.addView(content);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        LinearLayout nav = ui.row();
+        nav.setBackgroundColor(Ui.CARD);
+        nav.setPadding(ui.dp(4), ui.dp(4), ui.dp(4), ui.dp(4));
+        String[][] tabs = {{"home", "Acasă"}, {"apps", "Aplicații"}, {"files", "Fișiere"}, {"links", "Linkuri"}, {"settings", "Setări"}};
+        int[] icons = {R.drawable.ic_nav_home, R.drawable.ic_nav_apps, R.drawable.ic_nav_files, R.drawable.ic_nav_links, R.drawable.ic_nav_settings};
+        for (int k = 0; k < tabs.length; k++) {
+            final String[] t = tabs[k];
+            LinearLayout item = ui.column();
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(0, ui.dp(6), 0, ui.dp(6));
+            item.setTag(t[0]);
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(icons[k]);
+            item.addView(icon, new LinearLayout.LayoutParams(ui.dp(24), ui.dp(24)));
+            TextView label = ui.text(t[1], 12, Ui.MUTED);
+            label.setGravity(Gravity.CENTER);
+            item.addView(label);
+            item.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (ready) show(t[0]); } });
+            nav.addView(item, new LinearLayout.LayoutParams(0, -2, 1f));
+            navButtons.add(item);
+        }
+        root.addView(nav);
+        setContentView(root);
+    }
+
+    private void showLoading() {
+        content.removeAllViews();
+        LinearLayout c = ui.card();
+        c.addView(ui.heading("Se pregătește baza de semnături…"));
+        ProgressBar p = ui.progress(); p.setVisibility(View.VISIBLE);
+        c.addView(p);
+        content.addView(c);
+    }
+
+    private void show(String t) {
+        tab = t;
+        for (LinearLayout b : navButtons) {
+            boolean on = t.equals(b.getTag());
+            ((ImageView) b.getChildAt(0)).setColorFilter(on ? Ui.ACCENT : Ui.MUTED);
+            TextView l = (TextView) b.getChildAt(1);
+            l.setTextColor(on ? Ui.ACCENT : Ui.MUTED);
+            l.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        }
+        content.removeAllViews();
+        progress = null; status = null;
+        if ("apps".equals(t)) pageApps();
+        else if ("files".equals(t)) pageFiles();
+        else if ("links".equals(t)) pageLinks();
+        else if ("settings".equals(t)) pageSettings();
+        else pageHome();
+        renderedSig = scanSig();
+        scroll.scrollTo(0, 0);
+    }
+
+    // ------------------------------------------------------------------ home
+
+    private void pageHome() {
+        final List<Verdict> threats = FindingsStore.threats(this);
+        int warn = FindingsStore.warnings(this);
+        long last = Prefs.of(this).getLong("last_scan", 0);
+
+        LinearLayout hero = ui.card();
+        String head = last == 0 ? "Fă prima scanare" : threats.isEmpty() ? "Telefonul tău este protejat" : "Atenție: " + threats.size() + (threats.size() == 1 ? " amenințare" : " amenințări");
+        TextView h = ui.text(head, 22, last == 0 ? Ui.TEXT : threats.isEmpty() ? Ui.GREEN : Ui.RED);
+        h.setTypeface(Typeface.DEFAULT_BOLD);
+        hero.addView(h);
+        hero.addView(ui.muted(last == 0 ? "Nicio scanare completă încă." : "Ultima scanare: " + DateFormat.format("dd.MM.yyyy HH:mm", last)));
+        if (!threats.isEmpty())
+            hero.addView(ui.chip("Vezi amenințările (" + threats.size() + ")  ›", Ui.RED, new View.OnClickListener() {
+                @Override public void onClick(View v) { findingsDialog(threats, "Amenințări găsite"); }
+            }));
+        if (warn > 0)
+            hero.addView(ui.chip(warn + " de urmărit  ›", Ui.AMBER, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    List<Verdict> w = new ArrayList<Verdict>();
+                    for (Verdict x : FindingsStore.all(MainActivity.this)) if (x.level == Verdict.Level.INFO) w.add(x);
+                    findingsDialog(w, "De urmărit");
+                }
+            }));
+        hero.addView(ui.button("Scanează telefonul", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { ScanEngine.startApps(MainActivity.this, Prefs.of(MainActivity.this).getBoolean("scan_system", false)); show("apps"); }
+        }));
+        LinearLayout quick = ui.row();
+        Button f = ui.button("Fișiere", false, new View.OnClickListener() { @Override public void onClick(View v) { show("files"); } });
+        Button l = ui.button("Verifică link", false, new View.OnClickListener() { @Override public void onClick(View v) { show("links"); } });
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, -2, 1f);
+        half.setMargins(0, ui.dp(6), ui.dp(4), 0);
+        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, -2, 1f);
+        half2.setMargins(ui.dp(4), ui.dp(6), 0, 0);
+        quick.addView(f, half); quick.addView(l, half2);
+        hero.addView(quick);
+        content.addView(hero);
+
+        // ---- scores
+        final HealthScore hs = HealthScore.compute(this);
+        LinearLayout scores = ui.row();
+        LinearLayout healthTile = ui.scoreTile("Sănătate", hs.score, "atinge pentru detalii", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { simpleDialog("Scor de sănătate: " + hs.score + "/100", join(hs.lines, "\n")); }
+        });
+        final int pScore = privacy == null ? -1 : privacy.score;
+        LinearLayout privTile = ui.scoreTile("Confidențialitate", pScore < 0 ? 0 : pScore,
+            privacy == null ? "se calculează…" : privacy.heavy.size() + " aplicații cer prea mult", privacy == null, new View.OnClickListener() {
+                @Override public void onClick(View v) { if (privacy != null) privacyDialog(); }
+            });
+        // 2.1.1: baseline alignment (the LinearLayout default) pushed one tile above the row and clipped its top border.
+        scores.setBaselineAligned(false);
+        scores.setGravity(Gravity.TOP);
+        scores.setPadding(0, ui.dp(2), 0, 0);
+        scores.setClipToPadding(false);
+        scores.setClipChildren(false);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, -1, 1f); lp1.setMargins(0, 0, ui.dp(6), ui.dp(12));
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, -1, 1f); lp2.setMargins(ui.dp(6), 0, 0, ui.dp(12));
+        scores.addView(healthTile, lp1); scores.addView(privTile, lp2);
+        content.addView(scores);
+        if (privacy == null && !privacyLoading) {
+            privacyLoading = true;
+            Workers.MISC.execute(new Runnable() {
+                @Override public void run() {
+                    PrivacyAudit.Result r0 = null;
+                    try { r0 = PrivacyAudit.run(MainActivity.this); } catch (Throwable ignored) {}
+                    final PrivacyAudit.Result r = r0;
+                    ui(new Runnable() { @Override public void run() { privacyLoading = false; privacy = r; if (r != null && "home".equals(tab)) rerender(); } });
+                }
+            });
+        }
+
+        // ---- collapsible info
+        LinearLayout prot = ui.column();
+        prot.addView(ui.body("✓ Aplicațiile noi și actualizările sunt verificate automat, offline" + (GuardService.installWanted(this) ? ", imediat după instalare." : ", în cel mult 15 minute.")));
+        prot.addView(ui.body((GuardService.watchWanted(this) ? "✓ " : "✗ ") + "Fișiere noi (descărcări, WhatsApp, Telegram, Bluetooth): "
+            + (GuardService.watchWanted(this) ? "verificate automat" : "verificare automată oprită — se pornește din Setări")));
+        prot.addView(ui.body((Prefs.dailyScan(this) ? "✓ " : "✗ ") + "Scanare completă automată la 24 de ore: " + (Prefs.dailyScan(this) ? "activă" : "oprită")));
+        prot.addView(ui.body("✓ Linkuri din mesaje: selectează textul în orice aplicație și alege „Verifică cu Kira”, sau „Distribuie › Kira”."));
+        prot.addView(ui.body((WebFilterVpn.isRunning() ? "✓ " : "✗ ") + "Filtru web (blocare site-uri): " + (WebFilterVpn.isRunning() ? "activ" : "oprit — se pornește din Setări")));
+        content.addView(ui.collapsible("Protecție automată", WebFilterVpn.isRunning() ? "Scanare automată + filtru web activ" : "Scanare automată activă · filtru web oprit", prot, false));
+
+        LinearLayout dbBox = ui.column();
+        long[] st = stats();
+        if (st == null) dbBox.addView(ui.muted("Se numără semnăturile…"));
+        else {
+            dbBox.addView(ui.body(st[0] + " semnături de fișiere malware\n"
+                + st[1] + " site-uri malware / phishing\n"
+                + st[2] + " site-uri de înșelătorie\n"
+                + st[3] + " site-uri pentru adulți · " + st[4] + " de jocuri de noroc\n"
+                + ContentRules.get(this).size() + " reguli de comportament"));
+            String upd = Prefs.of(this).getString("db_last_update", null), built = Prefs.of(this).getString("db_built_at", null);
+            dbBox.addView(ui.muted(upd != null ? "Actualizată pe telefon: " + upd : built != null ? "Inclusă în aplicație: " + built : ""));
+        }
+        content.addView(ui.collapsible("Baza de semnături", st == null ? "se calculează…" : (st[1] + st[2]) + " site-uri periculoase cunoscute", dbBox, false));
+
+        List<History.Entry> hist = History.list(this, 8);
+        LinearLayout hb = ui.column();
+        if (hist.isEmpty()) hb.addView(ui.muted("Încă nimic. Aici apar scanările, detecțiile, fișierele verificate automat și acțiunile tale (carantină, restaurare)."));
+        for (History.Entry e : hist) hb.addView(historyRow(e));
+        if (!hist.isEmpty()) hb.addView(ui.button("Vezi tot istoricul", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { historyDialog(); }
+        }));
+        content.addView(ui.collapsible("Istoric", hist.isEmpty() ? "nimic încă" : "ultima: " + DateFormat.format("dd.MM HH:mm", hist.get(0).time) + " · " + abbreviate(hist.get(0).title, 34), hb, false));
+
+        LinearLayout priv = ui.column();
+        priv.addView(ui.muted("Scanarea aplicațiilor, fișierelor și linkurilor se face integral pe telefon. Kira nu are cont, nu are statistici "
+            + "și nu trimite lista de aplicații, fișierele sau mesajele tale nicăieri. Internetul e folosit doar dacă ceri tu: "
+            + "descărcarea de liste întregi de semnături, „Află destinația” pentru linkuri scurtate și, opțional, verificarea anonimă a linkurilor (doar 4 octeți de hash)."));
+        priv.addView(ui.button("Ce pleacă din telefon (detaliat)", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { simpleDialog("Ce pleacă din telefon", PRIVACY_TEXT); }
+        }));
+        content.addView(ui.collapsible("Cum îți protejăm datele", "Totul rămâne pe telefon", priv, false));
+    }
+
+    private static String abbreviate(String s, int n) { return s == null ? "" : s.length() <= n ? s : s.substring(0, n) + "…"; }
+
+    private TextView historyRow(History.Entry e) {
+        int color = History.DETECTION.equals(e.type) ? Ui.RED : History.VANISHED.equals(e.type) ? Ui.AMBER
+            : e.title != null && (e.title.contains("MALWARE") || e.title.contains("Suspect")) ? Ui.RED : Ui.TEXT;
+        TextView t = ui.text(DateFormat.format("dd.MM HH:mm", e.time) + "  " + e.title, 13, color);
+        t.setPadding(0, ui.dp(4), 0, ui.dp(4));
+        return t;
+    }
+
+    private void historyDialog() {
+        final List<History.Entry> all = History.list(this, 300);
+        StringBuilder b = new StringBuilder();
+        for (History.Entry e : all) {
+            b.append(DateFormat.format("dd.MM.yyyy HH:mm", e.time)).append("\n").append(e.title);
+            if (e.detail != null && !e.detail.isEmpty()) b.append("\nMotiv: ").append(e.detail);
+            if (e.source != null && !e.source.isEmpty()) b.append("\nSursa: ").append(e.source);
+            b.append("\n\n");
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Istoric (" + all.size() + ")").setMessage(all.isEmpty() ? "Nimic încă." : b.toString().trim())
+            .setPositiveButton("Închide", null)
+            .setNeutralButton("Șterge istoricul", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    Workers.MISC.execute(new Runnable() { @Override public void run() {
+                        History.clear(MainActivity.this);
+                        ui(new Runnable() { @Override public void run() { rerender(); } });
+                    } });
+                }
+            }).show();
+    }
+
+    static final String PRIVACY_TEXT =
+        "Implicit: NIMIC. Kira nu are cont, statistici, reclame sau rapoarte de erori trimise automat. Scanările de aplicații, fișiere și linkuri, "
+        + "istoricul și rezultatele rămân în spațiul privat al aplicației.\n\n"
+        + "Doar dacă pornești sau apeși tu:\n\n"
+        + "• Actualizare semnături: descarcă liste ÎNTREGI de pe GitHub (HaGeZi) și, cu cheia ta, de la abuse.ch (MalwareBazaar, URLhaus, ThreatFox). "
+        + "Se trimite doar cheia abuse.ch. Serverele văd adresa IP, nu ce ai pe telefon.\n\n"
+        + "• Verificare online a linkurilor (Google Safe Browsing): primii 4 octeți din amprenta SHA-256 a adresei, comuni pentru mii de site-uri. Linkul nu pleacă.\n\n"
+        + "• VirusTotal (buton, cu cheia ta): doar amprenta SHA-256 a fișierului sau a aplicației. Fișierul NU este încărcat.\n\n"
+        + "• „Află destinația”: o singură întrebare către serviciul de scurtare (bit.ly etc.), fără a deschide site-ul final.\n\n"
+        + "• Filtrul web: numele site-urilor (DNS) merg la serverul DNS al rețelei tale, exact ca fără Kira; nu sunt salvate.\n\n"
+        + "Istoricul nu conține linkurile verificate și se poate șterge oricând (Acasă › Istoric).";
+
+    /** Second opinion by fingerprint only; runs off the screen thread. */
+    private void virusTotalCheck(final Verdict v) {
+        final String key = Prefs.virusTotalKey(this);
+        if (key.isEmpty()) { simpleDialog("VirusTotal", "Adaugă cheia ta gratuită VirusTotal în Setări › VirusTotal. Kira trimite doar amprenta SHA-256, nu fișierul."); return; }
+        Toast.makeText(this, "Se întreabă VirusTotal (doar amprenta)…", Toast.LENGTH_SHORT).show();
+        Workers.QUICK.execute(new Runnable() {
+            @Override public void run() {
+                String msg;
+                try {
+                    VirusTotal.Result r = VirusTotal.lookup(key, v.sha256);
+                    msg = r.text();
+                    History.add(MainActivity.this, History.ACTION, "VirusTotal: " + v.target, msg, "VirusTotal");
+                } catch (SafeBrowsing.ApiException e) { msg = e.getMessage(); }
+                catch (Throwable e) { msg = "Verificarea VirusTotal a eșuat."; }
+                final String m = msg;
+                ui(new Runnable() { @Override public void run() { simpleDialog("VirusTotal · " + v.target, m + "\n\nSHA-256: " + v.sha256); } });
+            }
+        });
+    }
+
+    /** Database statistics from the cache; computes them once in the background (a few hundred ms on big lists). */
+    private long[] stats() {
+        long[] st = KiraDatabase.cachedStats(this);
+        if (st == null && !statsLoading) {
+            statsLoading = true;
+            Workers.MISC.execute(new Runnable() {
+                @Override public void run() {
+                    try {
+                        KiraDatabase db = KiraDatabase.get(MainActivity.this);
+                        long[] v = db.stats();
+                        KiraDatabase.storeStats(MainActivity.this, v);
+                        String upd = db.meta("last_update"), built = db.meta("built_at_utc");
+                        android.content.SharedPreferences.Editor e = Prefs.of(MainActivity.this).edit();
+                        if (upd != null) e.putString("db_last_update", upd); else e.remove("db_last_update");
+                        if (built != null) e.putString("db_built_at", built); else e.remove("db_built_at");
+                        e.apply();
+                    } catch (Throwable ignored) {}
+                    ui(new Runnable() { @Override public void run() { statsLoading = false; if ("home".equals(tab) || "settings".equals(tab)) rerender(); } });
+                }
+            });
+        }
+        return st;
+    }
+
+    private void findingsDialog(final List<Verdict> list, String title) {
+        if (list.isEmpty()) { simpleDialog(title, "Nimic de afișat."); return; }
+        String[] items = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) {
+            Verdict v = list.get(i);
+            items[i] = v.levelText() + " · " + v.target + ("file".equals(v.kind) ? " (fișier)" : "") + "\n" + (v.reasons.isEmpty() ? "" : v.reasons.get(0));
+        }
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title)
+            .setItems(items, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    Verdict v = list.get(w);
+                    if ("file".equals(v.kind)) fileDialog(v, v.uri == null ? null : Uri.parse(v.uri));
+                    else appDialog(v);
+                }
+            }).setNegativeButton("Închide", null).show();
+    }
+
+    private void privacyDialog() {
+        final List<PrivacyAudit.AppData> list = privacy.heavy.isEmpty() ? privacy.all : privacy.heavy;
+        if (list.isEmpty()) { simpleDialog("Confidențialitate: " + privacy.score + "/100", "Nicio aplicație instalată de tine nu are acces la date personale sensibile."); return; }
+        String[] items = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) items[i] = list.get(i).label + "\n" + join(list.get(i).data, ", ");
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(privacy.heavy.isEmpty() ? "Aplicații cu acces la date personale" : "Aplicații care cer prea multe date (" + privacy.heavy.size() + ")")
+            .setItems(items, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + list.get(w).pkg)));
+                    Toast.makeText(MainActivity.this, "Intră la „Permisiuni” și retrage ce nu e necesar.", Toast.LENGTH_LONG).show();
+                }
+            })
+            .setNegativeButton("Închide", null).show();
+    }
+
+    private void simpleDialog(String title, String msg) {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert).setTitle(title).setMessage(msg).setPositiveButton("OK", null).show();
+    }
+
+    private static String join(List<String> parts, String sep) {
+        StringBuilder b = new StringBuilder();
+        for (String x : parts) { if (b.length() > 0) b.append(sep); b.append(x); }
+        return b.toString();
+    }
+
+    // ------------------------------------------------------------------ apps
+
+    private void pageApps() {
+        final ScanEngine.Job job = ScanEngine.APPS;
+        List<Verdict> findings;
+        String summary;
+        if (job.running || job.summary != null) { findings = job.snapshot(); summary = job.running ? job.progress : job.summary; }
+        else {
+            findings = FindingsStore.load(this, "app");
+            long last = Prefs.of(this).getLong("last_scan", 0);
+            summary = last == 0 ? "" : ScanEngine.summaryText(Prefs.of(this).getInt("last_scan_count", findings.size()), findings, "aplicații")
+                + "\nUltima scanare: " + DateFormat.format("dd.MM.yyyy HH:mm", last);
+        }
+        LinearLayout c = ui.card();
+        c.addView(ui.heading("Scanare aplicații"));
+        c.addView(ui.muted("Verifică fiecare aplicație instalată: semnături malware (hash, certificat, nume pachet), cod periculos și combinații de permisiuni tipice troienilor bancari, aplicațiilor spion și ransomware."));
+        final Switch sys = ui.toggle("Include aplicațiile de sistem (mai lent)", Prefs.of(this).getBoolean("scan_system", false));
+        c.addView(sys);
+        c.addView(ui.button(job.running ? "Oprește scanarea" : "Scanează acum", !job.running, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (job.running) { ScanEngine.cancel(job); return; }
+                Prefs.of(MainActivity.this).edit().putBoolean("scan_system", sys.isChecked()).apply();
+                ScanEngine.startApps(MainActivity.this, sys.isChecked());
+            }
+        }));
+        progress = ui.progress(); c.addView(progress);
+        if (job.running) progress.setVisibility(View.VISIBLE);
+        status = ui.muted(summary); c.addView(status);
+        if (job.running) c.addView(ui.muted("Scanarea continuă și dacă schimbi tab-ul sau ieși din aplicație (vezi notificarea)."));
+        content.addView(c);
+        renderAppFindings(findings, !job.running && (job.summary != null || Prefs.of(this).getLong("last_scan", 0) > 0));
+    }
+
+    private void renderAppFindings(List<Verdict> findings, boolean finished) {
+        List<Verdict> sorted = new ArrayList<Verdict>(findings);
+        Collections.sort(sorted, new Comparator<Verdict>() {
+            @Override public int compare(Verdict a, Verdict b) {
+                int l = b.level.ordinal() - a.level.ordinal();
+                return l != 0 ? l : b.riskScore - a.riskScore;
+            }
+        });
+        for (final Verdict v : sorted) content.addView(ui.verdictRow(v, new View.OnClickListener() {
+            @Override public void onClick(View x) { appDialog(v); }
+        }));
+        if (finished && sorted.isEmpty()) {
+            LinearLayout ok = ui.card();
+            ok.addView(ui.text("✓ Nicio problemă găsită", 17, Ui.GREEN));
+            ok.addView(ui.muted("Nicio aplicație nu se potrivește cu semnături malware sau comportamente periculoase cunoscute."));
+            content.addView(ok);
+        }
+    }
+
+    private void appDialog(final Verdict v) {
+        final String pkg = v.detail == null ? "" : v.detail.split(" ")[0];
+        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(v.levelText()).setMessage(v.report())
+            .setNegativeButton("Am încredere", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    new AppScanner(MainActivity.this).trust(pkg);
+                    History.add(MainActivity.this, History.ACTION, "Marcată de încredere: " + v.target, null, null);
+                    ScanEngine.APPS.removeTarget(v);
+                    v.kind = "app"; FindingsStore.remove(MainActivity.this, v);
+                    Toast.makeText(MainActivity.this, "Kira va ignora această aplicație cât timp semnătura ei rămâne aceeași.", Toast.LENGTH_LONG).show();
+                    show("apps");
+                }
+            })
+            .setNeutralButton("Mai mult…", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    String[] opts = v.sha256 != null ? new String[]{"Setări aplicație", "Verifică amprenta pe VirusTotal"} : new String[]{"Setări aplicație"};
+                    new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                        .setItems(opts, new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface d2, int which) {
+                                if (which == 0) startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)));
+                                else virusTotalCheck(v);
+                            }
+                        }).show();
+                }
+            });
+        if (v.level != Verdict.Level.CLEAN) b.setPositiveButton("Dezinstalează", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) {
+                try { startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg))); }
+                catch (Exception e) { startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg))); }
+                Toast.makeText(MainActivity.this, "Dacă dezinstalarea e blocată, scoate întâi aplicația din Setări › Securitate › Administratori dispozitiv.", Toast.LENGTH_LONG).show();
+            }
+        });
+        b.show();
+    }
+
+    // ------------------------------------------------------------------ files
+
+    private void pageFiles() {
+        final ScanEngine.Job job = ScanEngine.FILES;
+        LinearLayout c = ui.card();
+        c.addView(ui.heading("Scanare fișiere"));
+        boolean all = hasAllFilesAccess();
+        if (all) {
+            c.addView(ui.muted("Scanează toată memoria internă: descărcări, WhatsApp, documente, APK-uri."));
+            c.addView(ui.button(job.running ? "Oprește scanarea" : "Scanează toată memoria", !job.running, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (job.running) { ScanEngine.cancel(job); }
+                    else ScanEngine.startFiles(MainActivity.this, null);
+                }
+            }));
+        } else {
+            c.addView(ui.muted("Alege un folder (ex. WhatsApp, Documente) sau un fișier. Pentru Download și toată memoria, Android cere „Acces la toate fișierele”; fișierele sunt citite doar local."));
+            c.addView(ui.button("Permite scanarea întregii memorii", true, new View.OnClickListener() {
+                @Override public void onClick(View v) { requestAllFiles(); }
+            }));
+        }
+        c.addView(ui.button(job.running && !all ? "Oprește scanarea" : "Alege un folder", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (job.running) { if (!hasAllFilesAccess()) { ScanEngine.cancel(job); } else Toast.makeText(MainActivity.this, "O scanare rulează deja.", Toast.LENGTH_SHORT).show(); return; }
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_TREE);
+            }
+        }));
+        c.addView(ui.button(singleBusy ? "Se scanează fișierul…" : "Scanează un fișier (ex. un APK primit)", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (singleBusy) return;
+                Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                startActivityForResult(i, REQ_FILE);
+            }
+        }));
+        progress = ui.progress(); c.addView(progress);
+        String text = job.running ? job.progress : job.summary != null ? job.summary : "";
+        if (!singleStatus.isEmpty()) text = text.isEmpty() ? singleStatus : text + "\n" + singleStatus;
+        status = ui.muted(text); c.addView(status);
+        if (job.running || singleBusy) progress.setVisibility(View.VISIBLE);
+        if (job.running) c.addView(ui.muted("Scanarea continuă și dacă schimbi tab-ul sau ieși din aplicație (vezi notificarea)."));
+        boolean watching = GuardService.watchWanted(this);
+        c.addView(ui.text((watching ? "● " : "○ ") + "Verificare automată a fișierelor noi: " + (watching ? "activă" : "oprită (Setări)")
+            + (watching && Prefs.of(this).getInt("watch_count", 0) > 0 ? " · " + Prefs.of(this).getInt("watch_count", 0) + " verificate" : ""),
+            13, watching ? Ui.GREEN : Ui.MUTED));
+        content.addView(c);
+
+        List<Verdict> findings = job.running ? job.snapshot() : FindingsStore.load(this, "file");
+        for (final Verdict v : findings) {
+            content.addView(ui.verdictRow(v, new View.OnClickListener() {
+                @Override public void onClick(View x) { fileDialog(v, v.uri == null ? null : Uri.parse(v.uri)); }
+            }));
+        }
+
+        final Quarantine q = new Quarantine(this);
+        List<Quarantine.Item> items = q.list();
+        if (!items.isEmpty()) {
+            LinearLayout qc = ui.card();
+            qc.addView(ui.heading("Carantină (" + items.size() + ")"));
+            qc.addView(ui.muted("Fișiere izolate în spațiul privat al aplicației. Nu pot fi deschise sau instalate."));
+            for (final Quarantine.Item it : items) {
+                TextView t = ui.body("• " + it.name + "  —  " + it.reason);
+                t.setPadding(0, ui.dp(8), 0, ui.dp(8));
+                t.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { quarantineDialog(q, it); }
+                });
+                qc.addView(t);
+            }
+            content.addView(qc);
+        }
+    }
+
+    private boolean hasAllFilesAccess() {
+        if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
+        return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void requestAllFiles() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
+            catch (Exception e) { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
+        } else requestPermissions(new String[]{Manifest.permission.READ_EXTERNAL_STORAGE, Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_PERMS);
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { if (ready) show(tab); }
+
+    private void scanSingleFile(final Uri uri) {
+        singleBusy = true;
+        singleStatus = "";
+        setProgress("Scanez fișierul…");
+        Workers.QUICK.execute(new Runnable() {
+            @Override public void run() {
+                Verdict v0 = null;
+                FileScanner fs = new FileScanner(MainActivity.this);
+                String err = null, viaDisk = null;
+                try { v0 = fs.scanDocument(uri, null, -1); err = fs.lastError; }
+                catch (Throwable t) { err = "internal:" + t.getClass().getSimpleName(); }
+                if (v0 == null && !"too_big".equals(err) && FileWatcher.canRead(MainActivity.this)) {
+                    // the picker's link failed: read the same file directly from the storage
+                    java.io.File f = fs.resolveFile(uri);
+                    if (f != null) {
+                        try { v0 = fs.scanDocument(Uri.fromFile(f), f.getName(), f.length()); if (v0 == null) err = fs.lastError; else viaDisk = f.getPath(); }
+                        catch (Throwable t) { err = "internal:" + t.getClass().getSimpleName(); }
+                    }
+                }
+                final Verdict v;
+                if (v0 == null) {
+                    v = new Verdict(); v.target = fs.displayName(uri); v.level = Verdict.Level.ERROR;
+                    v.reasons.add(FileScanner.errorText(err));
+                } else {
+                    v = v0;
+                    if (viaDisk != null) v.reasons.add("Citit direct de pe disc: " + viaDisk);
+                }
+                if (v.isThreat()) History.add(MainActivity.this, History.DETECTION, v.levelText() + ": " + v.target, ScanEngine.firstReason(v), ScanEngine.sourcesOf(v));
+                if (v.level != Verdict.Level.CLEAN && v.level != Verdict.Level.ERROR) { v.kind = "file"; v.uri = uri.toString(); FindingsStore.addFile(MainActivity.this, v); }
+                ui(new Runnable() { @Override public void run() {
+                    singleBusy = false;
+                    singleStatus = "Ultimul fișier: " + v.target + " — " + v.levelText();
+                    if ("files".equals(tab)) rerender();
+                    fileDialog(v, uri);
+                } });
+            }
+        });
+    }
+
+    private void fileDialog(final Verdict v, final Uri uri) {
+        AlertDialog.Builder b = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(v.levelText()).setMessage(v.report()).setNegativeButton("Închide", null);
+        if (v.sha256 != null) b.setNeutralButton("VirusTotal", new DialogInterface.OnClickListener() {
+            @Override public void onClick(DialogInterface d, int w) { virusTotalCheck(v); }
+        });
+        if (v.level != Verdict.Level.CLEAN && v.level != Verdict.Level.ERROR && uri != null) {
+            b.setPositiveButton("Carantină", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) { isolate(v, uri); }
+            });
+        }
+        b.show();
+    }
+
+    private void isolate(final Verdict v, final Uri uri) {
+        Workers.QUICK.execute(new Runnable() {
+            @Override public void run() {
+                String msg;
+                try {
+                    boolean deleted = new Quarantine(MainActivity.this).isolate(uri, v.target, v.sha256,
+                        v.reasons.isEmpty() ? v.levelText() : v.reasons.get(0));
+                    msg = deleted ? "Fișierul a fost mutat în carantină." : "Copiat în carantină, dar originalul nu a putut fi șters. Șterge-l manual.";
+                    History.add(MainActivity.this, History.ACTION, "Carantină: " + v.target, msg, ScanEngine.sourcesOf(v));
+                } catch (Exception e) { msg = "Carantina a eșuat: " + e.getMessage(); }
+                final String m = msg;
+                ui(new Runnable() { @Override public void run() {
+                    ScanEngine.FILES.removeTarget(v);
+                    v.kind = "file"; FindingsStore.remove(MainActivity.this, v);
+                    Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show();
+                    show("files");
+                } });
+            }
+        });
+    }
+
+    private void quarantineDialog(final Quarantine q, final Quarantine.Item it) {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle(it.name)
+            .setMessage(it.reason + "\n\nSHA-256: " + it.sha256 + "\nIzolat: " + DateFormat.format("dd.MM.yyyy HH:mm", it.time))
+            .setPositiveButton("Șterge definitiv", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    q.delete(it.id);
+                    Workers.MISC.execute(new Runnable() { @Override public void run() { History.add(MainActivity.this, History.ACTION, "Șters definitiv din carantină: " + it.name, null, null); } });
+                    show("files");
+                }
+            })
+            .setNeutralButton("Restaurează", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    pendingRestoreId = it.id;
+                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, it.name);
+                    startActivityForResult(i, REQ_RESTORE);
+                }
+            })
+            .setNegativeButton("Închide", null).show();
+    }
+
+    // ------------------------------------------------------------------ links
+
+    private void pageLinks() {
+        LinearLayout c = ui.card();
+        c.addView(ui.heading("Verifică un link sau un mesaj întreg"));
+        c.addView(ui.muted("Lipește un link sau tot mesajul primit (SMS, WhatsApp, e-mail). Kira găsește toate linkurile și le verifică local. Mesajul nu este salvat."));
+        final EditText in = ui.input("Ex: Coletul tău e reținut, plătește taxa aici: …", true, false);
+        if (pendingLinkText != null) { in.setText(pendingLinkText); }
+        c.addView(in);
+        c.addView(ui.button("Verifică", true, new View.OnClickListener() {
+            @Override public void onClick(View v) { checkLinks(in.getText().toString()); }
+        }));
+        c.addView(ui.button("Lipește din clipboard și verifică", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                ClipboardManager cm = getSystemService(ClipboardManager.class);
+                ClipData clip = cm == null ? null : cm.getPrimaryClip();
+                if (clip != null && clip.getItemCount() > 0) {
+                    CharSequence t = clip.getItemAt(0).coerceToText(MainActivity.this);
+                    in.setText(t); checkLinks(String.valueOf(t));
+                } else Toast.makeText(MainActivity.this, "Clipboard gol", Toast.LENGTH_SHORT).show();
+            }
+        }));
+        progress = ui.progress(); c.addView(progress);
+        boolean online = Prefs.onlineLinkCheck(this);
+        c.addView(ui.muted(online ? "Verificare online anonimă: activă (Safe Browsing, doar prefixe de hash)." : "Mod: 100% offline. Verificarea online anonimă se poate activa din Setări."));
+        content.addView(c);
+        for (final Verdict v : linkResults) {
+            LinearLayout row = ui.verdictRow(v, new View.OnClickListener() {
+                @Override public void onClick(View x) { simpleDialog(v.levelText(), v.report()); }
+            });
+            if (v.redirectTo != null) row.addView(ui.text("↪ Te trimite către: " + v.redirectTo, 14, Ui.AMBER));
+            if (v.shortened) row.addView(ui.button("Află destinația", false, new View.OnClickListener() {
+                @Override public void onClick(View x) { resolveShort(v); }
+            }));
+            content.addView(row);
+        }
+        if (pendingLinkText != null) { String t = pendingLinkText; pendingLinkText = null; checkLinks(t); }
+    }
+
+    private void resolveShort(final Verdict v) {
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Află destinația")
+            .setMessage("Kira va întreba DOAR serviciul de scurtare (" + v.detail + ") unde duce linkul, fără să deschidă site-ul final. "
+                + "Serviciul vede că linkul a fost verificat de la adresa ta IP. Continui?")
+            .setNegativeButton("Nu", null)
+            .setPositiveButton("Da", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) {
+                    if (progress != null) progress.setVisibility(View.VISIBLE);
+                    Workers.QUICK.execute(new Runnable() {
+                        @Override public void run() {
+                            Verdict r;
+                            try {
+                                final LinkAnalyzer a = new LinkAnalyzer(MainActivity.this);
+                                java.util.concurrent.Future<String> f = Workers.NET.submit(new java.util.concurrent.Callable<String>() {
+                                    @Override public String call() throws Exception { return a.resolveShortLink(v.target); }
+                                });
+                                String dest = f.get(12, java.util.concurrent.TimeUnit.SECONDS);
+                                r = a.analyze(dest, true);
+                                r.reasons.add("Destinația reală a linkului scurtat " + v.target + ".");
+                            } catch (java.util.concurrent.TimeoutException e) {
+                                r = new Verdict(); r.target = v.target; r.level = Verdict.Level.ERROR;
+                                r.reasons.add("Serviciul de scurtare n-a răspuns la timp. Încearcă din nou.");
+                            } catch (Throwable e) {
+                                r = new Verdict(); r.target = v.target; r.level = Verdict.Level.ERROR;
+                                r.reasons.add("Nu am putut afla destinația (fără internet sau serviciul a refuzat).");
+                            }
+                            final Verdict res = r;
+                            ui(new Runnable() { @Override public void run() {
+                                if (progress != null) progress.setVisibility(View.GONE);
+                                int i = linkResults.indexOf(v);
+                                linkResults.add(i < 0 ? linkResults.size() : i + 1, res);
+                                show("links");
+                            } });
+                        }
+                    });
+                }
+            }).show();
+    }
+
+    private void checkLinks(final String text) {
+        final List<String> urls = LinkAnalyzer.extractUrls(text);
+        linkResults.clear();
+        if (urls.isEmpty()) {
+            Verdict msg = new LinkAnalyzer(this).analyzeMessage(text, 0);
+            if (msg != null) linkResults.add(msg);
+            Verdict v = new Verdict(); v.target = "Niciun link găsit"; v.level = Verdict.Level.INFO;
+            v.reasons.add("Textul nu conține adrese web.");
+            linkResults.add(v); show("links"); return;
+        }
+        if (progress != null) progress.setVisibility(View.VISIBLE);
+        // Own queue: a link check must not wait behind a long phone or file scan.
+        Workers.QUICK.execute(new Runnable() {
+            @Override public void run() {
+                final List<Verdict> out = new ArrayList<Verdict>();
+                try {
+                    LinkAnalyzer a = new LinkAnalyzer(MainActivity.this);
+                    Verdict msg = a.analyzeMessage(text, urls.size());
+                    if (msg != null && text.trim().length() > urls.get(0).length() + 5) out.add(msg);
+                    for (String u : urls) {
+                        try { out.add(a.analyze(u, true)); }
+                        catch (Throwable t) {
+                            Verdict e = new Verdict(); e.target = u; e.level = Verdict.Level.ERROR;
+                            e.reasons.add("Linkul nu a putut fi analizat complet."); out.add(e);
+                        }
+                    }
+                } catch (Throwable t) {
+                    Verdict e = new Verdict(); e.target = "Verificare întreruptă"; e.level = Verdict.Level.ERROR;
+                    e.reasons.add("A apărut o eroare la verificare. Încearcă din nou."); out.add(e);
+                }
+                ui(new Runnable() { @Override public void run() {
+                    if (progress != null) progress.setVisibility(View.GONE);
+                    linkResults.addAll(out); show("links");
+                } });
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ settings
+
+    private void pageSettings() {
+
+        LinearLayout u = ui.card();
+        u.addView(ui.heading("Actualizare semnături"));
+        u.addView(ui.muted("Descarcă liste ÎNTREGI pe telefon (site-uri periculoase și, cu cheie MalwareBazaar, semnături noi de malware). "
+            + "Nu se trimite nimic despre tine sau telefonul tău. Fără actualizare, Kira funcționează cu baza inclusă."));
+        final Switch auto = ui.toggle("Actualizare automată zilnică (doar pe Wi-Fi)", Prefs.autoUpdate(this));
+        auto.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                Prefs.of(MainActivity.this).edit().putBoolean("auto_update", on).apply();
+                KiraJobService.schedule(MainActivity.this);
+            }
+        });
+        u.addView(auto);
+        final EditText mb = ui.input("Auth-Key abuse.ch (opțional, gratuit pe auth.abuse.ch): MalwareBazaar, URLhaus, ThreatFox", false, true);
+        mb.setText(Prefs.bazaarKey(this));
+        u.addView(mb);
+        u.addView(ui.button(updating ? "Se lucrează…" : "Actualizează acum", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Prefs.of(MainActivity.this).edit().putString("mb_key", mb.getText().toString().trim()).apply();
+                runUpdate();
+            }
+        }));
+        u.addView(ui.button("Importă semnături dintr-un fișier (offline)", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_IMPORT);
+            }
+        }));
+        u.addView(ui.muted("Fișier text: un SHA-256 sau un domeniu pe fiecare linie (poate fi .gz)."));
+        progress = ui.progress(); u.addView(progress);
+        if (updating) progress.setVisibility(View.VISIBLE);
+        status = ui.muted(Prefs.of(this).getString("update_status", ""));
+        u.addView(status);
+        content.addView(u);
+
+        LinearLayout o = ui.card();
+        o.addView(ui.heading("Verificare online anonimă a linkurilor"));
+        o.addView(ui.muted("Opțional. Folosește Google Safe Browsing v5: linkul NU este trimis. Kira trimite doar primii 4 octeți din hash-ul SHA-256 "
+            + "al adresei, comuni pentru mii de site-uri, și compară răspunsul pe telefon. Google vede doar adresa IP. Necesită o cheie API proprie (gratuită, Google Cloud)."));
+        final Switch on = ui.toggle("Activează verificarea online", Prefs.of(this).getBoolean("online_sb", false));
+        o.addView(on);
+        final EditText key = ui.input("Cheie API Safe Browsing", false, true);
+        key.setText(Prefs.safeBrowsingKey(this));
+        o.addView(key);
+        o.addView(ui.button("Salvează", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final String k = key.getText().toString().trim();
+                Prefs.of(MainActivity.this).edit().putBoolean("online_sb", on.isChecked()).putString("sb_key", k).apply();
+                if (!on.isChecked() || k.isEmpty()) {
+                    Toast.makeText(MainActivity.this, on.isChecked() ? "Adaugă cheia API pentru a activa verificarea." : "Salvat", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                Toast.makeText(MainActivity.this, "Salvat. Se verifică cheia…", Toast.LENGTH_SHORT).show();
+                Workers.QUICK.execute(new Runnable() {
+                    @Override public void run() {
+                        String msg;
+                        try {
+                            SafeBrowsing.checkWithDeadline(k, "https://testsafebrowsing.appspot.com/", LinkAnalyzer.ONLINE_DEADLINE_MS);
+                            msg = "Cheia Google funcționează.";
+                        } catch (SafeBrowsing.ApiException e) {
+                            msg = e.getMessage();
+                        } catch (java.util.concurrent.TimeoutException e) {
+                            msg = "Google n-a răspuns la timp. Cheia e salvată; încearcă din nou mai târziu.";
+                        } catch (Exception e) {
+                            msg = "Nu am putut verifica cheia acum. Încearcă din nou.";
+                        }
+                        final String m2 = msg;
+                        ui(new Runnable() { @Override public void run() { Toast.makeText(MainActivity.this, m2, Toast.LENGTH_LONG).show(); } });
+                    }
+                });
+            }
+        }));
+        content.addView(o);
+
+        LinearLayout g = ui.card();
+        g.addView(ui.heading("Protecție automată"));
+        g.addView(ui.muted("Fiecare lucru rulează separat, în fundal, cu prioritate mică: ecranul și celelalte aplicații rămân fluide. "
+            + "Nimic nu părăsește telefonul."));
+        final boolean canRead = FileWatcher.canRead(this);
+        final Switch watch = ui.toggle("Verifică automat fișierele noi (descărcări, WhatsApp, Telegram, Bluetooth, Documente) și aplicațiile instalate", Prefs.watchFiles(this) && canRead);
+        watch.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                if (on && !FileWatcher.canRead(MainActivity.this)) {
+                    b.setChecked(false);
+                    Toast.makeText(MainActivity.this, "Permite întâi „Acces la toate fișierele” pentru Kira, apoi pornește din nou.", Toast.LENGTH_LONG).show();
+                    requestAllFiles();
+                    return;
+                }
+                Prefs.of(MainActivity.this).edit().putBoolean("watch_files", on).apply();
+                GuardService.start(MainActivity.this);
+            }
+        });
+        g.addView(watch);
+        final Switch inst = ui.toggle("Verifică imediat fiecare aplicație instalată sau actualizată", Prefs.installGuard(this));
+        inst.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                Prefs.of(MainActivity.this).edit().putBoolean("install_guard", on).apply();
+                GuardService.start(MainActivity.this);
+            }
+        });
+        g.addView(inst);
+        g.addView(ui.muted(canRead
+            ? "Când e pornită, Kira afișează o notificare mică permanentă: Android cere asta pentru orice aplicație care lucrează în fundal."
+            : "Necesită „Acces la toate fișierele” (fișierele sunt citite doar local)."));
+        String last = Prefs.of(this).getString("watch_last", null);
+        if (last != null) g.addView(ui.muted("Ultimul fișier verificat automat: " + last));
+        final Switch daily = ui.toggle("Scanare completă automată la 24 de ore (aplicații + fișierele noi)", Prefs.dailyScan(this));
+        daily.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                Prefs.of(MainActivity.this).edit().putBoolean("daily_scan", on).apply();
+                KiraJobService.schedule(MainActivity.this);
+            }
+        });
+        g.addView(daily);
+        long dailyAt = Prefs.of(this).getLong("daily_scan_at", 0);
+        g.addView(ui.muted(dailyAt == 0 ? "Rulează când telefonul nu are bateria descărcată." : "Ultima scanare zilnică: " + DateFormat.format("dd.MM.yyyy HH:mm", dailyAt)));
+        content.addView(g);
+
+        LinearLayout vt = ui.card();
+        vt.addView(ui.heading("VirusTotal (a doua opinie, opțional)"));
+        vt.addView(ui.muted("Cu butonul „VirusTotal” din detaliile unui fișier sau ale unei aplicații, Kira întreabă VirusTotal (peste 70 de antivirusuri) "
+            + "despre amprenta SHA-256. Se trimite DOAR amprenta, niciodată fișierul. Cheia gratuită se obține pe virustotal.com (cont gratuit)."));
+        final EditText vtKey = ui.input("Cheie API VirusTotal", false, true);
+        vtKey.setText(Prefs.virusTotalKey(this));
+        vt.addView(vtKey);
+        vt.addView(ui.button("Salvează", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                Prefs.of(MainActivity.this).edit().putString("vt_key", vtKey.getText().toString().trim()).apply();
+                Toast.makeText(MainActivity.this, "Salvat", Toast.LENGTH_SHORT).show();
+            }
+        }));
+        content.addView(vt);
+
+        LinearLayout pv = ui.card();
+        pv.addView(ui.heading("Ce pleacă din telefon"));
+        LinearLayout pvBody = ui.column();
+        pvBody.addView(ui.muted(PRIVACY_TEXT));
+        pv.addView(ui.collapsible("Pe scurt: nimic, dacă nu ceri tu", "Atinge pentru lista completă", pvBody, false));
+        pv.addView(ui.button("Istoricul scanărilor și detecțiilor", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { historyDialog(); }
+        }));
+        content.addView(pv);
+
+        LinearLayout m = ui.card();
+        m.addView(ui.heading("Linkuri din mesaje"));
+        m.addView(ui.muted("1. Ține apăsat pe mesaj și selectează textul.\n2. Din meniul care apare alege „Verifică cu Kira” (uneori sub ⋮).\n"
+            + "Alternativ: „Distribuie” › Kira, sau copiază mesajul și apasă „Lipește din clipboard” în tab-ul Linkuri.\n\n"
+            + "Kira nu citește automat SMS-urile sau notificările: aceste permisiuni fac Play Protect să blocheze instalarea aplicațiilor din afara magazinului."));
+        content.addView(m);
+
+        LinearLayout f = ui.card();
+        f.addView(ui.heading("Filtru web – blocare site-uri"));
+        f.addView(ui.muted("Blochează site-urile periculoase și, dacă vrei, cele pentru adulți și de jocuri de noroc, în toate aplicațiile și browserele. "
+            + "Funcționează ca un „VPN” local: doar întrebările DNS (numele site-urilor) trec prin Kira, sunt verificate în listele de pe telefon, "
+            + "iar cele permise merg la serverul DNS normal al rețelei tale. Nimic nu e salvat sau trimis altundeva."));
+        final boolean vpnOn = WebFilterVpn.isRunning();
+        f.addView(ui.text(vpnOn ? "● Activ · " + Prefs.of(this).getLong("filter_blocked", 0) + " cereri blocate" : "○ Oprit", 15, vpnOn ? Ui.GREEN : Ui.MUTED));
+        f.addView(ui.button(vpnOn ? "Oprește filtrul" : "Pornește filtrul", !vpnOn, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (WebFilterVpn.isRunning()) { WebFilterVpn.stop(MainActivity.this); scroll.postDelayed(new Runnable() { @Override public void run() { show("settings"); } }, 600); return; }
+                Intent prep = android.net.VpnService.prepare(MainActivity.this);
+                if (prep != null) startActivityForResult(prep, REQ_VPN); else onActivityResult(REQ_VPN, RESULT_OK, new Intent());
+            }
+        }));
+        final Switch threatsSw = ui.toggle("Site-uri periculoase (malware, phishing, înșelătorii)", Prefs.of(this).getBoolean("filter_threats", true));
+        final Switch adult = ui.toggle("Site-uri pentru adulți", Prefs.filterAdult(this));
+        final Switch gamb = ui.toggle("Jocuri de noroc / pariuri", Prefs.filterGambling(this));
+        CompoundButton.OnCheckedChangeListener save = new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean v) {
+                Prefs.of(MainActivity.this).edit().putBoolean("filter_threats", threatsSw.isChecked())
+                    .putBoolean("filter_adult", adult.isChecked()).putBoolean("filter_gambling", gamb.isChecked()).apply();
+                WebFilterVpn.settingsChanged(MainActivity.this);
+            }
+        };
+        threatsSw.setOnCheckedChangeListener(save); adult.setOnCheckedChangeListener(save); gamb.setOnCheckedChangeListener(save);
+        f.addView(threatsSw); f.addView(adult); f.addView(gamb);
+        LinearLayout lim = ui.column();
+        lim.addView(ui.muted("• Android permite un singur VPN activ: dacă folosești Proton, NordVPN etc., filtrul Kira îl oprește (și invers).\n"
+            + "• Setări › Rețea › DNS privat trebuie să fie „Oprit” sau „Automat”. Cu un furnizor DNS privat setat, filtrul e ocolit.\n"
+            + "• Browserele cu „DNS securizat” setat manual (ex. Chrome › Securitate › Folosește DNS securizat cu un furnizor ales) ocolesc filtrul.\n"
+            + "• Site-urile deja deschise pot rămâne în memoria browserului câteva minute."));
+        f.addView(ui.collapsible("Limitări", "Citește înainte de a-l porni", lim, false));
+        content.addView(f);
+
+        LinearLayout t = ui.card();
+        t.addView(ui.heading("Aplicații de încredere"));
+        int nTrusted = Prefs.of(this).getStringSet("trusted_apps", new java.util.HashSet<String>()).size();
+        t.addView(ui.muted(nTrusted + " aplicații marcate de tine ca de încredere (ignorate la scanare)."));
+        if (nTrusted > 0) t.addView(ui.button("Resetează lista", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { AppScanner.clearTrusted(MainActivity.this); show("settings"); }
+        }));
+        content.addView(t);
+
+        LinearLayout a = ui.card();
+        a.addView(ui.heading("Despre"));
+        long[] st = stats();
+        a.addView(ui.muted("Kira " + BuildInfo.versionName(this) + "\nSemnături: " + (st == null ? "se numără…" : st[0] + " fișiere · " + st[5] + " domenii · ")
+            + ContentRules.get(this).size() + " reguli\n\nNiciun antivirus nu poate garanta 100%. „Curat” înseamnă că nu s-a găsit nimic cunoscut sau suspect."));
+        content.addView(a);
+    }
+
+    private void runUpdate() {
+        if (updating) return;
+        updating = true;
+        if (progress != null) progress.setVisibility(View.VISIBLE);
+        Workers.UPDATE.execute(new Runnable() {
+            @Override public void run() {
+                String result;
+                try {
+                    result = new SignatureUpdater(MainActivity.this).updateAll(new SignatureUpdater.Progress() {
+                        @Override public void step(final String t) { ui(new Runnable() { @Override public void run() { setProgress(t); } }); }
+                    });
+                } catch (Throwable e) { result = "Actualizarea a eșuat:\n" + e.getMessage(); }
+                Prefs.of(MainActivity.this).edit().putString("update_status", result).apply();
+                ui(new Runnable() { @Override public void run() { updating = false; if ("settings".equals(tab)) rerender(); } });
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ results / helpers
+
+    @Override protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == REQ_VPN) {
+            if (res == RESULT_OK) {
+                WebFilterVpn.start(this);
+                Toast.makeText(this, "Filtrul web pornește…", Toast.LENGTH_SHORT).show();
+                scroll.postDelayed(new Runnable() { @Override public void run() { if ("settings".equals(tab)) show("settings"); } }, 800);
+            }
+            return;
+        }
+        if (res != RESULT_OK || data == null || data.getData() == null) return;
+        final Uri uri = data.getData();
+        if (req == REQ_TREE) { ScanEngine.startFiles(this, uri); show("files"); }
+        else if (req == REQ_FILE) scanSingleFile(uri);
+        else if (req == REQ_RESTORE && pendingRestoreId != null) {
+            try {
+                new Quarantine(this).restoreTo(pendingRestoreId, uri);
+                Toast.makeText(this, "Restaurat", Toast.LENGTH_SHORT).show();
+                final String rid = pendingRestoreId;
+                Workers.MISC.execute(new Runnable() { @Override public void run() { History.add(MainActivity.this, History.ACTION, "Restaurat din carantină", rid, null); } });
+            }
+            catch (Exception e) { Toast.makeText(this, "Restaurarea a eșuat: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+            pendingRestoreId = null;
+            show("files");
+        } else if (req == REQ_IMPORT) {
+            updating = true;
+            Workers.UPDATE.execute(new Runnable() {
+                @Override public void run() {
+                    String r;
+                    try (InputStream in = getContentResolver().openInputStream(uri)) {
+                        r = new SignatureUpdater(MainActivity.this).importFile(in, new FileScanner(MainActivity.this).displayName(uri));
+                    } catch (Throwable e) { r = "Importul a eșuat: " + e.getMessage(); }
+                    Prefs.of(MainActivity.this).edit().putString("update_status", r).apply();
+                    ui(new Runnable() { @Override public void run() { updating = false; if ("settings".equals(tab)) rerender(); } });
+                }
+            });
+        }
+    }
+
+    private void setProgress(String text) {
+        if (progress != null) progress.setVisibility(View.VISIBLE);
+        if (status != null) status.setText(text);
+    }
+
+    private void ui(Runnable r) { runOnUiThread(r); }
+
+    private static boolean containsTarget(List<Verdict> list, Verdict v) {
+        for (Verdict x : list) if (x.detail.equals(v.detail)) return true;
+        return false;
+    }
+}

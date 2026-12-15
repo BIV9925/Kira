@@ -1,0 +1,10 @@
+Kira – surse pentru baza de semnături
+
+Site-uri malware / phishing / C2: HaGeZi DNS Blocklists – Threat Intelligence Feeds (medium)
+Site-uri false / înșelătorii: HaGeZi DNS Blocklists – Fake
+  https://github.com/hagezi/dns-blocklists (licență GPL-3.0)
+Filtre opționale (incluse, folosite doar dacă le activezi): HaGeZi NSFW, HaGeZi Gambling medium
+Semnături de fișiere malware (opțional, cu Auth-Key gratuit): MalwareBazaar, abuse.ch
+  https://bazaar.abuse.ch (date CC0)
+Fișier de test: EICAR, https://www.eicar.org
+Verificare online opțională: Google Safe Browsing API v5 (hashes:search, doar prefixe de 4 octeți)

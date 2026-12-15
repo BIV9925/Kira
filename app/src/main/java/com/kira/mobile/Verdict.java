@@ -1,0 +1,104 @@
+package com.kira.mobile;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Result of scanning one app, file or link. */
+public final class Verdict {
+    public enum Level { CLEAN, INFO, SUSPICIOUS, MALWARE, ERROR }
+
+    public String target = "";      // app label, file name or URL
+    public String detail = "";       // package name, path, host
+    public Level level = Level.CLEAN;
+    public int riskScore = 0;        // 0..100, higher = more dangerous
+    public final List<String> reasons = new ArrayList<String>();
+    public String sha256;
+    public boolean limited;          // scan could not read everything
+    public String capabilities;
+    public String redirectTo;        // links: destination hidden in a parameter
+    public boolean shortened;        // links: known URL shortener      // informational only, never counted as risk
+
+    /** Links: "malware" (confirmed by a list), "phishing", "suspect", "http" (only unencrypted) or "". */
+    public String tier = "";
+
+    /** Who identified the problem: a signature database, Google, VirusTotal, Kira's rules or Kira's heuristics. */
+    public final java.util.LinkedHashSet<String> sources = new java.util.LinkedHashSet<String>();
+    static final String SRC_RULES = "Regulile Kira (cod / conținut)";
+    static final String SRC_HEURISTIC = "Analiza Kira (comportament)";
+    public void src(String s) { if (s != null && !s.isEmpty()) sources.add(s); }
+
+    public String kind = "";         // "app" | "file" | "link"
+    public String uri;               // file findings: where the file is
+
+    public org.json.JSONObject toJson() {
+        org.json.JSONObject o = new org.json.JSONObject();
+        try {
+            o.put("t", target); o.put("d", detail); o.put("l", level.name()); o.put("s", riskScore);
+            o.put("r", new org.json.JSONArray(reasons)); o.put("c", capabilities); o.put("h", sha256);
+            o.put("k", kind); o.put("src", new org.json.JSONArray(sources)); o.put("tier", tier); o.put("u", uri); o.put("lim", limited);
+        } catch (Exception ignored) {}
+        return o;
+    }
+
+    public static Verdict fromJson(org.json.JSONObject o) {
+        Verdict v = new Verdict();
+        v.target = o.optString("t"); v.detail = o.optString("d");
+        try { v.level = Level.valueOf(o.optString("l", "CLEAN")); } catch (Exception e) { v.level = Level.INFO; }
+        v.riskScore = o.optInt("s"); v.kind = o.optString("k"); v.tier = o.optString("tier", ""); v.limited = o.optBoolean("lim");
+        v.capabilities = o.isNull("c") ? null : o.optString("c", null);
+        v.sha256 = o.isNull("h") ? null : o.optString("h", null);
+        v.uri = o.isNull("u") ? null : o.optString("u", null);
+        org.json.JSONArray sa = o.optJSONArray("src");
+        if (sa != null) for (int i = 0; i < sa.length(); i++) v.sources.add(sa.optString(i));
+        org.json.JSONArray r = o.optJSONArray("r");
+        if (r != null) for (int i = 0; i < r.length(); i++) v.reasons.add(r.optString(i));
+        return v;
+    }
+
+    public void raise(Level l) { if (l.ordinal() > level.ordinal()) level = l; }
+
+    private final List<Integer> weights = new ArrayList<Integer>();
+
+    /** Reasons are kept strongest first, so the list and notifications always show the real cause. */
+    public void add(Level l, int points, String reason) {
+        raise(l);
+        riskScore = Math.min(100, riskScore + points);
+        if (reason == null || reasons.contains(reason)) return;
+        int w = l.ordinal() * 1000 + points, i = 0;
+        while (i < weights.size() && weights.get(i) >= w) i++;
+        reasons.add(i, reason); weights.add(i, w);
+    }
+
+    public boolean isThreat() { return level == Level.MALWARE || level == Level.SUSPICIOUS; }
+
+    public String levelText() {
+        switch (level) {
+            case MALWARE: return "MALWARE";
+            case SUSPICIOUS: return "Suspect";
+            case INFO: return "Atenție";
+            case ERROR: return "Scanare incompletă";
+            default: return "Curat";
+        }
+    }
+
+    public String report() {
+        StringBuilder b = new StringBuilder();
+        b.append(target);
+        if (detail != null && !detail.isEmpty()) b.append("\n").append(detail);
+        b.append("\n\nVerdict: ").append(levelText()).append("  (risc ").append(riskScore).append("/100)");
+        if (sha256 != null) b.append("\nSHA-256: ").append(sha256);
+        if (!reasons.isEmpty()) {
+            b.append("\n");
+            for (String r : reasons) b.append("\n• ").append(r);
+        } else if (level == Level.CLEAN) {
+            b.append("\n\nNu s-a găsit nicio semnătură sau comportament periculos cunoscut.");
+        }
+        if (!sources.isEmpty() && level != Level.CLEAN) {
+            b.append("\n\nSursa detecției: ");
+            int i = 0; for (String x : sources) { if (i++ > 0) b.append(", "); b.append(x); }
+        }
+        if (capabilities != null) b.append("\n\n").append(capabilities);
+        if (limited) b.append("\n\n(Analiză parțială: o parte din conținut nu a putut fi citită complet.)");
+        return b.toString();
+    }
+}

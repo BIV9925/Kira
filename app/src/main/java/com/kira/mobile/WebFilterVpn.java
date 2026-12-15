@@ -1,0 +1,258 @@
+package com.kira.mobile;
+
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.net.ConnectivityManager;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.VpnService;
+import android.os.ParcelFileDescriptor;
+import android.util.Log;
+
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Local DNS filter. Android sends only DNS questions to this app (one private address is routed into the
+ * tunnel); normal web traffic never passes through Kira. Each requested domain is checked against the
+ * offline lists on the phone. Blocked domains get "does not exist"; all other questions are forwarded to
+ * the DNS server of the phone's own network (Wi-Fi / mobile operator), exactly as without Kira.
+ * Nothing is logged or sent anywhere: only a counter of blocked requests is kept.
+ */
+public final class WebFilterVpn extends VpnService {
+    public static final String ACTION_START = "com.kira.mobile.VPN_START", ACTION_STOP = "com.kira.mobile.VPN_STOP";
+    private static final String TAG = "KiraFilter";
+    private static final String TUN_ADDR = "10.111.222.1", DNS_ADDR = "10.111.222.2";
+    private static volatile boolean running;
+
+    private ParcelFileDescriptor tun;
+    private Thread reader;
+    private FileOutputStream out;
+    private final ExecutorService pool = Executors.newFixedThreadPool(6);
+    private volatile List<InetAddress> upstream = new ArrayList<InetAddress>();
+    private volatile Network upstreamNet;
+    private volatile long upstreamCheckedAt;
+    private KiraDatabase db;
+    private final Map<String, Boolean> cache = new LinkedHashMap<String, Boolean>(512, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<String, Boolean> e) { return size() > 3000; }
+    };
+
+    public static boolean isRunning() { return running; }
+
+    public static void start(Context c) { c.startService(new Intent(c, WebFilterVpn.class).setAction(ACTION_START)); }
+    public static void stop(Context c) { c.startService(new Intent(c, WebFilterVpn.class).setAction(ACTION_STOP)); }
+
+    @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+            Prefs.of(this).edit().putBoolean("web_filter", false).apply();
+            shutdown();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (intent != null && "com.kira.mobile.VPN_REFRESH".equals(intent.getAction())) {
+            synchronized (cache) { cache.clear(); }
+            if (tun != null) return START_STICKY;
+        }
+        if (tun == null) {
+            try { establish(); }
+            catch (Exception e) { Log.e(TAG, "cannot start", e); shutdown(); stopSelf(); return START_NOT_STICKY; }
+        }
+        return START_STICKY;
+    }
+
+    private void establish() throws Exception {
+        db = KiraDatabase.get(this);
+        refreshUpstream(true);
+        Builder b = new Builder()
+            .setSession("Kira – filtru web")
+            .addAddress(TUN_ADDR, 32)
+            .addDnsServer(DNS_ADDR)
+            .addRoute(DNS_ADDR, 32)
+            .setBlocking(true)
+            .setMtu(1500);
+        try { b.addDisallowedApplication(getPackageName()); } catch (Exception ignored) {}
+        tun = b.establish();
+        if (tun == null) throw new IllegalStateException("VPN permission missing");
+        out = new FileOutputStream(tun.getFileDescriptor());
+        running = true;
+        Prefs.of(this).edit().putBoolean("web_filter", true).apply();
+        reader = new Thread(new Runnable() { @Override public void run() { loop(); } }, "kira-dns");
+        reader.start();
+    }
+
+    private void loop() {
+        byte[] buf = new byte[32767];
+        try (FileInputStream in = new FileInputStream(tun.getFileDescriptor())) {
+            while (running) {
+                int n = in.read(buf);
+                if (n <= 0) continue;
+                final byte[] pkt = new byte[n];
+                System.arraycopy(buf, 0, pkt, 0, n);
+                handle(pkt);
+            }
+        } catch (Exception e) {
+            if (running) Log.w(TAG, "tunnel closed", e);
+        }
+    }
+
+    /** IPv4 + UDP + port 53 only; anything else that reaches the tunnel is dropped. */
+    private void handle(final byte[] pkt) {
+        if (pkt.length < 28 || (pkt[0] >> 4) != 4 || pkt[9] != 17) return;
+        int ihl = (pkt[0] & 0x0f) * 4;
+        if (pkt.length < ihl + 8 + 12) return;
+        int dstPort = ((pkt[ihl + 2] & 0xff) << 8) | (pkt[ihl + 3] & 0xff);
+        if (dstPort != 53) return;
+        int udpLen = ((pkt[ihl + 4] & 0xff) << 8) | (pkt[ihl + 5] & 0xff);
+        final int dnsOff = ihl + 8;
+        final int dnsLen = Math.min(udpLen - 8, pkt.length - dnsOff);
+        if (dnsLen < 12) return;
+        final String qname = qname(pkt, dnsOff, dnsLen);
+        if (qname != null && blocked(qname)) {
+            byte[] dns = new byte[dnsLen];
+            System.arraycopy(pkt, dnsOff, dns, 0, dnsLen);
+            dns[2] = (byte) (0x80 | (dns[2] & 0x79));   // QR=1, keep opcode + RD
+            dns[3] = (byte) 0x83;                        // RA=1, RCODE=3 (NXDOMAIN)
+            for (int i = 6; i < 12; i++) dns[i] = 0;     // no answers / authority / additional
+            reply(pkt, ihl, dns, dns.length);
+            SharedPreferences p = Prefs.of(this);
+            p.edit().putLong("filter_blocked", p.getLong("filter_blocked", 0) + 1).apply();
+            return;
+        }
+        pool.execute(new Runnable() {
+            @Override public void run() { forward(pkt, ihl, dnsOff, dnsLen); }
+        });
+    }
+
+    private void forward(byte[] pkt, int ihl, int dnsOff, int dnsLen) {
+        refreshUpstream(false);
+        List<InetAddress> servers = upstream;
+        for (InetAddress server : servers) {
+            DatagramSocket s = null;
+            try {
+                s = new DatagramSocket();
+                protect(s);
+                Network net = upstreamNet;
+                if (net != null) try { net.bindSocket(s); } catch (Exception ignored) {}
+                s.setSoTimeout(4000);
+                s.send(new DatagramPacket(pkt, dnsOff, dnsLen, server, 53));
+                byte[] resp = new byte[4096];
+                DatagramPacket r = new DatagramPacket(resp, resp.length);
+                s.receive(r);
+                reply(pkt, ihl, resp, r.getLength());
+                return;
+            } catch (Exception e) {
+                upstreamCheckedAt = 0;
+            } finally { if (s != null) s.close(); }
+        }
+    }
+
+    /** Wraps a DNS answer into IPv4/UDP addressed back to the app that asked. */
+    private void reply(byte[] req, int ihl, byte[] dns, int dnsLen) {
+        int total = 20 + 8 + dnsLen;
+        byte[] p = new byte[total];
+        p[0] = 0x45; p[1] = 0;
+        p[2] = (byte) (total >> 8); p[3] = (byte) total;
+        p[6] = 0x40; p[8] = 64; p[9] = 17;
+        System.arraycopy(req, 16, p, 12, 4);   // src = original destination
+        System.arraycopy(req, 12, p, 16, 4);   // dst = original source
+        int sum = 0;
+        for (int i = 0; i < 20; i += 2) sum += ((p[i] & 0xff) << 8) | (p[i + 1] & 0xff);
+        while ((sum >> 16) != 0) sum = (sum & 0xffff) + (sum >> 16);
+        int cs = ~sum & 0xffff;
+        p[10] = (byte) (cs >> 8); p[11] = (byte) cs;
+        p[20] = req[ihl + 2]; p[21] = req[ihl + 3];   // src port 53
+        p[22] = req[ihl]; p[23] = req[ihl + 1];       // dst port = client's port
+        p[24] = (byte) ((8 + dnsLen) >> 8); p[25] = (byte) (8 + dnsLen);
+        System.arraycopy(dns, 0, p, 28, dnsLen);       // UDP checksum 0 = not used (allowed for IPv4)
+        try { synchronized (this) { if (out != null) out.write(p); } } catch (Exception ignored) {}
+    }
+
+    private boolean blocked(String host) {
+        synchronized (cache) { Boolean b = cache.get(host); if (b != null) return b; }
+        boolean res = false;
+        try {
+            Set<String> cats = db.domainCategories(host);
+            res = (Prefs.of(this).getBoolean("filter_threats", true) && (cats.contains("threat") || cats.contains("scam")))
+                || (Prefs.filterAdult(this) && cats.contains("adult"))
+                || (Prefs.filterGambling(this) && cats.contains("gambling"));
+        } catch (Exception ignored) {}
+        synchronized (cache) { cache.put(host, res); }
+        return res;
+    }
+
+    /** Clears cached decisions after the user changes the categories. */
+    static void settingsChanged(Context c) {
+        if (running) c.startService(new Intent(c, WebFilterVpn.class).setAction("com.kira.mobile.VPN_REFRESH"));
+    }
+
+    private void refreshUpstream(boolean force) {
+        long now = System.currentTimeMillis();
+        if (!force && now - upstreamCheckedAt < 60_000 && !upstream.isEmpty()) return;
+        upstreamCheckedAt = now;
+        List<InetAddress> found = new ArrayList<InetAddress>();
+        Network chosen = null;
+        ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        if (cm != null) for (Network n : cm.getAllNetworks()) {
+            NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+            if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue;
+            LinkProperties lp = cm.getLinkProperties(n);
+            if (lp == null) continue;
+            List<InetAddress> dns = new ArrayList<InetAddress>();
+            for (InetAddress a : lp.getDnsServers()) if (a instanceof Inet4Address) dns.add(a);
+            for (InetAddress a : lp.getDnsServers()) if (!(a instanceof Inet4Address)) dns.add(a);
+            if (dns.isEmpty()) continue;
+            boolean validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
+            if (chosen == null || validated) { chosen = n; found = dns; if (validated) break; }
+        }
+        if (found.isEmpty()) {
+            // Last resort only when the network reports no DNS server: Quad9 (non-profit, no logging of IPs).
+            try { found.add(InetAddress.getByName("9.9.9.9")); } catch (Exception ignored) {}
+        }
+        upstream = found;
+        upstreamNet = chosen;
+    }
+
+    private static String qname(byte[] p, int off, int len) {
+        int i = off + 12, end = off + len;
+        StringBuilder b = new StringBuilder();
+        while (i < end) {
+            int l = p[i] & 0xff;
+            if (l == 0) break;
+            if ((l & 0xc0) != 0 || i + 1 + l > end) return null;
+            if (b.length() > 0) b.append('.');
+            for (int k = 0; k < l; k++) b.append((char) (p[i + 1 + k] & 0xff));
+            i += 1 + l;
+        }
+        return b.length() == 0 ? null : b.toString().toLowerCase(Locale.ROOT);
+    }
+
+    private void shutdown() {
+        running = false;
+        try { if (tun != null) tun.close(); } catch (Exception ignored) {}
+        tun = null;
+        synchronized (this) { out = null; }
+        pool.shutdownNow();
+    }
+
+    @Override public void onRevoke() {
+        Prefs.of(this).edit().putBoolean("web_filter", false).apply();
+        shutdown();
+        stopSelf();
+    }
+
+    @Override public void onDestroy() { shutdown(); super.onDestroy(); }
+}

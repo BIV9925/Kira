@@ -1,0 +1,17 @@
+# Servicii de scurtare a linkurilor. NU sunt considerate sigure: ascund destinația.
+bit.ly
+tinyurl.com
+t.co
+goo.gl
+ow.ly
+rb.gy
+cutt.ly
+is.gd
+s.id
+t.ly
+shorturl.at
+tiny.cc
+v.gd
+rebrand.ly
+bl.ink
+buff.ly

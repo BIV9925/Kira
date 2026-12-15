@@ -1,0 +1,99 @@
+# Istoricul versiunilor Kira
+
+Versiunile sunt trecute de la cea mai nouă la cea mai veche.
+
+## 2.1.4
+- **Blocarea pe GrapheneOS.** Aplicațiile din magazinul GrapheneOS / Accrescent / Droid-ify nu erau recunoscute ca „din magazin”, deci fiecare era citită complet. Motorul de reguli crea un text temporar de 1 MB pentru fiecare bucată citită, iar memoria cache a scanării se rescria pe disc după fiecare aplicație (SharedPreferences). Android face ecranul să aștepte după aceste scrieri, de unde blocarea și butonul „Oprește” care nu răspundea. Acum: automat Aho-Corasick pe octeți (fără texte temporare, testat identic cu metoda veche), buffer reutilizabil, cache într-un fișier propriu scris în loturi din fundal, magazinele GrapheneOS adăugate, iar „Oprește scanarea” oprește și în mijlocul unui fișier.
+- **Scanare manuală (EICAR):** mesaje exacte („fișierul nu mai există”, „Android a refuzat accesul”, „eroare internă: tip”). Dacă legătura din selector nu merge și Kira are acces la toate fișierele, fișierul e citit direct de pe disc.
+- **Verificare automată:** pe lângă evenimentele din foldere, Kira ascultă baza media a Android (prinde descărcările scrise de alte aplicații și cele redenumite la final), plus o verificare la 2 minute. Fișierele descărcate care dispar înainte de scanare sunt notate în istoric.
+- **Aplicații noi verificate imediat la instalare** (comutator separat, pornit implicit), cu notificare discretă „Kira a verificat X”. Ca plasă de siguranță, verificarea periodică rulează la 15 minute (minimul permis de Android).
+- **URLhaus și ThreatFox** (abuse.ch, cu aceeași cheie ca MalwareBazaar) la actualizarea semnăturilor. Platformele mari (GitHub, Google Drive, Discord etc.) nu sunt blocate în întregime.
+- **Sursa fiecărei detecții** apare în detalii: MalwareBazaar, ThreatFox, URLhaus, HaGeZi, Google Safe Browsing, VirusTotal, Regulile Kira sau Analiza Kira.
+- **Istoric local** al scanărilor, detecțiilor și acțiunilor (carantină, restaurare, încredere), cu data, motivul și sursa. Linkurile verificate nu sunt notate. Se poate șterge.
+- **„Ce pleacă din telefon”**: pagină în Setări și pe Acasă.
+- **VirusTotal (opțional, cheia ta)**: buton în detaliile fișierelor și aplicațiilor; se trimite doar amprenta SHA-256, niciodată fișierul.
+
+## 2.1.3
+- **Fără blocări („nu răspunde”).** Cauza: actualizarea semnăturilor scria sute de mii de domenii într-o singură tranzacție, iar ecranele Acasă / Setări numărau baza direct pe ecran. Acum baza folosește jurnal WAL (citirile nu mai așteaptă după scriere), actualizarea lasă loc altor operații la fiecare 5000 de rânduri, iar statisticile se calculează o singură dată, în fundal, și sunt ținute minte.
+- **„Camere” separate.** Aplicații, fișiere, verificarea automată, linkuri, actualizări și statistici au fiecare firul lor (`Workers`), cu prioritate mică pentru lucrul greu. Ecranul nu mai așteaptă după nimic; pornirea aplicației nu mai așteaptă scanarea aplicațiilor noi.
+- **Scanarea continuă în fundal.** Scanările de aplicații și de fișiere rulează în `ScanEngine` + `GuardService` (serviciu cu notificare și buton „Oprește scanarea”). Nu se mai opresc la schimbarea tab-ului sau la ieșirea din aplicație.
+- **Verificare automată a fișierelor noi** (opțională, din Setări › Protecție automată): orice fișier nou din Download, Documents, Bluetooth, WhatsApp, Telegram este scanat după ce termină de descărcat; aplicațiile instalate sau actualizate sunt verificate imediat. Necesită „Acces la toate fișierele” și afișează o notificare mică permanentă.
+- **Scanare completă la 24 de ore** (pornită implicit, se oprește din Setări): toate aplicațiile + fișierele schimbate în folderele de mai sus.
+- **Scorurile de pe Acasă** sunt arcade animate cu procent, colorate de la roșu la verde.
+- `largeHeap` activat; memoria se eliberează la cererea Android (`onTrimMemory`).
+
+## 2.1.2
+- **Verificarea online nu mai poate bloca ecranul.** Verificarea Google are o limită totală de 8 secunde (inclusiv căutarea DNS, pe care Android nu o limitează singur). Dacă Google nu răspunde, Kira afișează „Verificarea online n-a răspuns” și rezultatul local. Linkurile au acum coada lor, deci nu mai așteaptă după o scanare de telefon sau de fișiere, iar orice eroare oprește bara de progres.
+- „Află destinația” are și ea limită de timp (12 secunde) și mesaje clare.
+- Normalizarea pentru Safe Browsing respectă exemplele oficiale Google, inclusiv IP-uri scrise ca număr (`3279880203` → `195.127.0.11`). Paginile de test Google (`testsafebrowsing.appspot.com/s/malware.html`, `phishing.html`, `unwanted.html`) sunt verificate în teste.
+- Hash-urile EICAR (`eicar.com`, `eicar_com.zip`, `eicarcom2.zip`) sunt mereu în bază, chiar și după o actualizare sau un import.
+- De reținut: tab-ul Linkuri verifică **site-ul**, nu fișierul. `secure.eicar.org` este un site legitim, deci linkul apare „Curat”. Fișierul EICAR descărcat este detectat ca MALWARE în tab-ul Fișiere, și în interiorul arhivelor ZIP.
+
+## 2.1.1
+- **Google Safe Browsing reparat.** Google răspundea în format binar (protobuf), iar Kira îl citea ca JSON („Value � of type java.lang.String cannot be converted to JSONObject”). Acum cererea cere explicit JSON (`$alt=json`), răspunsul e validat înainte de citire, iar erorile apar în română: cheie invalidă, API neactivat, restricții pe cheie, limită depășită, fără internet. La „Salvează” cheia este testată imediat.
+- **Codificare dublă și `%uXXXX`.** `example.org/%2570%2561%2579%2570%2561%256C` este raportat ca „Codificare dublă” plus „paypal” în adresă. Codificarea `%u0070` (nestandard) este decodată și semnalată.
+- **Adrese IP clasificate:** publică, rețea locală (10/8, 172.16/12, 192.168/16, 100.64/10, fc00::/7), localhost (127/8, ::1, `localhost`), link-local (169.254/16, fe80::/10), nulă (0.0.0.0, ::), rezervată (192.0.2/24, 198.51.100/24, 203.0.113/24, 2001:db8::/32, multicast). IP-urile ascunse în hexazecimal / octal / zecimal și IPv4 ascuns în IPv6 (`::ffff:…`, NAT64) sunt arătate cu adresa reală.
+- **Niveluri de risc** pentru linkuri: *Amenințare confirmată* (bază locală sau Google), *Phishing probabil* (imitație de brand, truc „@”, litere false), *Adresă suspectă* și *doar necriptat* (http singur nu mai e prezentat ca pericol).
+- Redirecționări: `url`, `next`, `redirect`, `return`, `continue` etc., inclusiv codificate de două ori; un site oficial care trimite la alt site oficial rămâne „Curat”.
+- Cardurile Sănătate / Confidențialitate nu mai au marginea de sus tăiată.
+- 57 de teste de linkuri (nivelurile 1–10, redirect, encoding, IPv4, IPv6) trec toate.
+
+## 2.1.0
+**Motor URL**: domeniul real (inclusiv sufixe ca `co.uk`, `web.app`, `github.io`), subdomenii înșelătoare
+(`paypal.example.org`), imitații în fiecare parte a numelui (`rev0lut-secure`, `paypa1`), litere false din alt alfabet
+(`аррle.com` cu chirilice), decodarea `%xx` (`/%70%61%79%70%61%6C/` → `/paypal/`), IP-uri ascunse în hexazecimal/octal/zecimal
+(`0xC0A80001`, `3232235521`, `0300.0250.0.1`), redirecționări în parametri („Te trimite către: …”, analizate și ele),
+legături `data:`/`javascript:`, găzduire gratuită, extensii ieftine (.top, .xyz, .click…).
+**Phishing**: analiza textului mesajelor lipite (colet/taxe, cont blocat, premii, urgență, cereri de coduri/card, investiții,
+„rudă cu număr nou”), branduri românești (ING, BT, BCR, BRD, Raiffeisen, CEC, Revolut, ANAF, Poșta Română, FAN Courier,
+Sameday, Cargus, eMAG, OLX, Orange, Vodafone, Digi…). „Află destinația” pentru linkuri scurtate: la apăsare, întreabă doar
+serviciul de scurtare (HEAD, fără a deschide site-ul final).
+**Fișiere**: arhive ZIP/JAR/XAPK scanate în interior (adâncime 3, max. 5000 fișiere, 300 MB dezarhivat, detecție „bombă ZIP”,
+căi `../`), APK-uri din arhive analizate complet (permisiuni, semnătură, cod).
+**Aplicații**: minerii declarați (nume/pachet spune ce fac, au iconiță) apar ca ATENȚIE „Minează criptomonede (declarat)”;
+cei ascunși rămân MALWARE. Aplicațiile preinstalate sunt verificate cu regulile grave (mineri, interceptare SMS, root, exfiltrare Telegram),
+nu cu cele minore. Aplicațiile din magazine oficiale: semnături.
+**Filtru web** (blocare site-uri periculoase / adulți / jocuri de noroc): VPN local care primește DOAR întrebările DNS; verifică
+domeniul în listele de pe telefon (~470.000 domenii incluse) și trimite restul la DNS-ul normal al rețelei. Nu salvează istoricul.
+Limitări: un singur VPN activ pe Android; „DNS privat” trebuie să fie Oprit/Automat; browserele cu DNS securizat setat manual îl ocolesc.
+**Acasă**: scor de sănătate (cu explicație), scor de confidențialitate (atinge → aplicațiile care au primit prea multe date
+personale, cu link direct la permisiunile lor), amenințările se pot vedea apăsând pe ele, secțiunile informative sunt pliabile,
+bara de jos are iconițe.
+
+
+## 2.0.3 – aplicațiile preinstalate de producător
+- Aplicațiile instalate de producător la prima pornire (Xiaomi, WPS, Amazon etc.) nu au marcaj de „sistem” și nici magazin
+  de proveniență. Kira le recunoaște acum după certificatul comun cu aplicațiile de sistem (sau după instalarea odată cu
+  sistemul) și le verifică doar după semnături, fără euristici.
+- „Fără iconiță” și „semnată cu cheie de dezvoltare” nu mai sunt avertismente; apar doar ca informație în detalii.
+
+## 2.0.2 – fără alarme false
+- Aplicațiile preinstalate și cele instalate dintr-un magazin oficial (Play, Galaxy Store, Xiaomi, Huawei, F-Droid etc.)
+  sunt verificate doar după semnături sigure (hash, certificat, nume pachet). Euristicile și regulile de cod se aplică
+  doar aplicațiilor instalate din afara magazinelor, unde apar de fapt troienii.
+- În aplicații se scanează doar codul compilat (.dex/.so), nu paginile HTML sau listele din assets.
+- Reguli mai stricte: „root permanent” cere scrierea unui binar `su` în sistem (bibliotecile care DETECTEAZĂ root nu mai sunt
+  semnalate); „interceptare SMS” cere și retrimiterea mesajelor; „pagină de phishing” se aplică doar fișierelor salvate.
+- Motivul afișat este întotdeauna cel mai grav (ex. „miner de criptomonede”, nu „semnat cu cheie debug”).
+- Butonul „Am încredere” ignoră o aplicație cât timp semnătura ei rămâne aceeași (resetare din Setări).
+
+## 2.0.1 – instalare permisă de Play Protect
+Play Protect („protecție avansată împotriva fraudei”) blochează aplicațiile instalate din browser, mesagerie sau
+manager de fișiere dacă declară oricare dintre: `RECEIVE_SMS`, `READ_SMS`, `BIND_NOTIFICATION_LISTENER_SERVICE`,
+`BIND_ACCESSIBILITY_SERVICE`. Kira 2.0.0 avea serviciul de citire a notificărilor; în 2.0.1 a fost eliminat și
+înlocuit cu acțiunea „Verifică cu Kira” din meniul de selecție a textului (`PROCESS_TEXT`), care nu cere nicio permisiune.
+Nu adăuga înapoi aceste patru permisiuni, altfel instalarea va fi blocată din nou.
+
+
+## 2.0.0 – prima versiune Kira 2
+Rescriere completă față de PrivateGuard 1.0.3 / Kira 1.2.0:
+- Motor real de semnături (hash SHA-256, certificat de semnare, nume de pachet) + reguli de cod + euristici comportamentale.
+- Scanare de fișiere (folder ales sau toată memoria), detecție EICAR, extensii duble, fișiere deghizate.
+- Carantină: fișierul e mutat în spațiul privat al aplicației, mascat, și se poate restaura.
+- Verificare automată a aplicațiilor noi sau actualizate (JobScheduler).
+- Verificarea linkurilor cu o bază locală de ~278.000 de domenii periculoase, imitații de branduri, punycode, IP, `@`, scurtătoare.
+- Verificare online opțională prin Google Safe Browsing v5: se trimit doar primii 4 octeți din hash-ul adresei.
+- Linkuri din mesaje prin „Acces la notificări” (eliminat în 2.0.1, vezi mai sus).
+- Eliminat: serviciul de Accesibilitate (risc mare pentru confidențialitate, blocat des de Play Protect) și VPN-ul DNS care trimitea toate domeniile vizitate la Cloudflare.
+- Eliminat: trimiterea URL-ului complet la URLhaus (Kira 1.2.0); înlocuit cu prefixe de hash.
+- targetSdk 34, pachet `com.kira.mobile`.

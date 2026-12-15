@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="kira_bg">#0B0B0F</color>
+    <color name="kira_accent">#E0313B</color>
+    <style name="AppTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/kira_accent</item>
+        <item name="android:colorPrimary">@color/kira_bg</item>
+        <item name="android:statusBarColor">@color/kira_bg</item>
+        <item name="android:navigationBarColor">@color/kira_bg</item>
+        <item name="android:windowBackground">@color/kira_bg</item>
+    </style>
+</resources>

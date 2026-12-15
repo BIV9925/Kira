@@ -1,0 +1,21 @@
+# Kira content rules (offline). One rule per line:
+#   id | severity | description | all=lit1;;lit2 | any=lit3;;lit4 [| scope=apk|file|any]
+#   scope: apk = only inside app code, file = only standalone files, any (default) = both
+# Inside apps only compiled code (.dex/.so) is scanned, and only for apps installed from outside official stores.
+# severity: malware (confirmed signature), suspicious (needs review), info (weak signal, only counts with context)
+# Literals are matched case-insensitively inside .dex/.so/.js/.html/script content or inside a scanned file.
+# "all" = every literal must appear; "any" = at least one must appear. Empty part = no condition.
+EICAR_TEST|malware|Fișier de test antivirus EICAR (inofensiv, folosit pentru verificare)|all=EICAR-STANDARD-ANTIVIRUS-TEST-FILE;;X5O!P%@AP[4\PZX54(P^)7CC)7}$|any=
+MINER_XMRIG|malware|Conține un miner de criptomonede (XMRig) ascuns|all=|any=xmrig;;xmr-stak;;coinhive;;coin-hive;;cryptonight.wasm;;minergate
+MINER_STRATUM|malware|Se conectează la un pool de minare criptomonede|all=stratum+tcp://|any=cryptonight;;monero;;randomx;;nicehash
+ROOT_PERSIST|suspicious|Încearcă să obțină root permanent (scrie un binar „su” în sistem)|all=mount -o remount,rw /system|any=chmod 4755 /system/xbin/su;;chmod 6755 /system/xbin/su;;cp /data/local/tmp/su /system|scope=any
+TELEGRAM_C2|suspicious|Trimite date către un bot Telegram (tipic pentru troieni care fură SMS/coduri)|all=api.telegram.org/bot|any=sendmessage;;senddocument;;sendphoto|scope=any
+SMS_INTERCEPT|suspicious|Interceptează și ascunde SMS-uri primite, apoi le retrimite (tipic pentru furt de coduri bancare)|all=abortbroadcast;;android.provider.telephony.sms_received|any=sendtextmessage;;api.telegram.org|scope=apk
+SMS_FORWARD|info|Citește SMS-uri și le poate retrimite|all=sendtextmessage;;content://sms|any=|scope=apk
+DEVICE_LOCKER|suspicious|Poate bloca telefonul sau schimba parola (comportament ransomware)|all=devicepolicymanager;;locknow|any=resetpassword;;setpasswordquality|scope=apk
+OVERLAY_INJECT|info|Poate desena ferestre peste alte aplicații (folosit la furt de date bancare)|all=type_application_overlay|any=getrunningappprocesses;;usagestatsmanager;;getforegroundapp|scope=apk
+ACCESSIBILITY_ABUSE|info|Automatizează apăsări pe ecran prin Accesibilitate|all=performglobalaction|any=dispatchgesture;;action_set_text;;performaction|scope=apk
+HIDE_ICON|info|Își poate ascunde iconița din meniul de aplicații|all=setcomponentenabledsetting;;component_enabled_state_disabled|any=|scope=apk
+DYNAMIC_CODE|info|Încarcă cod executabil descărcat sau decriptat la rulare|all=dalvik.system.dexclassloader|any=/cipher;;aes/cbc;;inmemorydexclassloader|scope=apk
+SHELL_DROPPER|suspicious|Script care descarcă și rulează programe|all=|any=wget http;;curl -o /data/local/tmp;;chmod 777 /data/local/tmp|scope=file
+PHISHING_PAGE|suspicious|Pagină HTML salvată care cere parole sau date de card|all=<form;;type="password"|any=cvv;;card number;;numar card;;pin bancar;;seed phrase|scope=file

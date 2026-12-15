@@ -1,0 +1,36 @@
+# Gradle / Android build output
+.gradle/
+build/
+app/build/
+build-output/
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+
+# Local machine configuration (paths to SDK, never commit)
+local.properties
+
+# Signing keys and secrets: never commit
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+.env
+*.env
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Python helpers
+__pycache__/
+*.pyc

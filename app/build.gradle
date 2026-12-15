@@ -1,0 +1,46 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.kira.mobile'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.kira.mobile'
+        minSdk 26
+        targetSdk 34
+        versionCode 214
+        versionName '2.1.4'
+    }
+
+    // Release signing: one private key, kept safe and reused for every update.
+    // Set in ~/.gradle/gradle.properties (never commit it):
+    //   KIRA_STORE_FILE=/root/kira-release.jks  KIRA_STORE_PASSWORD=…  KIRA_KEY_ALIAS=kira  KIRA_KEY_PASSWORD=…
+    signingConfigs {
+        release {
+            if (project.hasProperty('KIRA_STORE_FILE')) {
+                storeFile file(KIRA_STORE_FILE)
+                storePassword KIRA_STORE_PASSWORD
+                keyAlias KIRA_KEY_ALIAS
+                keyPassword KIRA_KEY_PASSWORD
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            debuggable false
+            if (project.hasProperty('KIRA_STORE_FILE')) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}

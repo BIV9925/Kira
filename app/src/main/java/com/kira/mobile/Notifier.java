@@ -1,0 +1,59 @@
+package com.kira.mobile;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+
+final class Notifier {
+    static final String CH_THREATS = "threats";
+    static final String CH_STATUS = "status";
+    private Notifier() {}
+
+    static void ensureChannels(Context c) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        NotificationChannel ch = new NotificationChannel(CH_THREATS, "Amenințări detectate", NotificationManager.IMPORTANCE_HIGH);
+        ch.setDescription("Aplicații, fișiere sau linkuri periculoase găsite de Kira");
+        nm.createNotificationChannel(ch);
+        NotificationChannel st = new NotificationChannel(CH_STATUS, "Scanare și protecție în fundal", NotificationManager.IMPORTANCE_LOW);
+        st.setDescription("Progresul scanărilor și verificarea automată a fișierelor noi");
+        st.setShowBadge(false);
+        nm.createNotificationChannel(st);
+    }
+
+    /** Quiet confirmation (no sound) on the status channel. */
+    static void info(Context c, int id, String title, String text, String openTab) {
+        ensureChannels(c);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        Intent i = new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_TAB, openTab)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(c, id, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(c, CH_STATUS)
+            .setSmallIcon(R.drawable.ic_stat_shield).setContentTitle(title).setContentText(text)
+            .setContentIntent(pi).setAutoCancel(true).setTimeoutAfter(30 * 60 * 1000L).build();
+        try { nm.notify(id, n); } catch (SecurityException ignored) {}
+    }
+
+    static void threat(Context c, int id, String title, String text, String openTab) {
+        ensureChannels(c);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        Intent i = new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_TAB, openTab)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(c, id, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(c, CH_THREATS)
+            .setSmallIcon(R.drawable.ic_stat_shield)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setStyle(new Notification.BigTextStyle().bigText(text))
+            .setContentIntent(pi)
+            .setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_ERROR)
+            .build();
+        try { nm.notify(id, n); } catch (SecurityException ignored) { /* notifications not allowed */ }
+    }
+}

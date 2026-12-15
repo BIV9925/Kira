@@ -1,0 +1,282 @@
+package com.kira.mobile;
+
+import android.content.ContentValues;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.database.Cursor;
+import android.database.sqlite.SQLiteDatabase;
+import android.database.sqlite.SQLiteOpenHelper;
+import android.util.Log;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.LinkedHashSet;
+import java.util.Locale;
+import java.util.Set;
+
+/**
+ * Single local SQLite store for every offline signature:
+ *  - hashes:   SHA-256 of known malicious files (any type, APK included)
+ *  - certs:    SHA-256 of signing certificates used by known malware
+ *  - packages: package names of known malicious apps
+ *  - domains:  malicious / phishing / scam / optional content-filter domains
+ * Nothing in this class touches the network.
+ */
+public final class KiraDatabase extends SQLiteOpenHelper {
+    private static final String TAG = "Kira";
+    public static final String NAME = "kira.db";
+    /** Change when a new bundled database must replace the installed copy. */
+    private static final String BUNDLED_ASSET = "database/kira.db";
+    private static final int SCHEMA = 2;
+
+    private static KiraDatabase instance;
+
+    public static synchronized KiraDatabase get(Context context) {
+        if (instance == null) {
+            Context app = context.getApplicationContext();
+            installBundled(app);
+            instance = new KiraDatabase(app);
+        }
+        return instance;
+    }
+
+    private KiraDatabase(Context c) {
+        super(c, NAME, null, SCHEMA);
+        // 2.1.3: write-ahead log. Readers (screens, scans, web filter) never wait for a signature update that is writing.
+        setWriteAheadLoggingEnabled(true);
+    }
+
+    static void createSchema(SQLiteDatabase db) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS hashes(sha256 TEXT PRIMARY KEY, name TEXT, source TEXT) WITHOUT ROWID");
+        db.execSQL("CREATE TABLE IF NOT EXISTS certs(sha256 TEXT PRIMARY KEY, name TEXT, source TEXT) WITHOUT ROWID");
+        db.execSQL("CREATE TABLE IF NOT EXISTS packages(name TEXT PRIMARY KEY, label TEXT, source TEXT) WITHOUT ROWID");
+        db.execSQL("CREATE TABLE IF NOT EXISTS domains(domain TEXT NOT NULL, category TEXT NOT NULL, source TEXT, PRIMARY KEY(domain, category)) WITHOUT ROWID");
+        db.execSQL("CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT)");
+        // EICAR test files are always present, whatever database was installed or imported.
+        for (String[] e : EICAR) db.execSQL("INSERT OR IGNORE INTO hashes VALUES(?,?,?)", new Object[]{e[0], e[1], "eicar.org"});
+    }
+
+    /** Official EICAR test files (harmless), published by eicar.org. */
+    static final String[][] EICAR = {
+        {"275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f", "EICAR-Test-File (test inofensiv)"},
+        {"2546dcffc5ad854d4ddc64fbf056871cd5a00f2471cb7a5bfd4ac23b6e9eedad", "EICAR-Test-File în arhivă ZIP (test inofensiv)"},
+        {"e1105070ba828007508566e28a2b8d4c65d192e9eaf3b7868382b7cae747b397", "EICAR-Test-File în arhivă ZIP dublă (test inofensiv)"},
+    };
+
+    @Override public void onCreate(SQLiteDatabase db) { createSchema(db); }
+    @Override public void onUpgrade(SQLiteDatabase db, int o, int n) { createSchema(db); }
+    @Override public void onOpen(SQLiteDatabase db) { if (!db.isReadOnly()) createSchema(db); }
+
+    /** Copies the database shipped inside the APK on first run and after every app update. */
+    private static void installBundled(Context context) {
+        SharedPreferences p = Prefs.of(context);
+        String marker = BuildInfo.versionCode(context) + ":" + BuildInfo.lastUpdate(context);
+        if (marker.equals(p.getString("bundled_db_marker", ""))) return;
+        File target = context.getDatabasePath(NAME);
+        File parent = target.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        File tmp = new File(parent, NAME + ".tmp");
+        try (InputStream in = context.getAssets().open(BUNDLED_ASSET);
+             OutputStream out = new FileOutputStream(tmp)) {
+            byte[] buf = new byte[65536]; int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        } catch (Exception e) {
+            Log.w(TAG, "No bundled database; starting with an empty one", e);
+            tmp.delete();
+            p.edit().putString("bundled_db_marker", marker).apply();
+            return;
+        }
+        SQLiteDatabase check = null;
+        try {
+            check = SQLiteDatabase.openDatabase(tmp.getPath(), null, SQLiteDatabase.OPEN_READONLY);
+            try (Cursor c = check.rawQuery("PRAGMA quick_check", null)) {
+                if (!c.moveToFirst() || !"ok".equalsIgnoreCase(c.getString(0))) throw new IllegalStateException("integrity");
+            }
+            check.close(); check = null;
+            new File(parent, NAME + "-journal").delete();
+            new File(parent, NAME + "-wal").delete();
+            new File(parent, NAME + "-shm").delete();
+            if (target.exists() && !target.delete()) throw new IllegalStateException("cannot replace db");
+            new File(parent, NAME + "-wal").delete();
+            new File(parent, NAME + "-shm").delete();
+            if (!tmp.renameTo(target)) throw new IllegalStateException("cannot rename db");
+            p.edit().remove("db_stats").apply();
+            p.edit().putString("bundled_db_marker", marker).apply();
+        } catch (Exception e) {
+            Log.e(TAG, "Bundled database invalid", e);
+            if (check != null) check.close();
+            tmp.delete();
+        }
+    }
+
+    // ---------------------------------------------------------------- lookups
+
+    public String findHash(String sha256) {
+        if (sha256 == null) return null;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COALESCE(name,'') FROM hashes WHERE sha256=?",
+                new String[]{sha256.toLowerCase(Locale.ROOT)})) {
+            return c.moveToFirst() ? nonEmpty(c.getString(0), "Malware cunoscut") : null;
+        }
+    }
+
+    /** Raw "source" column of a table row, or null. */
+    private String source(String sql, String key) {
+        try (Cursor c = getReadableDatabase().rawQuery(sql, new String[]{key})) { return c.moveToFirst() ? c.getString(0) : null; }
+        catch (Throwable e) { return null; }
+    }
+    public String hashSource(String sha) { return sha == null ? null : source("SELECT source FROM hashes WHERE sha256=?", sha.toLowerCase(Locale.ROOT)); }
+    public String certSource(String sha) { return sha == null ? null : source("SELECT source FROM certs WHERE sha256=?", sha.toLowerCase(Locale.ROOT)); }
+    public String packageSource(String pkg) { return pkg == null ? null : source("SELECT source FROM packages WHERE name=?", pkg); }
+
+    /** Source of a domain verdict (the host or one of its parents) for a category. */
+    public String domainSource(String host, String category) {
+        if (host == null) return null;
+        String h = host.toLowerCase(Locale.ROOT);
+        while (h.indexOf('.') > 0) {
+            try (Cursor c = getReadableDatabase().rawQuery("SELECT source FROM domains WHERE domain=? AND category=?", new String[]{h, category})) {
+                if (c.moveToFirst()) return c.getString(0);
+            } catch (Throwable e) { return null; }
+            h = h.substring(h.indexOf('.') + 1);
+        }
+        return null;
+    }
+
+    /** Human name of a database source tag. */
+    static String sourceName(String tag) {
+        if (tag == null || tag.isEmpty()) return "Baza de semnături Kira";
+        String t = tag.toLowerCase(Locale.ROOT);
+        if (t.contains("malwarebazaar")) return "MalwareBazaar (abuse.ch)";
+        if (t.contains("threatfox")) return "ThreatFox (abuse.ch)";
+        if (t.contains("urlhaus")) return "URLhaus (abuse.ch)";
+        if (t.contains("eicar")) return "EICAR (fișier de test standard)";
+        if (t.equals("import")) return "Import manual";
+        if (t.equals("feed:threat")) return "HaGeZi Threat Intelligence";
+        if (t.equals("feed:scam")) return "HaGeZi Fake (magazine false)";
+        if (t.equals("feed:adult")) return "HaGeZi NSFW";
+        if (t.equals("feed:gambling")) return "HaGeZi Gambling";
+        return tag;
+    }
+
+    public String findCert(String sha256) {
+        if (sha256 == null) return null;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COALESCE(name,'') FROM certs WHERE sha256=?",
+                new String[]{sha256.toLowerCase(Locale.ROOT)})) {
+            return c.moveToFirst() ? nonEmpty(c.getString(0), "Certificat folosit de malware") : null;
+        }
+    }
+
+    public String findPackage(String pkg) {
+        if (pkg == null) return null;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COALESCE(label,'') FROM packages WHERE name=?", new String[]{pkg})) {
+            return c.moveToFirst() ? nonEmpty(c.getString(0), "Pachet malware cunoscut") : null;
+        }
+    }
+
+    /** Returns categories of the host or any parent domain (a.b.example.com -> example.com). */
+    public Set<String> domainCategories(String host) {
+        Set<String> found = new LinkedHashSet<String>();
+        if (host == null) return found;
+        String h = host.toLowerCase(Locale.ROOT);
+        SQLiteDatabase db = getReadableDatabase();
+        while (h.indexOf('.') > 0) {
+            try (Cursor c = db.rawQuery("SELECT category FROM domains WHERE domain=?", new String[]{h})) {
+                while (c.moveToNext()) found.add(c.getString(0));
+            }
+            h = h.substring(h.indexOf('.') + 1);
+        }
+        return found;
+    }
+
+    public long count(String table) {
+        if (!table.matches("hashes|certs|packages|domains")) return 0;
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM " + table, null)) {
+            return c.moveToFirst() ? c.getLong(0) : 0;
+        }
+    }
+
+    /** All statistics in ONE pass over the domains table. Slow on big lists: call it only from a worker thread. */
+    public long[] stats() {
+        long[] out = new long[6]; // hashes, threat, scam, adult, gambling, all domains
+        SQLiteDatabase db = getReadableDatabase();
+        try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM hashes", null)) { if (c.moveToFirst()) out[0] = c.getLong(0); }
+        try (Cursor c = db.rawQuery("SELECT category, COUNT(*) FROM domains GROUP BY category", null)) {
+            while (c.moveToNext()) {
+                String cat = c.getString(0); long n = c.getLong(1);
+                out[5] += n;
+                if ("threat".equals(cat)) out[1] = n; else if ("scam".equals(cat)) out[2] = n;
+                else if ("adult".equals(cat)) out[3] = n; else if ("gambling".equals(cat)) out[4] = n;
+            }
+        }
+        return out;
+    }
+
+    /** Cached statistics for the screens, or null when they still have to be computed. */
+    static long[] cachedStats(Context c) {
+        String s = Prefs.of(c).getString("db_stats", null);
+        if (s == null) return null;
+        String[] p = s.split(",");
+        if (p.length != 6) return null;
+        long[] out = new long[6];
+        try { for (int i = 0; i < 6; i++) out[i] = Long.parseLong(p[i]); } catch (Exception e) { return null; }
+        return out;
+    }
+
+    static void storeStats(Context c, long[] v) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < v.length; i++) { if (i > 0) b.append(','); b.append(v[i]); }
+        Prefs.of(c).edit().putString("db_stats", b.toString()).apply();
+    }
+
+    static void invalidateStats(Context c) { Prefs.of(c).edit().remove("db_stats").apply(); }
+
+    public long countDomains(String category) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM domains WHERE category=?", new String[]{category})) {
+            return c.moveToFirst() ? c.getLong(0) : 0;
+        }
+    }
+
+    public String meta(String key) {
+        try (Cursor c = getReadableDatabase().rawQuery("SELECT value FROM metadata WHERE key=?", new String[]{key})) {
+            return c.moveToFirst() ? c.getString(0) : null;
+        }
+    }
+
+    // ---------------------------------------------------------------- writes (used by the updater)
+
+    public SQLiteDatabase beginBulk() {
+        SQLiteDatabase db = getWritableDatabase();
+        db.beginTransaction();
+        return db;
+    }
+
+    public void endBulk(SQLiteDatabase db, boolean ok) {
+        if (ok) db.setTransactionSuccessful();
+        db.endTransaction();
+    }
+
+    public static void putHash(SQLiteDatabase db, String sha256, String name, String source) {
+        ContentValues v = new ContentValues();
+        v.put("sha256", sha256.toLowerCase(Locale.ROOT)); v.put("name", name); v.put("source", source);
+        db.insertWithOnConflict("hashes", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public static void putDomain(SQLiteDatabase db, String domain, String category, String source) {
+        ContentValues v = new ContentValues();
+        v.put("domain", domain); v.put("category", category); v.put("source", source);
+        db.insertWithOnConflict("domains", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+    }
+
+    public static void deleteDomainSource(SQLiteDatabase db, String source) {
+        db.delete("domains", "source=?", new String[]{source});
+    }
+
+    public void setMeta(String key, String value) {
+        ContentValues v = new ContentValues();
+        v.put("key", key); v.put("value", value);
+        getWritableDatabase().insertWithOnConflict("metadata", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    private static String nonEmpty(String s, String fallback) { return s == null || s.isEmpty() ? fallback : s; }
+}
