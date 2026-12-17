@@ -39,6 +39,7 @@ De aici încolo, toate actualizările se instalează normal, peste versiunea exi
 | VirusTotal | Opțional, cu cheia ta: în detaliile unui fișier sau al unei aplicații se trimite **doar amprenta SHA-256**, niciodată fișierul. | Doar la cerere |
 | Actualizare semnături | Descarcă **liste întregi** (HaGeZi; MalwareBazaar, URLhaus și ThreatFox de la abuse.ch, cu Auth-Key gratuit). Nu se trimite nimic despre utilizator. Sau import offline dintr-un fișier. | Doar la cerere (sau automat, dacă pornești asta) |
 | Mesaje fără linkuri | Textul e analizat întotdeauna, după context (ex. „nu divulga codul” nu e o cerere de cod), cu categorie: bancă, curier, crypto, job, donații, suport fals etc. | Nu |
+| Model AI offline (2.5.0) | Un model învățat din zeci de mii de mesaje de fraudă și mesaje normale (română și engleză) dă fiecărui mesaj o notă, lângă reguli. Prinde fraudele scrise altfel decât se aștepta. 4 MB, rulează doar pe telefon, ~1 ms. Detalii și acuratețea măsurată: [tools/ml/README.md](tools/ml/README.md), [CHANGELOG.md](CHANGELOG.md). | Nu |
 | Pachete de cunoștințe | Fișiere `.kpack` semnate digital cu reguli și liste noi; verificare completă înainte de instalare, rezervă și rollback. | Nu (le importi tu) |
 | USB Guard | Stick USB / card SD verificat doar în citire la conectare; trucuri de viermi USB; raport parțial dacă e scos. | Nu |
 | Mod offline | Un singur comutator oprește orice conexiune; jurnal local „Ce trimite Kira pe internet”. | Nu |
@@ -56,7 +57,7 @@ bash build-termux-debian.sh
 Cerințe, pași completi, compilare fără Gradle și semnare release: **[BUILD.md](BUILD.md)**.
 
 ## Istoric
-Ce s-a schimbat în fiecare versiune (2.0.0 – 2.4.0): **[CHANGELOG.md](CHANGELOG.md)**.
+Ce s-a schimbat în fiecare versiune (2.0.0 – 2.5.0): **[CHANGELOG.md](CHANGELOG.md)**.
 
 ## Limitări (oneste)
 - Fără cheie MalwareBazaar, baza conține doar semnătura de test EICAR pentru fișiere; detecția aplicațiilor se bazează pe reguli și comportament. Cu cheia (gratuită), se adaugă semnături noi la fiecare actualizare.

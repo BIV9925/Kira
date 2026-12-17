@@ -2,6 +2,17 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 2.5.0
+**Model AI offline pentru mesaje + cazurile găsite pe telefon cu 2.4.0**
+- **Model AI offline** (4 MB, în aplicație, fără descărcare): antrenat pe ~54.000 de mesaje publice reale și sintetice (SMS-uri de phishing raportate de oameni, spam, e-mailuri „nigeriene”, mesaje românești de la bănci, curieri, familie). Rulează pe telefon în ~1 ms, nu trimite nimic. Lucrează împreună cu regulile: regulile explică „de ce”, modelul prinde fraudele formulate altfel. Doar română și engleză. Detalii și licențe: `tools/ml/`.
+- **Măsurat pe mesaje pe care modelul nu le-a văzut** (reguli + model): SMS-uri de phishing reale în engleză semnalate 92% (înainte, doar cu reguli: Suspect 19,5%); fraude românești de tipuri nevăzute la antrenare 91% (înainte 52%); e-mailuri cu taxă în avans 96%. Alarme false „Suspect” pe mesaje normale: 0,3% e-mailuri, 0,5% SMS-uri, 0,8% mesaje românești dificile (bănci, curieri). Nu e 100%: cam 1 fraudă din 12 tot trece.
+- **E-mailul „Fundația Buffett ți-a donat 4.750.500 $, răspunde ca să confirmi”** (era Curat 0/100): reguli noi pentru donații, loterii, moșteniri și despăgubiri false de la persoane celebre sau fundații, plus „răspunde / trimite datele ca să revendici”, în română și engleză → Suspect 75.
+- **Reguli în engleză** pentru tipurile existente: cod WhatsApp „trimis din greșeală”, carduri cadou, „bank will never…” recunoscut ca avertisment, taxe mici în $/£.
+- **Linkuri de spam pe stocare în cloud** (ex. `storage.googleapis.com/<aleator>/<aleator>.html#/…base64`): nu mai spune greșit că googleapis.com „nu e Google”. Spune că pagina e urcată de oricine pe Google Cloud / Amazon S3 / Azure / Firebase / IPFS, explică numele aleatoriu și parametrii ascunși după „#”, **decodează destinația** (și base64 dublu sau JSON) și dă **Suspect**. Paginile de login pe astfel de spații → Phishing probabil.
+- **La mesaje, „Curat” devine „Nu am găsit semne clare”**: un text nu poate fi dovedit sigur. Raportul arată și procentul modelului AI.
+- Mai puține alarme false: codul de la wifi/interfon, taxa plătită la curier, notificări bancare cu link oficial (bcr.ro…) sau cu IBAN, mulțumiri pentru donații.
+- 213 teste offline (39 noi), inclusiv verificarea că telefonul pregătește textul exact ca la antrenare.
+
 ## 2.4.0
 Include toate cele patru etape planificate (2.1.7, 2.2.0, 2.3.0, 2.4.0) într-o singură versiune.
 

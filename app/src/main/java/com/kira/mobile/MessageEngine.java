@@ -52,6 +52,11 @@ public final class MessageEngine {
     /** Problems found while loading (bad regex, unknown pattern name). Used to reject a broken Knowledge Pack. */
     final List<String> errors = new ArrayList<String>();
     private String version = "0";
+    /** 2.5.0: offline text model (assets/ml/kira_text.bin); null = rules only. */
+    private TextModel model;
+
+    public MessageEngine withModel(TextModel m) { model = m; return this; }
+    public TextModel model() { return model; }
 
     /** Loads one or more rule files; a later file overrides rules and patterns of an earlier one. */
     public MessageEngine(InputStream... sources) {
@@ -61,6 +66,10 @@ public final class MessageEngine {
         }
         compileAll();
     }
+
+    /** Model probability from which the model alone is enough for "Suspect" (measured on the validation data, see tools/ml/). */
+    static final float MODEL_SURE = 0.985f;
+    private static final Pattern WORD = Pattern.compile("[\\p{L}\\p{N}]+");
 
     public String version() { return version; }
     public int size() { return rules.size(); }
@@ -180,7 +189,15 @@ public final class MessageEngine {
      * Always returns a verdict (2.4.0): the text analysis is shown even when the message has no link and nothing
      * suspicious, so the user can see that Kira looked at it.
      */
-    public Verdict analyze(String text, int linkCount) {
+    public Verdict analyze(String text, int linkCount) { return analyze(text, linkCount, null); }
+
+    /**
+     * @param officialLinks links of the message that go to official sites (2.5.0): they do not count as "pushed" links
+     *                      and are left out of the text the model sees.
+     */
+    public Verdict analyze(String text, int linkCount, List<String> officialLinks) {
+        int nOfficial = officialLinks == null ? 0 : Math.min(linkCount, officialLinks.size());
+        linkCount -= nOfficial;
         Verdict v = new Verdict();
         v.combinedScore = true;
         v.kind = "message";
@@ -215,10 +232,28 @@ public final class MessageEngine {
         List<Sign> signs = new ArrayList<Sign>();
         Set<String> groups = new HashSet<String>();
         for (Rule r : rules.values()) if (!r.weak) evaluate(r, t, a, linkCount, groups, signs, true);
+        // 2.5.0: the offline model catches fraud worded in a way no rule expected
+        // a warning ("your bank will never ask…") is not a request: the model reads the text without those sentences, like the rules
+        String forModel = protective ? a : trimmed;
+        if (officialLinks != null) for (String l : officialLinks) forModel = forModel.replace(l, " ");
+        int words = 0;
+        for (Matcher wm = WORD.matcher(forModel); wm.find(); ) words++;
+        TextModel.Result mr = model == null || (protective && words < 4) ? null : model.score(forModel);
+        if (mr != null && mr.used) {
+            int pct = Math.round(mr.probability * 100);
+            // very short texts carry too little for the model to be sure: at most "Atenție"
+            boolean shortText = words < 6;
+            boolean sure = !shortText && mr.probability >= Math.max(model.suspect, MODEL_SURE);
+            if (mr.probability >= model.suspect && !shortText)
+                signs.add(new Sign("modelul AI offline al Kira recunoaște în text tiparul mesajelor de fraudă și spam pe care a fost antrenat (" + pct + "% asemănare)",
+                    sure ? 60 : 45, sure, null));
+            else if (mr.probability >= model.attention || (shortText && mr.probability >= model.suspect))
+                signs.add(new Sign("modelul AI offline găsește asemănări cu mesajele de fraudă (" + pct + "%)", 25, false, null));
+        }
         boolean anyReal = !signs.isEmpty();
         for (Rule r : rules.values()) if (r.weak) evaluate(r, t, a, linkCount, groups, signs, anyReal);
 
-        v.certainty = "estimare locală Kira (după conținutul textului, nu după expeditor)";
+        v.certainty = "estimare locală Kira (" + (mr != null && mr.used ? "reguli + model AI offline" : "reguli") + ", după conținutul textului, nu după expeditor)";
         boolean strong = false; int realCount = 0;
         for (Sign sg : signs) { if (sg.strong) strong = true; if (sg.points >= 20) realCount++; }
         int score = 0;
@@ -226,7 +261,11 @@ public final class MessageEngine {
 
         if (signs.isEmpty() || score < 20) {
             v.level = Verdict.Level.CLEAN;
-            v.reasons.add("Nu am găsit semne de înșelătorie în text: nu cere coduri, bani, date de card sau acces la telefon.");
+            v.reasons.add("Nu am găsit semne clare de înșelătorie în text: nu cere coduri, bani, date de card sau acces la telefon.");
+            if (mr != null && mr.used)
+                v.reasons.add("Modelul AI offline: " + Math.round(mr.probability * 100) + "% asemănare cu mesajele de fraudă din antrenare (sub pragul de atenție).");
+            else if (mr != null)
+                v.reasons.add("Modelul AI offline este antrenat pe română și engleză; pentru acest text s-au folosit doar regulile.");
             if (protective) v.reasons.add("Conține un avertisment corect (de ex. „nu divulga nimănui codul”, „nu transfera bani”), tipic pentru mesajele reale.");
             if (givesCode) v.reasons.add("Îți dă un cod (nu ți-l cere). Folosește-l doar dacă tu ai cerut acum acel cod și nu-l spune nimănui.");
             if (!signs.isEmpty()) {
@@ -235,6 +274,7 @@ public final class MessageEngine {
                 v.reasons.add("Semne slabe, care singure nu înseamnă fraudă: " + weak + ".");
                 v.riskScore = score;
             }
+            if (nOfficial > 0) v.reasons.add("Linkul din mesaj duce la un site oficial (" + hostOnly(officialLinks.get(0)) + ").");
             v.reasons.add("Lipsa semnelor nu dovedește că mesajul e real. Dacă ai dubii, sună la numărul oficial de pe card sau din aplicație.");
             return v;
         }
@@ -254,7 +294,9 @@ public final class MessageEngine {
         if (strong || lvl == Verdict.Level.SUSPICIOUS)
             v.reasons.add("Băncile, poliția, firmele de curierat, Apple, Microsoft și WhatsApp nu cer niciodată prin mesaj coduri, PIN, date de card, "
                 + "transferuri într-un „cont sigur” sau instalarea unei aplicații de control de la distanță. Nu răspunde și nu da nimic.");
-        if (linkCount == 0) v.reasons.add("Mesajul nu conține linkuri; analiza de mai sus privește doar textul.");
+        if (nOfficial > 0) v.reasons.add(nOfficial == 1 ? "Linkul din mesaj duce la un site oficial (" + hostOnly(officialLinks.get(0)) + "); verifică totuși adresa înainte să introduci date."
+            : "Linkurile din mesaj duc la site-uri oficiale; verifică totuși adresele înainte să introduci date.");
+        else if (linkCount == 0) v.reasons.add("Mesajul nu conține linkuri; analiza de mai sus privește doar textul.");
         return v;
     }
 
@@ -278,6 +320,10 @@ public final class MessageEngine {
         if (pts <= 0) return;
         if (r.group != null) groups.add(r.group);
         out.add(new Sign(r.text, pts, r.strong, r.category));
+    }
+
+    private static String hostOnly(String url) {
+        return url.replaceFirst("(?i)^[a-z]+://", "").replaceFirst("[/?#].*$", "").toLowerCase(Locale.ROOT);
     }
 
     private static String join(Set<String> s) {

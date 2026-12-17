@@ -1,0 +1,99 @@
+{
+ "thresholds": {
+  "attention": 0.8345398902893066,
+  "suspect": 0.9266968369483948
+ },
+ "hidden": 0,
+ "sources": {
+  "clair_419": {
+   "n": 359,
+   "fraud": 359,
+   "det_suspect": 0.9888579387186629,
+   "det_attention": 0.9944289693593314
+  },
+  "enron_ham": {
+   "n": 984,
+   "normal": 984,
+   "fp_suspect": 0.0040650406504065045,
+   "fp_attention": 0.007113821138211382
+  },
+  "enron_spam": {
+   "n": 652,
+   "fraud": 652,
+   "det_suspect": 0.8742331288343558,
+   "det_attention": 0.9248466257668712
+  },
+  "kira_handwritten_en": {
+   "n": 50,
+   "fraud": 25,
+   "det_suspect": 0.8,
+   "det_attention": 0.88,
+   "normal": 25,
+   "fp_suspect": 0.08,
+   "fp_attention": 0.12
+  },
+  "kira_handwritten_ro": {
+   "n": 47,
+   "fraud": 22,
+   "det_suspect": 0.9090909090909091,
+   "det_attention": 0.9545454545454546,
+   "normal": 25,
+   "fp_suspect": 0.0,
+   "fp_attention": 0.0
+  },
+  "ofi_en": {
+   "n": 5,
+   "fraud": 4,
+   "det_suspect": 0.75,
+   "det_attention": 1.0,
+   "normal": 1,
+   "fp_suspect": 0.0,
+   "fp_attention": 0.0
+  },
+  "ofi_ro": {
+   "n": 68,
+   "fraud": 58,
+   "det_suspect": 0.7241379310344828,
+   "det_attention": 0.8103448275862069,
+   "normal": 10,
+   "fp_suspect": 0.1,
+   "fp_attention": 0.1
+  },
+  "scam_detector_ro": {
+   "n": 2961,
+   "fraud": 1637,
+   "det_suspect": 0.6658521686010995,
+   "det_attention": 0.7666463042150274,
+   "normal": 1324,
+   "fp_suspect": 0.022658610271903322,
+   "fp_attention": 0.03323262839879154
+  },
+  "smishing_imc25": {
+   "n": 2195,
+   "fraud": 2195,
+   "det_suspect": 0.8956719817767653,
+   "det_attention": 0.929384965831435
+  },
+  "smishing_imc25_ro": {
+   "n": 3,
+   "fraud": 3,
+   "det_suspect": 0.3333333333333333,
+   "det_attention": 0.6666666666666666
+  },
+  "smishing_imc25_translated": {
+   "n": 1264,
+   "fraud": 1264,
+   "det_suspect": 0.9003164556962026,
+   "det_attention": 0.944620253164557
+  },
+  "sms_spam_collection": {
+   "n": 624,
+   "fraud": 76,
+   "det_suspect": 0.8552631578947368,
+   "det_attention": 0.881578947368421,
+   "normal": 548,
+   "fp_suspect": 0.0036496350364963502,
+   "fp_attention": 0.005474452554744526
+  }
+ }
+}

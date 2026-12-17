@@ -1333,7 +1333,9 @@ public final class MainActivity extends Activity {
         a.addView(ui.heading("Despre"));
         long[] st = stats();
         a.addView(ui.muted("Kira " + BuildInfo.versionName(this) + "\nSemnături: " + (st == null ? "se numără…" : st[0] + " fișiere · " + st[5] + " domenii · ")
-            + ContentRules.get(this).size() + " reguli\n\nNiciun antivirus nu poate garanta 100%. „Curat” înseamnă că nu s-a găsit nimic cunoscut sau suspect."));
+            + ContentRules.get(this).size() + " reguli"
+            + "\nModel AI offline pentru mesaje (română și engleză), rulează doar pe telefon"
+            + "\n\nNiciun antivirus nu poate garanta 100%. „Curat” înseamnă că nu s-a găsit nimic cunoscut sau suspect; la mesaje Kira spune „Nu am găsit semne clare”, pentru că un text nu poate fi dovedit sigur."));
         content.addView(a);
     }
 
