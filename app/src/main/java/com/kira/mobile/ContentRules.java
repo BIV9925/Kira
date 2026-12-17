@@ -129,6 +129,7 @@ public final class ContentRules {
     private static ContentRules instance;
     private final List<Rule> rules = new ArrayList<Rule>();
     private final Set<String> literals = new LinkedHashSet<String>();
+    private final Set<String> disabled = new HashSet<String>();
     private String version = "0";
 
     public static synchronized ContentRules get(Context c) {
@@ -136,12 +137,37 @@ public final class ContentRules {
         return instance;
     }
 
-    public static synchronized void reload(Context c) { instance = new ContentRules(c.getApplicationContext()); }
+    public static synchronized void reload(Context c) { instance = new ContentRules(c.getApplicationContext()); yaraInstance = null; }
+
+    private static YaraLite yaraInstance;
+
+    /** 2.4.0: YARA-lite rules bundled in assets/rules/yara plus those of the installed Knowledge Pack. */
+    public static synchronized YaraLite yara(Context c) {
+        if (yaraInstance == null) {
+            List<InputStream> in = new ArrayList<InputStream>();
+            try {
+                String[] names = c.getAssets().list("rules/yara");
+                if (names != null) for (String n : names) if (n.endsWith(".yar") || n.endsWith(".yara")) in.add(c.getAssets().open("rules/yara/" + n));
+                for (File f : KnowledgePacks.activeFiles(c, "rules/yara/")) in.add(new FileInputStream(f));
+                yaraInstance = new YaraLite(in.toArray(new InputStream[0]));
+                Set<String> off = KnowledgePacks.disabledRules(c);
+                for (java.util.Iterator<YaraLite.Rule> it = yaraInstance.all().iterator(); it.hasNext(); ) if (off.contains(it.next().name)) it.remove();
+            } catch (Exception e) {
+                yaraInstance = new YaraLite();
+            } finally {
+                for (InputStream x : in) try { x.close(); } catch (Exception ignored) {}
+            }
+        }
+        return yaraInstance;
+    }
 
     private ContentRules(Context c) {
         try (InputStream in = c.getAssets().open("rules/kira_rules.txt")) { load(in); } catch (Exception ignored) {}
-        File extra = new File(c.getFilesDir(), "rules/extra_rules.txt");
-        if (extra.isFile()) try (InputStream in = new FileInputStream(extra)) { load(in); } catch (Exception ignored) {}
+        // 2.4.0: rules from the installed Knowledge Pack (replace bundled rules with the same id, or switch them off)
+        File extra = KnowledgePacks.activeFile(c, "rules/content_rules.txt");
+        if (extra != null) try (InputStream in = new FileInputStream(extra)) { load(in); } catch (Exception ignored) {}
+        disabled.addAll(KnowledgePacks.disabledRules(c));
+        for (java.util.Iterator<Rule> it = rules.iterator(); it.hasNext(); ) if (disabled.contains(it.next().id)) it.remove();
         build();
         int h = rules.size();
         for (Rule r : rules) h = h * 31 + (r.id + r.severity + r.scope).hashCode();
@@ -161,10 +187,17 @@ public final class ContentRules {
             line = line.trim();
             if (line.isEmpty() || line.startsWith("#")) continue;
             String[] p = line.split("\\|");
+            if (p.length >= 2 && "off".equalsIgnoreCase(p[1].trim())) {      // "ID|off" switches a rule off (Knowledge Pack exceptions)
+                String off = p[0].trim(); disabled.add(off);
+                for (java.util.Iterator<Rule> it = rules.iterator(); it.hasNext(); ) if (it.next().id.equals(off)) it.remove();
+                continue;
+            }
             if (p.length < 5) continue;
             String[] all = parse(p[3], "all="), any = parse(p[4], "any=");
             String scope = p.length > 5 ? p[5].trim().replace("scope=", "") : "any";
-            rules.add(new Rule(p[0].trim(), p[1].trim().toLowerCase(Locale.ROOT), p[2].trim(), all, any, scope));
+            String id = p[0].trim();
+            for (java.util.Iterator<Rule> it = rules.iterator(); it.hasNext(); ) if (it.next().id.equals(id)) it.remove();
+            rules.add(new Rule(id, p[1].trim().toLowerCase(Locale.ROOT), p[2].trim(), all, any, scope));
             for (String s : all) literals.add(s);
             for (String s : any) literals.add(s);
         }

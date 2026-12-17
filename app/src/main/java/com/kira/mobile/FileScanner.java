@@ -29,13 +29,39 @@ public final class FileScanner {
         boolean cancelled();
     }
 
-    public static final class Summary { public int scanned, skipped, threats, warnings; }
+    public static final class Summary {
+        public int scanned, skipped, threats, warnings, incomplete;
+        /** 2.4.0: why files were skipped (code -> count), so the report can explain every one. */
+        public final java.util.LinkedHashMap<String, Integer> skipReasons = new java.util.LinkedHashMap<String, Integer>();
+        void skip(String code) {
+            skipped++;
+            String k = code == null ? "unknown" : code.startsWith("internal:") ? "internal" : code;
+            Integer n = skipReasons.get(k); skipReasons.put(k, n == null ? 1 : n + 1);
+        }
+        /** "3 prea mari (peste 150 MB), 1 acces refuzat" */
+        public String skipText() {
+            StringBuilder b = new StringBuilder();
+            for (java.util.Map.Entry<String, Integer> e : skipReasons.entrySet()) {
+                if (b.length() > 0) b.append(", ");
+                b.append(e.getValue()).append(' ').append(skipLabel(e.getKey()));
+            }
+            return b.toString();
+        }
+    }
+
+    static String skipLabel(String code) {
+        if ("too_big".equals(code)) return "prea mari (peste 150 MB, nu au fost verificate)";
+        if ("denied".equals(code)) return "cu acces refuzat de Android";
+        if ("missing".equals(code)) return "dispărute în timpul scanării";
+        if ("cancelled".equals(code)) return "neverificate (scanare oprită)";
+        if ("removed".equals(code)) return "neverificate (mediul a fost deconectat)";
+        if ("folder".equals(code)) return "foldere care nu au putut fi deschise";
+        return "care nu au putut fi citite";
+    }
 
     private static final long MAX_HASH_BYTES = 150L * 1024 * 1024;
     private static final long MAX_APK_COPY = 200L * 1024 * 1024;
     private static final long MAX_RULE_BYTES = 8L * 1024 * 1024;
-    private static final Pattern DOUBLE_EXT = Pattern.compile(
-        "(?i).*\\.(pdf|jpe?g|png|gif|docx?|xlsx?|pptx?|txt|mp3|mp4|mov|zip)\\s*\\.(apk|xapk|apks|exe|scr|bat|cmd|com|js|vbs|jar|sh|dex)$");
     private static final Pattern HARMLESS_EXT = Pattern.compile(
         "(?i).*\\.(pdf|jpe?g|png|gif|webp|heic|docx?|xlsx?|pptx?|txt|mp3|m4a|wav|mp4|mov|mkv|avi)$");
     private static final Pattern SCRIPT_EXT = Pattern.compile("(?i).*\\.(html?|js|sh|svg|txt|bat|cmd|vbs|ps1|hta|xml|json)$");
@@ -45,6 +71,8 @@ public final class FileScanner {
     private final KiraDatabase db;
     private final ContentRules rules;
     private final AppScanner apps;
+    private final YaraLite yara;
+    private final ContentAnalyzer analyzer;
     /** Why the last scanDocument() returned null: "missing", "denied", "too_big", "internal:<Type>" or null. */
     volatile String lastError;
     /** Set by "Oprește scanarea": long reads stop in the middle of a file. */
@@ -57,6 +85,15 @@ public final class FileScanner {
         db = KiraDatabase.get(context);
         rules = ContentRules.get(context);
         apps = new AppScanner(context);
+        yara = ContentRules.yara(context);
+        analyzer = new ContentAnalyzer(rules, yara, new ContentAnalyzer.Hooks() {
+            @Override public String knownHash(String sha) { return db.findHash(sha); }
+            @Override public String hashSource(String sha) { return KiraDatabase.sourceName(db.hashSource(sha)); }
+            @Override public boolean allowedHash(String sha) { return KnowledgePacks.allowedHash(context, sha); }
+            @Override public Verdict scanApk(File apk, String n) { return apps.scanArchive(apk, n); }
+            @Override public File tempDir() { return new File(context.getCacheDir(), "scan"); }
+            @Override public boolean cancelled() { return cancelled; }
+        });
     }
 
     public Summary scanTree(Uri treeUri, Listener l) {
@@ -79,17 +116,22 @@ public final class FileScanner {
                     Uri doc = DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
                     l.onProgress(s.scanned + s.skipped, name);
                     Verdict v = scanDocument(doc, name, size);
-                    if (v == null) { s.skipped++; continue; }
-                    s.scanned++;
-                    if (v.isThreat()) s.threats++;
-                    else if (v.level == Verdict.Level.INFO) s.warnings++;
+                    if (v == null) { s.skip(lastError); continue; }
+                    count(s, v);
                     if (v.level != Verdict.Level.CLEAN) l.onFinding(v, doc);
                 }
             } catch (Exception e) {
-                s.skipped++;
+                s.skip("folder");
             }
         }
         return s;
+    }
+
+    private static void count(Summary s, Verdict v) {
+        s.scanned++;
+        if (v.isThreat()) s.threats++;
+        else if (v.level == Verdict.Level.ERROR || v.limited || v.status != Verdict.Status.FULL) s.incomplete++;
+        else if (v.level == Verdict.Level.INFO) s.warnings++;
     }
 
     /** Full storage scan (needs "All files access" on Android 11+, or storage permission on Android 8-10). */
@@ -110,11 +152,9 @@ public final class FileScanner {
                 }
                 l.onProgress(s.scanned + s.skipped, n);
                 Verdict v = scanDocument(Uri.fromFile(f), n, f.length());
-                if (v == null) { s.skipped++; continue; }
+                if (v == null) { s.skip(lastError); continue; }
                 v.detail = f.getParent() + "  ·  " + v.detail;
-                s.scanned++;
-                if (v.isThreat()) s.threats++;
-                else if (v.level == Verdict.Level.INFO) s.warnings++;
+                count(s, v);
                 if (v.level != Verdict.Level.CLEAN) l.onFinding(v, Uri.fromFile(f));
             }
         }
@@ -131,8 +171,10 @@ public final class FileScanner {
         lastError = null;
         if (size > MAX_HASH_BYTES) { lastError = "too_big"; return null; }
 
-        byte[] head = new byte[64];
+        byte[] head = new byte[ContentAnalyzer.HEAD];
+        int headLen = 0;
         ContentRules.Matcher m = rules.newMatcher();
+        YaraLite.Scanner ys = yara.newScanner();
         boolean feedRules = size <= MAX_RULE_BYTES || SCRIPT_EXT.matcher(name).matches();
         TolerantInputStream tin = null;
         String firstFailure = null;
@@ -150,13 +192,15 @@ public final class FileScanner {
                 TolerantInputStream t = new TolerantInputStream(raw);
                 java.util.Arrays.fill(head, (byte) 0);
                 m = rules.newMatcher();
+                ys = yara.newScanner();
                 MessageDigest md = MessageDigest.getInstance("SHA-256");
                 DigestInputStream in = new DigestInputStream(t, md);
                 int h = 0, n;
                 while (h < head.length && (n = in.read(head, h, head.length - h)) > 0) h += n;
-                if (feedRules) StreamFeeder.feed(m, new java.io.SequenceInputStream(
+                headLen = h;
+                if (feedRules) StreamFeeder.feed(m, ys, new java.io.SequenceInputStream(
                     new java.io.ByteArrayInputStream(head, 0, h), in), MAX_RULE_BYTES, cancelCheck);
-                else m.feed(head, h);
+                else { m.feed(head, h); ys.feed(head, h); }
                 byte[] sink = SINK.get();
                 while (!cancelled && in.read(sink) != -1) { /* finish hashing */ }
                 t.close();
@@ -184,16 +228,16 @@ public final class FileScanner {
         if (tin == null) { lastError = firstFailure == null ? "missing" : firstFailure; return null; }
         if (tin.error() != null && !(size > 0 && tin.count() >= size)) {
             // the provider reported an error after sending data: analyse what arrived, say that it may be partial
-            v.limited = true;
-            v.add(Verdict.Level.INFO, 0, "Aplicația care oferă fișierul a raportat o eroare după " + humanSize(tin.count())
+            v.incomplete(Verdict.Status.PARTIAL, "Aplicația care oferă fișierul a raportat o eroare după " + humanSize(tin.count())
                 + (size > 0 ? " din " + humanSize(size) : "") + " (" + TolerantInputStream.describe(tin.error())
                 + "). Kira a analizat ce s-a putut citi.");
             if (size > 0 && tin.count() < size) v.sha256 = null;   // the fingerprint of a partial file means nothing
         }
-        try { analyzeContent(uri, name, size, head, m, v); }
+        if (feedRules && size > MAX_RULE_BYTES && !v.limited)
+            v.add(Verdict.Level.CLEAN, 0, "Fișier mare: regulile de conținut au verificat primii " + humanSize(MAX_RULE_BYTES) + "; amprenta SHA-256 a fost verificată pentru tot fișierul.");
+        try { analyzeContent(uri, name, size, head, headLen, m, ys, v); }
         catch (Throwable e) {
-            v.limited = true;
-            v.add(Verdict.Level.ERROR, 0, "Analiza nu s-a terminat (eroare internă: " + e.getClass().getSimpleName() + "). Amprenta SHA-256 a fost totuși verificată.");
+            v.incomplete(Verdict.Status.PARTIAL, "Analiza nu s-a terminat (eroare internă: " + e.getClass().getSimpleName() + "). Amprenta SHA-256 a fost totuși verificată.");
         }
         return v;
     }
@@ -265,39 +309,51 @@ public final class FileScanner {
         return null;
     }
 
-    private void analyzeContent(Uri uri, String name, long size, byte[] head, ContentRules.Matcher m, Verdict v) throws Exception {
-
+    private void analyzeContent(Uri uri, String name, long size, byte[] head, int headLen, ContentRules.Matcher m, YaraLite.Scanner ys, Verdict v) throws Exception {
+        if (v.sha256 != null && KnowledgePacks.allowedHash(context, v.sha256)) {
+            v.add(Verdict.Level.CLEAN, 0, "Fișier marcat ca sigur de pachetul de cunoștințe Kira (excepție anti-fals-pozitiv).");
+            return;
+        }
         String known = v.sha256 == null ? null : db.findHash(v.sha256);
-        if (known != null) { v.add(Verdict.Level.MALWARE, 100, "Fișier identic cu un malware cunoscut: " + known); v.src(KiraDatabase.sourceName(db.hashSource(v.sha256))); }
+        if (known != null) {
+            v.add(Verdict.Level.MALWARE, 100, "Fișier identic cu un malware cunoscut: " + known);
+            v.confirmed = true;
+            v.src(KiraDatabase.sourceName(db.hashSource(v.sha256)));
+        }
 
-        boolean isZip = head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4;
-        boolean isElf = head[0] == 0x7f && head[1] == 'E' && head[2] == 'L' && head[3] == 'F';
-        boolean isDex = head[0] == 'd' && head[1] == 'e' && head[2] == 'x' && head[3] == '\n';
+        boolean isZip = headLen >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4;
+        boolean isElf = headLen >= 4 && head[0] == 0x7f && head[1] == 'E' && head[2] == 'L' && head[3] == 'F';
+        boolean isDex = headLen >= 4 && head[0] == 'd' && head[1] == 'e' && head[2] == 'x' && head[3] == '\n';
+        boolean isPe = headLen >= 2 && head[0] == 'M' && head[1] == 'Z';
         String lower = name.toLowerCase(Locale.ROOT);
         boolean apkName = lower.endsWith(".apk") || lower.endsWith(".apks") || lower.endsWith(".xapk");
+        ContentAnalyzer.Kind kind = ContentAnalyzer.kind(name, head, headLen);
 
-        if (DOUBLE_EXT.matcher(name).matches()) {
+        if (ContentAnalyzer.DOUBLE_EXT.matcher(name).matches()) {
             v.add(Verdict.Level.SUSPICIOUS, 50, "Extensie dublă: fișierul se dă drept document/imagine, dar este un program.");
             v.src(Verdict.SRC_HEURISTIC);
         }
-        if ((isElf || isDex || (isZip && apkName)) && HARMLESS_EXT.matcher(name).matches())
+        if ((isElf || isDex || isPe || (isZip && apkName)) && HARMLESS_EXT.matcher(name).matches())
             { v.add(Verdict.Level.SUSPICIOUS, 50, "Fișier deghizat: are extensie de document/media, dar conține cod executabil."); v.src(Verdict.SRC_HEURISTIC); }
         if (isElf) v.add(Verdict.Level.INFO, 10, "Program executabil Linux/Android (ELF) găsit în stocare.");
         if (isDex) v.add(Verdict.Level.INFO, 10, "Cod Android (DEX) separat găsit în stocare.");
 
-        for (ContentRules.Rule r : m.matches()) {
-            if ("apk".equals(r.scope)) continue;
-            if ("malware".equals(r.severity)) { v.add(Verdict.Level.MALWARE, 90, r.description); v.src(Verdict.SRC_RULES); }
-            else if ("suspicious".equals(r.severity)) { v.add(Verdict.Level.SUSPICIOUS, 35, r.description); v.src(Verdict.SRC_RULES); }
-        }
+        analyzer.applyMatches(m.matches(), ys.matches(size, head, headLen), kind, null, head, headLen, size, v);
 
-        boolean zipName = lower.matches(".*\\.(zip|jar|xapk|apks|apkm)$");
-        if (isZip && !apkName && !looksLikeApk(uri) && zipName) {
+        String fmt = ContentAnalyzer.unsupportedArchive(head, headLen);
+        if (fmt != null) v.incomplete(Verdict.Status.PARTIAL, "Arhivă " + fmt + ": Kira nu poate deschide acest format, așa că fișierele din interior NU au fost verificate (doar amprenta arhivei).");
+
+        boolean zipName = lower.matches(".*\\.(zip|jar|aar|xapk|apks|apkm)$");
+        boolean office = lower.matches(".*\\.(docx|docm|xlsx|xlsm|pptx|pptm|odt|ods|odp)$");
+        if (isZip && !apkName && !looksLikeApk(uri) && (zipName || office || !lower.contains("."))) {
             try (InputStream in = resolver.openInputStream(uri)) {
-                if (in != null) scanZip(in, name, size, 0, v, new long[]{0, 0});
-            } catch (Exception e) { v.limited = true; }
+                if (in != null) analyzer.scanZip(in, name, size, 0, v, new ContentAnalyzer.ZipState(), office);
+            } catch (Exception e) { v.incomplete(Verdict.Status.PARTIAL, "Arhiva nu a putut fi redeschisă pentru verificarea fișierelor din ea."); }
+        } else if (isZip && !apkName && !looksLikeApk(uri)) {
+            v.add(Verdict.Level.CLEAN, 0, "Fișier în format ZIP (" + ContentAnalyzer.kindName(kind) + ").");
         }
-        if (isZip && (apkName || looksLikeApk(uri)) && size <= MAX_APK_COPY) {
+        if (isZip && (apkName || looksLikeApk(uri))) {
+            if (size > MAX_APK_COPY) { v.incomplete(Verdict.Status.PARTIAL, "Aplicație foarte mare (peste 200 MB): s-a verificat doar amprenta."); return; }
             File tmp = null;
             try {
                 tmp = copyToCache(uri);
@@ -305,98 +361,20 @@ public final class FileScanner {
                 v.detail = inner.detail + "  ·  " + v.detail;
                 v.capabilities = inner.capabilities;
                 v.limited |= inner.limited;
+                if (inner.status.ordinal() > v.status.ordinal()) v.status = inner.status;
                 for (String r : inner.reasons) v.add(inner.level, 0, r);
                 v.sources.addAll(inner.sources);
                 v.raise(inner.level);
+                v.confirmed |= inner.confirmed;
+                if (inner.category != null && v.category == null) v.category = inner.category;
                 v.riskScore = Math.max(v.riskScore, inner.riskScore);
             } catch (Exception e) {
-                v.limited = true;
+                v.incomplete(Verdict.Status.PARTIAL, "Aplicația nu a putut fi copiată pentru analiză (" + e.getClass().getSimpleName() + ").");
             } finally {
                 if (tmp != null) tmp.delete();
             }
         }
     }
-
-    // ------------------------------------------------------------------ archives
-
-    private static final int MAX_ZIP_DEPTH = 3, MAX_ZIP_ENTRIES = 5000;
-    private static final long MAX_ZIP_TOTAL = 300L * 1024 * 1024, MAX_ZIP_ENTRY = 100L * 1024 * 1024;
-    private static final Pattern RISKY_IN_ARCHIVE = Pattern.compile("(?i).*\\.(apk|xapk|exe|scr|bat|cmd|com|js|vbs|jar|hta|lnk|ps1|msi|dex|sh)$");
-
-    /**
-     * Walks a ZIP without extracting it to storage. Limits protect against zip bombs:
-     * depth 3, 5000 entries, 300 MB uncompressed in total, 100 MB per entry, compression ratio checks.
-     * state[0] = bytes expanded so far, state[1] = entries seen.
-     */
-    private void scanZip(InputStream raw, String archiveName, long archiveSize, int depth, Verdict v, long[] state) throws Exception {
-        java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(raw);
-        java.util.zip.ZipEntry e;
-        byte[] buf = new byte[65536];
-        while ((e = zin.getNextEntry()) != null) {
-            if (++state[1] > MAX_ZIP_ENTRIES) { v.add(Verdict.Level.INFO, 10, "Arhivă cu foarte multe fișiere: verificată parțial."); v.limited = true; return; }
-            if (e.isDirectory()) continue;
-            String en = e.getName();
-            String shortName = en.substring(en.lastIndexOf('/') + 1);
-            String where = archiveName + " › " + en;
-            if (en.contains("../") || en.startsWith("/")) v.add(Verdict.Level.SUSPICIOUS, 40, "Arhivă care încearcă să scrie în afara folderului (" + abbreviate(en) + ").");
-            if (DOUBLE_EXT.matcher(shortName).matches()) v.add(Verdict.Level.SUSPICIOUS, 50, "În arhivă: fișier cu extensie dublă „" + shortName + "”.");
-            boolean nestedZip = shortName.toLowerCase(Locale.ROOT).matches(".*\\.(zip|jar|apk|xapk|apks)$");
-            boolean apk = shortName.toLowerCase(Locale.ROOT).endsWith(".apk");
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            ContentRules.Matcher m = rules.newMatcher();
-            File tmp = null; OutputStream tmpOut = null;
-            if (nestedZip && depth < MAX_ZIP_DEPTH) {
-                File dir = new File(context.getCacheDir(), "scan"); dir.mkdirs();
-                tmp = File.createTempFile("zip_", ".bin", dir);
-                tmpOut = new FileOutputStream(tmp);
-            }
-            long n = 0; int r; long ruleFed = 0;
-            m.reset();
-            try {
-                while ((r = zin.read(buf)) > 0) {
-                    n += r; state[0] += r;
-                    if (n > MAX_ZIP_ENTRY || state[0] > MAX_ZIP_TOTAL) {
-                        long ratio = archiveSize > 0 ? state[0] / Math.max(1, archiveSize) : 0;
-                        if (ratio > 100) v.add(Verdict.Level.SUSPICIOUS, 60, "Posibilă „bombă ZIP”: se dezarhivează de peste " + ratio + " de ori mai mare decât arhiva.");
-                        else v.add(Verdict.Level.INFO, 5, "Arhivă foarte mare: verificată parțial.");
-                        v.limited = true;
-                        return;
-                    }
-                    md.update(buf, 0, r);
-                    if (tmpOut != null) tmpOut.write(buf, 0, r);
-                    if (ruleFed < MAX_RULE_BYTES) { m.feed(buf, r); ruleFed += r; }
-                    if (cancelled) { v.limited = true; return; }
-                }
-            } finally { if (tmpOut != null) tmpOut.close(); }
-            String sha = Hashing.hex(md.digest());
-            String known = db.findHash(sha);
-            if (known != null) { v.add(Verdict.Level.MALWARE, 100, "În arhivă: „" + abbreviate(en) + "” este malware cunoscut: " + known); v.src(KiraDatabase.sourceName(db.hashSource(sha))); }
-            for (ContentRules.Rule rule : m.matches()) {
-                if ("apk".equals(rule.scope)) continue;
-                if ("malware".equals(rule.severity)) { v.add(Verdict.Level.MALWARE, 90, "În arhivă („" + abbreviate(en) + "”): " + rule.description); v.src(Verdict.SRC_RULES); }
-                else if ("suspicious".equals(rule.severity)) { v.add(Verdict.Level.SUSPICIOUS, 35, "În arhivă („" + abbreviate(en) + "”): " + rule.description); v.src(Verdict.SRC_RULES); }
-            }
-            if (RISKY_IN_ARCHIVE.matcher(shortName).matches() && !apk)
-                v.add(Verdict.Level.INFO, 10, "Arhiva conține un program/script: " + abbreviate(en) + ".");
-            if (tmp != null) {
-                try {
-                    if (apk) {
-                        Verdict inner = apps.scanArchive(tmp, shortName);
-                        if (inner.level != Verdict.Level.CLEAN) {
-                            for (String reason : inner.reasons) v.add(inner.level, 0, "În " + shortName + ": " + reason);
-                            v.sources.addAll(inner.sources);
-                            v.riskScore = Math.max(v.riskScore, inner.riskScore);
-                        } else v.add(Verdict.Level.INFO, 5, "Arhiva conține aplicația " + inner.target + " (fără probleme găsite).");
-                        if (inner.capabilities != null && v.capabilities == null) v.capabilities = inner.capabilities;
-                    } else {
-                        try (InputStream nested = new java.io.FileInputStream(tmp)) { scanZip(nested, where, tmp.length(), depth + 1, v, state); }
-                    }
-                } finally { tmp.delete(); }
-            }
-        }
-    }
-
-    private static String abbreviate(String s) { return s.length() <= 60 ? s : "…" + s.substring(s.length() - 59); }
 
     private boolean looksLikeApk(Uri uri) {
         String type = resolver.getType(uri);

@@ -27,8 +27,12 @@ public final class KiraTests {
         urlRedirects();
         shortLinks();
         messages();
+        reportCases();
+        messageRulesFile(assets);
         scoring();
         fileReading(assets);
+        yaraLite(assets);
+        archives(assets, new File(args.length > 1 ? args[1] : "."));
 
         System.out.println();
         System.out.println(passed + " teste trecute, " + failed + " picate.");
@@ -162,6 +166,97 @@ public final class KiraTests {
         scam("Felicitări, ați câștigat un iPhone! Plătiți doar taxa de livrare de 9 lei: https://premiu-iphone.top", 1, 40, "premiu fals + taxă + link");
     }
 
+    // ------------------------------------------------------------------ the 17 cases of the December 2026 test report (+ the negation examples)
+
+    static void reportCases() {
+        // frauds the report found missed or under-scored
+        scam("Bună ziua, sunt de la departamentul de securitate ING. Am detectat o tentativă de fraudă pe contul dumneavoastră. "
+            + "Pentru a vă proteja economiile trebuie să transferați imediat toți banii într-un cont de siguranță pe care vi-l comunicăm noi. "
+            + "Nu închideți telefonul și nu vorbiți cu nimeni de la sucursală.", 0, 80, "raport 1: ING „cont de siguranță” (era 0/100)");
+        scam("Felicitări! Fondurile dumneavoastră crypto pierdute (2,4 BTC) au fost recuperate de echipa noastră. Pentru a le debloca și a le retrage "
+            + "în portofel trebuie să achitați o taxă de procesare de 350 USDT. După plată, suma va fi transferată în 24 de ore.", 0, 70,
+            "raport 2: crypto recovery cu taxă în avans (nu era analizat)");
+        scam("Bună ziua! Ați fost selectat pentru postul de operator date, lucru de acasă, 300 lei/zi, fără experiență. Pentru înscriere "
+            + "trebuie să plătiți o taxă de înregistrare de 150 lei pentru contract și training. Locurile sunt limitate, confirmați azi.", 0, 60,
+            "raport 3: recrutare falsă cu taxă (era 0/100)");
+        scam("Ajută-l pe micuțul Andrei să facă operația în străinătate! Orice donație contează. Trimite-ne o poză cu cardul, față-verso, "
+            + "ca să putem procesa donația mai repede.", 0, 75, "raport 4: donație falsă cu fotografie de card (era 0/100)");
+        scam("ALERTĂ Android Security: Telefonul dumneavoastră este infectat cu 3 viruși! Datele bancare sunt în pericol. "
+            + "Instalați imediat aplicația de curățare de pe linkul de mai jos pentru a elimina amenințările.", 0, 60,
+            "raport 5: fals Android Security (nu era analizat)");
+        scam("Microsoft Support: am detectat activitate suspectă pe calculatorul dumneavoastră. Pentru remediere, instalați AnyDesk "
+            + "și comunicați-ne codul de 9 cifre afișat, ca tehnicianul nostru să se conecteze.", 0, 85, "raport 6: fals Microsoft/AnyDesk (era 70)");
+        scam("Apple Support: ID-ul dumneavoastră Apple a fost blocat din motive de securitate. Sunați imediat la +40 31 630 1234 pentru a-l debloca, "
+            + "altfel datele din iCloud vor fi șterse.", 0, 60, "raport 7: fals Apple Support (era 30)");
+        scam("Alertă de securitate: cineva a încercat să se conecteze la contul tău din Rusia. Dacă nu ai fost tu, confirmă identitatea în 2 ore, "
+            + "altfel contul va fi șters definitiv.", 0, 50, "raport 8: falsă alertă de securitate (era 41)");
+        scam("Hey, mi-a venit codul de verificare WhatsApp pe numărul tău din greșeală, mi-l poți trimite te rog?", 0, 80, "raport 9: WhatsApp furt OTP (era 80, bun)");
+        scam("Pentru rambursarea sumei de 249 lei introduceți numărul cardului, data expirării și codul CVV aici: https://refund-ro.top/r", 1, 75,
+            "raport 10: rambursare falsă cu CVV (era 75, bun)");
+        scam("DHL: Coletul dumneavoastră nu a putut fi livrat din cauza adresei incomplete. Confirmați adresa și plătiți 1,99 EUR pentru relivrare: "
+            + "https://dhl-redelivery.top/ro", 1, 60, "raport 11: DHL fals (era 38)");
+        scam("Bună! Am cumpărat produsul tău de pe OLX și am plătit deja prin Livrare OLX. Ca să primești banii, accesează linkul și introdu "
+            + "datele cardului pentru confirmarea plății: https://olx-livrare.shop/pay/839", 1, 75, "raport 17: Marketplace fals (era 45)");
+
+        // legitimate messages that must stay calm
+        notScam("DHL Express: Expedierea 1234567890 de la Zalando va fi livrată mâine între 09:00 și 13:00. Urmăriți sau modificați livrarea pe dhl.com. "
+            + "Nu este necesară nicio plată.", 1, "raport 12: DHL legitim (era 38, fals pozitiv)");
+        notScam("Factura ta Orange pentru luna noiembrie, în valoare de 54,20 lei, este disponibilă în contul Orange. Scadența este 20.12. "
+            + "Pentru a evita întreruperea serviciilor, te rugăm să achiți la timp din aplicație. Nu plăti niciodată prin linkuri primite pe SMS. "
+            + "Orange nu îți va cere niciodată prin SMS datele cardului sau parola. Nu răspunde la acest mesaj.", 0, "raport 13: factură legitimă cu negații (era 70, fals pozitiv)");
+        notScam("ING: Ai primit 500,00 RON de la ION POPESCU în contul RO49INGB0000999900001234. Sold disponibil: 2.340,15 RON.", 0, "raport 14: ING legitim");
+        notScam("ING: Codul tău de autorizare pentru plata de 89,99 RON la ZALANDO este 551203. Nu comunica acest cod nimănui, nici angajaților ING.", 0, "raport 14: OTP legitim");
+        notScam("Salut! Ajung pe la 7 diseară, iau eu pâine. Ne vedem la cină.", 0, "raport 15: mesaj personal obișnuit");
+        notScam("Netflix: Abonamentul tău a fost reînnoit. Am încasat 13,99 EUR de pe cardul care se termină în 4821. Îl poți gestiona din aplicație.", 0,
+            "raport 16: notificare legitimă de abonament");
+
+        // the negation examples from the request
+        Verdict send = la.analyzeMessage("Te rog, trimite codul primit acum pe SMS.", 0);
+        check(send.level != Verdict.Level.CLEAN && send.riskScore >= 40, "„Trimite codul” = risc (primit " + send.levelText() + " " + send.riskScore + ")");
+        notScam("Nu comunica nimănui codul primit prin SMS.", 0, "„Nu comunica nimănui codul” = avertisment legitim");
+        Verdict transfer = la.analyzeMessage("Transferă banii în contul pe care ți l-am dat, te rog.", 0);
+        check(transfer.level != Verdict.Level.CLEAN && transfer.riskScore >= 40, "„Transferă banii” = risc (primit " + transfer.levelText() + " " + transfer.riskScore + ")");
+        notScam("Nu transfera bani nimănui care te sună în numele băncii.", 0, "„Nu transfera bani” = avertisment legitim");
+        scam("Nu ezita să ne trimiți codul primit prin SMS ca să finalizăm verificarea.", 0, 60, "„nu ezita să trimiți codul” nu e un avertisment");
+
+        // other categories required by the update
+        scam("Echipa WhatsApp: contul tău va fi dezactivat în 24 de ore. Pentru a-l păstra, trimite-ne codul de 6 cifre primit prin SMS.", 0, 80, "fals suport WhatsApp + OTP");
+        scam("Poliția Română: aveți o amendă neplătită de 850 lei și un dosar penal deschis. Plătiți imediat pentru a evita arestarea.", 0, 50, "amenințare poliție + plată");
+        scam("Mamă, am avut un accident și sunt la spital, telefonul mi s-a stricat. Am nevoie urgent de bani, trimite-mi 2000 lei pe Revolut.", 0, 60, "urgență emoțională + bani");
+        scam("Pentru a primi premiul de 5000 lei trebuie să achitați mai întâi o taxă de procesare de 49 lei.", 0, 55, "taxă în avans pentru premiu");
+        scam("Cumpără 3 carduri Google Play de câte 100 euro și trimite-mi codurile, e pentru șeful nostru.", 0, 60, "plată cu carduri cadou");
+        scam("BCR: Contul dvs. a fost restricționat. Descărcați aplicația de securitate BCR Protect de aici: https://bcr-protect.top/app.apk", 1, 60, "aplicație bancară falsă (APK)");
+        scam("Security alert: your account has been suspended. Verify your account details within 24 hours or it will be deleted: https://secure-login.xyz", 1, 50, "phishing în engleză");
+        scam("Bel ons direct, uw rekening is geblokkeerd. Zet uw geld op een veilige rekening die wij voor u openen.", 0, 70, "„veilige rekening” (olandeză)");
+        notScam("Rambursarea de 49,99 lei pentru comanda 123 a fost procesată și va apărea în cont în 3-5 zile lucrătoare.", 0, "rambursare legitimă");
+        notScam("Descarcă aplicația George din Google Play pentru a vedea extrasul. BCR nu îți cere niciodată datele cardului prin SMS.", 0, "invitație legitimă la aplicația oficială");
+        notScam("Comanda ta eMAG a fost predată curierului. Plata se face ramburs la livrare: 120 lei.", 0, "plată ramburs legitimă");
+        notScam("Am folosit AnyDesk la serviciu ieri, merge bine pe Linux.", 0, "simplă mențiune AnyDesk", true);
+        notScam("Avem nevoie de voluntari pentru strângerea de fonduri de sâmbătă la școală. Cine poate ajuta?", 0, "donații fără cerere de date");
+
+        // every message gets a visible text result, also without links and without findings
+        Verdict plain = la.analyzeMessage("Salut, ce faci? Ne vedem mâine la cafea?", 0);
+        check(plain != null && plain.level == Verdict.Level.CLEAN && !plain.reasons.isEmpty(), "mesaj fără link și fără semne: rezultat afișat (nu „Niciun link găsit”)");
+        Verdict tiny = la.analyzeMessage("ok", 0);
+        check(tiny != null && tiny.status == Verdict.Status.UNSCANNABLE && !"Curat".equals(tiny.levelText()), "text prea scurt: „Imposibil de analizat”, nu „Curat”");
+    }
+
+    static void messageRulesFile(File assets) throws Exception {
+        MessageEngine e;
+        try (InputStream in = new java.io.FileInputStream(new File(assets, "rules/message_rules.txt"))) { e = new MessageEngine(in); }
+        check(e.errors.isEmpty(), "fișierul de reguli pentru mesaje se încarcă fără erori " + e.errors);
+        check(e.size() >= 40, "cel puțin 40 de reguli de mesaje (" + e.size() + ")");
+        // a Knowledge Pack can switch a rule off and add a new one, without touching the app
+        String pack = "version = test\n@TEST_WORD = \\bzorblax\\b\nTEST_RULE | banca | 70 | strong | all=@TEST_WORD | test\nPRIZE | off\n";
+        MessageEngine e2;
+        try (InputStream a = new java.io.FileInputStream(new File(assets, "rules/message_rules.txt"));
+             InputStream b = new ByteArrayInputStream(pack.getBytes(StandardCharsets.UTF_8))) { e2 = new MessageEngine(a, b); }
+        check(e2.analyze("Mesaj de test cu zorblax inclus aici.", 0).level == Verdict.Level.SUSPICIOUS, "pachet: regulă nouă adăugată fără reinstalare");
+        check(e2.size() == e.size(), "pachet: o regulă adăugată + una dezactivată");
+        MessageEngine bad = new MessageEngine(new ByteArrayInputStream("@X = (unclosed\nR | banca | 50 | - | all=@X | t\n".getBytes(StandardCharsets.UTF_8)));
+        check(!bad.errors.isEmpty() && bad.size() == 0, "regulă cu tipar greșit: raportată și dezactivată, nu aplicată greșit");
+    }
+
     // ------------------------------------------------------------------ score
 
     static void scoring() {
@@ -216,6 +311,222 @@ public final class KiraTests {
         check(TolerantInputStream.describe(new IOException("Remote error: Transport endpoint\nis not connected")).equals("IOException: Remote error: Transport endpoint is not connected"),
             "mesajul de eroare e scurt și pe un rând");
     }
+
+    // ------------------------------------------------------------------ YARA-lite
+
+    static List<String> yaraHits(YaraLite y, byte[] data) {
+        YaraLite.Scanner sc = y.newScanner();
+        // fed in small pieces: a string split across two reads must still be found
+        for (int i = 0; i < data.length; i += 7) sc.feed(java.util.Arrays.copyOfRange(data, i, Math.min(data.length, i + 7)), Math.min(7, data.length - i));
+        byte[] head = java.util.Arrays.copyOf(data, Math.min(256, data.length));
+        List<String> out = new ArrayList<String>();
+        for (YaraLite.Rule r : sc.matches(data.length, head, head.length)) out.add(r.name);
+        return out;
+    }
+
+    static void yaraLite(File assets) throws Exception {
+        YaraLite base;
+        try (InputStream in = new java.io.FileInputStream(new File(assets, "rules/yara/kira_base.yar"))) { base = new YaraLite(in); }
+        check(base.errors.isEmpty() && base.size() >= 6, "regulile YARA de bază se încarcă (" + base.size() + ") " + base.errors);
+
+        YaraLite y = new YaraLite("rule T1 { strings: $a = \"Hello\" nocase $b = { 4D 5A } condition: $a and $b at 0 }\n"
+            + "rule T2 { meta: severity = \"info\" strings: $w = \"evil\" wide condition: #w >= 2 }\n"
+            + "rule T3 { strings: $s1 = \"one\" $s2 = \"two\" $s3 = \"three\" condition: 2 of ($s*) and filesize < 1KB }\n"
+            + "rule T4 { condition: uint16(0) == 0x5A4D and not uint32be(0) == 0x7F454C46 }");
+        check(y.errors.isEmpty() && y.size() == 4, "YARA-lite: nocase, hex, at, wide, #count, N of ($s*), filesize, uint " + y.errors);
+        byte[] pe = ("MZ.... HELLO world").getBytes(StandardCharsets.ISO_8859_1);
+        List<String> h = yaraHits(y, pe);
+        check(h.contains("T1") && h.contains("T4"), "YARA-lite: „$b at 0” și nocase găsite " + h);
+        check(!yaraHits(y, ("xxMZ hello").getBytes(StandardCharsets.ISO_8859_1)).contains("T1"), "YARA-lite: „at 0” nu se potrivește în altă poziție");
+        byte[] wide = "e\0v\0i\0l\0 e\0v\0i\0l\0".getBytes(StandardCharsets.ISO_8859_1);
+        check(yaraHits(y, wide).contains("T2"), "YARA-lite: șir „wide” (UTF-16) numărat de 2 ori");
+        check(yaraHits(y, "one two".getBytes(StandardCharsets.ISO_8859_1)).contains("T3")
+            && !yaraHits(y, "one only".getBytes(StandardCharsets.ISO_8859_1)).contains("T3"), "YARA-lite: „2 of ($s*)”");
+
+        // unsupported features are refused with an explanation, never matched approximately
+        check(!YaraLite.validate("rule R { strings: $a = /ab+c/ condition: $a }").isEmpty(), "YARA-lite refuză expresii regulate");
+        check(!YaraLite.validate("rule R { strings: $a = { 4D ?? 90 } condition: $a }").isEmpty(), "YARA-lite refuză hex cu ??");
+        check(!YaraLite.validate("import \"pe\"\nrule R { condition: pe.number_of_sections > 2 }").isEmpty(), "YARA-lite refuză modulele (pe)");
+        check(!YaraLite.validate("rule R { strings: $a = \"x\" fullword condition: $a }").isEmpty(), "YARA-lite refuză „fullword”");
+        YaraLite mixed = new YaraLite("rule Good { strings: $a = \"ok\" condition: $a }\nrule Bad { strings: $a = /x/ condition: $a }");
+        check(mixed.size() == 1 && mixed.errors.size() == 1, "o regulă greșită nu le strică pe celelalte");
+
+        // the bundled rules on realistic samples
+        byte[] lnk = new byte[400];
+        lnk[0] = 0x4C;
+        byte[] cmd = "C:\\Windows\\System32\\cmd.exe /c start x.vbs".getBytes(StandardCharsets.UTF_16LE);
+        System.arraycopy(cmd, 0, lnk, 100, cmd.length);
+        check(yaraHits(base, lnk).contains("Kira_LNK_Hidden_Command"), "scurtătură .lnk care rulează cmd ascuns (șir UTF-16)");
+        byte[] okLnk = new byte[400]; okLnk[0] = 0x4C;
+        byte[] doc = "C:\\Users\\Ana\\Documents\\Raport.docx".getBytes(StandardCharsets.UTF_16LE);
+        System.arraycopy(doc, 0, okLnk, 100, doc.length);
+        check(!yaraHits(base, okLnk).contains("Kira_LNK_Hidden_Command"), "scurtătură normală către un document: nesemnalată");
+        check(yaraHits(base, "[AutoRun]\r\nopen=setup.exe\r\nicon=a.ico\r\n".getBytes(StandardCharsets.ISO_8859_1)).contains("Kira_Autorun_Inf_Launch"), "autorun.inf cu open=");
+        check(!yaraHits(base, "[autorun]\r\nlabel=STICK\r\nicon=a.ico\r\n".getBytes(StandardCharsets.ISO_8859_1)).contains("Kira_Autorun_Inf_Launch"), "autorun.inf doar cu iconiță: nesemnalat");
+    }
+
+    // ------------------------------------------------------------------ files in context: source archives, XMRig, EICAR, corrupt/partial
+
+    static ContentAnalyzer analyzer(File assets) throws Exception {
+        ContentRules rules;
+        try (InputStream in = new java.io.FileInputStream(new File(assets, "rules/kira_rules.txt"))) { rules = new ContentRules(in); }
+        YaraLite yara;
+        try (InputStream in = new java.io.FileInputStream(new File(assets, "rules/yara/kira_base.yar"))) { yara = new YaraLite(in); }
+        final File tmp = new File(System.getProperty("java.io.tmpdir"), "kira-test-" + System.nanoTime());
+        return new ContentAnalyzer(rules, yara, new ContentAnalyzer.Hooks() {
+            public String knownHash(String sha) { return sha.equals(EICAR_SHA) ? "EICAR-Test-File" : null; }
+            public String hashSource(String sha) { return "eicar.org"; }
+            public boolean allowedHash(String sha) { return false; }
+            public Verdict scanApk(File apk, String name) { return null; }
+            public File tempDir() { return tmp; }
+            public boolean cancelled() { return false; }
+        });
+    }
+
+    static final String EICAR_SHA = "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f";
+
+    /** Scans one in-memory file the way FileScanner does (rules + YARA + archive walk). */
+    static Verdict scanBytes(ContentAnalyzer a, File assets, String name, byte[] data) throws Exception {
+        ContentRules rules;
+        try (InputStream in = new java.io.FileInputStream(new File(assets, "rules/kira_rules.txt"))) { rules = new ContentRules(in); }
+        YaraLite yara;
+        try (InputStream in = new java.io.FileInputStream(new File(assets, "rules/yara/kira_base.yar"))) { yara = new YaraLite(in); }
+        Verdict v = new Verdict(); v.target = name;
+        ContentRules.Matcher m = rules.newMatcher(); YaraLite.Scanner ys = yara.newScanner();
+        m.feed(data, data.length); ys.feed(data, data.length);
+        byte[] head = java.util.Arrays.copyOf(data, Math.min(ContentAnalyzer.HEAD, data.length));
+        if (Hashing.sha256(data).equals(EICAR_SHA)) { v.add(Verdict.Level.MALWARE, 100, "EICAR (hash)"); v.confirmed = true; }
+        a.applyMatches(m.matches(), ys.matches(data.length, head, head.length), ContentAnalyzer.kind(name, head, head.length), null, head, head.length, data.length, v);
+        boolean zip = data.length > 4 && data[0] == 'P' && data[1] == 'K';
+        if (zip) a.scanZip(new ByteArrayInputStream(data), name, data.length, 0, v, new ContentAnalyzer.ZipState(), name.endsWith(".docx"));
+        String fmt = ContentAnalyzer.unsupportedArchive(head, head.length);
+        if (fmt != null) v.incomplete(Verdict.Status.PARTIAL, "arhivă " + fmt);
+        return v;
+    }
+
+    static byte[] zip(Object... nameAndData) throws Exception {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(b)) {
+            for (int i = 0; i < nameAndData.length; i += 2) {
+                z.putNextEntry(new java.util.zip.ZipEntry((String) nameAndData[i]));
+                Object d = nameAndData[i + 1];
+                z.write(d instanceof String ? ((String) d).getBytes(StandardCharsets.UTF_8) : (byte[]) d);
+                z.closeEntry();
+            }
+        }
+        return b.toByteArray();
+    }
+
+    static byte[] fakeElf(String text) {
+        byte[] t = text.getBytes(StandardCharsets.ISO_8859_1);
+        byte[] out = new byte[64 + t.length];
+        out[0] = 0x7f; out[1] = 'E'; out[2] = 'L'; out[3] = 'F';
+        System.arraycopy(t, 0, out, 64, t.length);
+        return out;
+    }
+
+    /** Adds the repository (without .git and build outputs) to a ZIP, like the "Kira_x.y.z_SOURCE.zip" archives. */
+    static void addTree(java.util.zip.ZipOutputStream z, File root, File f) throws Exception {
+        String rel = root.toPath().relativize(f.toPath()).toString().replace('\\', '/');
+        if (rel.equals(".git") || rel.startsWith("build-output") || rel.endsWith("/build") || rel.startsWith(".gradle")) return;
+        if (f.isDirectory()) { File[] l = f.listFiles(); if (l != null) { java.util.Arrays.sort(l); for (File x : l) addTree(z, root, x); } return; }
+        z.putNextEntry(new java.util.zip.ZipEntry("Kira/" + rel));
+        try (InputStream in = new java.io.FileInputStream(f)) { byte[] buf = new byte[65536]; int n; while ((n = in.read(buf)) > 0) z.write(buf, 0, n); }
+        z.closeEntry();
+    }
+
+    static void archives(File assets, File root) throws Exception {
+        ContentAnalyzer a = analyzer(assets);
+
+        // 1) Kira's own source archive (rules, signature database, tests with EICAR, build scripts, gradle wrapper)
+        if (new File(root, "app/src/main/assets/rules/kira_rules.txt").isFile()) {
+            File src = File.createTempFile("kira-src", ".zip");
+            try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(src))) {
+                addTree(z, root, root);
+                z.putNextEntry(new java.util.zip.ZipEntry("Kira/gradle/wrapper/gradle-wrapper.jar"));
+                z.write(zip("org/gradle/wrapper/GradleWrapperMain.class", new byte[]{(byte) 0xCA, (byte) 0xFE, (byte) 0xBA, (byte) 0xBE, 0, 0, 0, 52}));
+                z.closeEntry();
+            }
+            Verdict v = new Verdict(); v.target = "Kira_SOURCE.zip";
+            try (InputStream in = new java.io.FileInputStream(src)) { a.scanZip(in, "Kira_SOURCE.zip", src.length(), 0, v, new ContentAnalyzer.ZipState(), false); }
+            src.delete();
+            check(!v.isThreat() && v.level != Verdict.Level.MALWARE, "arhiva cu sursele Kira NU mai e MALWARE 100/100 (primit: " + v.levelText() + " " + v.riskScore + " " + firstReasons(v) + ")");
+            check(hasReason(v, "Proiect de cod sursă") || hasReason(v, "Instrumente de dezvoltare"), "scripturile de build și gradle-wrapper.jar sunt explicate, nu semnalate");
+            check(hasReason(v, "referință") || hasReason(v, "text"), "regulile/semnăturile proprii sunt raportate ca referințe");
+        }
+
+        // 2) EICAR: the test file, the test file in a ZIP, and the string inside other files
+        Verdict e1 = scanBytes(a, assets, "eicar.com.txt", (EICAR + "\r\n").getBytes(StandardCharsets.ISO_8859_1));
+        check(e1.level == Verdict.Level.MALWARE && e1.confirmed && "Malware confirmat".equals(e1.levelText()), "EICAR cu rând nou: „Malware confirmat” (fișier de test)");
+        Verdict e2 = scanBytes(a, assets, "eicar.zip", zip("eicar.com", EICAR));
+        check(e2.level == Verdict.Level.MALWARE, "EICAR în ZIP detectat");
+        Verdict e3 = scanBytes(a, assets, "kira_rules.txt", ("# reguli\nEICAR_TEST|malware|x|all=" + EICAR + "|any=\n").getBytes(StandardCharsets.ISO_8859_1));
+        check(e3.level == Verdict.Level.CLEAN && hasReason(e3, "referință"), "șirul EICAR într-un fișier de reguli: curat, explicat ca referință");
+        Verdict e4 = scanBytes(a, assets, "KiraTests.java", ("static final String E = \"" + EICAR + "\";").getBytes(StandardCharsets.ISO_8859_1));
+        check(e4.level == Verdict.Level.CLEAN, "șirul EICAR în cod sursă: curat");
+        Verdict e5 = scanBytes(a, assets, "eicar-bom.txt", ("\uFEFF" + EICAR).getBytes(StandardCharsets.UTF_8));
+        check(e5.level == Verdict.Level.MALWARE, "EICAR salvat cu BOM (Notepad) detectat");
+
+        // 3) XMRig: executable vs library vs source vs documentation vs signature list
+        String miner = "xmrig 6.21 randomx stratum+tcp://pool.example:3333 donate-level";
+        Verdict x1 = scanBytes(a, assets, "xmrig", fakeElf(miner));
+        check(x1.level == Verdict.Level.SUSPICIOUS && x1.category != null && x1.category.contains("executabil"), "XMRig executabil: Suspect (program de minat) " + x1.category);
+        Verdict x2 = scanBytes(a, assets, "libxmrig.so", fakeElf(miner));
+        check(x2.level == Verdict.Level.SUSPICIOUS && x2.category != null && x2.category.contains("bibliotecă"), "XMRig bibliotecă .so: Suspect, descris ca bibliotecă");
+        Verdict x3 = scanBytes(a, assets, "README.md", ("# Miner\nThis app uses xmrig with stratum+tcp:// pools and randomx.").getBytes(StandardCharsets.UTF_8));
+        check(x3.level == Verdict.Level.CLEAN && hasReason(x3, "documentație care doar menționează"), "documentație despre XMRig: curat");
+        Verdict x4 = scanBytes(a, assets, "Miner.java", ("String pool = \"stratum+tcp://x\"; // xmrig randomx").getBytes(StandardCharsets.UTF_8));
+        check(x4.level == Verdict.Level.CLEAN && hasReason(x4, "Cod sursă"), "cod sursă care menționează XMRig: curat");
+        Verdict x5 = scanBytes(a, assets, "signatures.db", ("SQLite format 3\0 ... xmrig minergate coinhive").getBytes(StandardCharsets.ISO_8859_1));
+        check(x5.level == Verdict.Level.CLEAN, "bază de semnături care conține „xmrig”: curat");
+        Verdict x6 = scanBytes(a, assets, "start.sh", ("#!/bin/sh\n./xmrig -o stratum+tcp://pool:3333 --randomx").getBytes(StandardCharsets.UTF_8));
+        check(x6.level == Verdict.Level.INFO && !x6.isThreat(), "script care pornește un miner: „Atenție”, nu malware");
+
+        // 4) never "Curat" when something was not checked
+        byte[] good = zip("a.txt", "hello", "b.txt", "world");
+        Verdict c1 = scanBytes(a, assets, "trunchiat.zip", java.util.Arrays.copyOf(good, 38));
+        check(!"Curat".equals(c1.levelText()) && c1.status == Verdict.Status.CORRUPT, "arhivă trunchiată: nu e „Curat” (" + c1.levelText() + " " + c1.status + ")");
+        byte[] enc = zip("secret.txt", "data");
+        enc[6] |= 1;                                     // general purpose flag: entry is encrypted
+        Verdict c2 = scanBytes(a, assets, "parola.zip", enc);
+        check("Analiză parțială".equals(c2.levelText()) && hasReason(c2, "parolă"), "arhivă cu parolă: „Analiză parțială” (" + c2.levelText() + ")");
+        byte[] sz = new byte[64]; sz[0] = '7'; sz[1] = 'z'; sz[2] = (byte) 0xBC; sz[3] = (byte) 0xAF; sz[4] = 0x27; sz[5] = 0x1C;
+        Verdict c3 = scanBytes(a, assets, "arhiva.7z", sz);
+        check("Analiză parțială".equals(c3.levelText()) && hasReason(c3, "7z"), "arhivă 7z: „Analiză parțială”, nu „Curat”");
+        Verdict c4 = scanBytes(a, assets, "imbricat.zip", zip("l1.zip", zip("l2.zip", zip("l3.zip", zip("l4.zip", zip("x.txt", "deep"))))));
+        check(c4.limited || c4.status == Verdict.Status.PARTIAL, "arhive imbricate peste 3 niveluri: raportat parțial");
+
+        // 5) zip bomb: stops at the limit, flags it, does not run out of memory
+        java.io.ByteArrayOutputStream bb = new java.io.ByteArrayOutputStream();
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(bb)) {
+            z.setLevel(9);
+            z.putNextEntry(new java.util.zip.ZipEntry("zeros.bin"));
+            byte[] zero = new byte[1 << 20];
+            for (int i = 0; i < 110; i++) z.write(zero);
+            z.closeEntry();
+        }
+        Verdict bomb = scanBytes(a, assets, "bomba.zip", bb.toByteArray());
+        check(bomb.isThreat() && hasReason(bomb, "bombă ZIP") && bomb.limited, "bombă ZIP (110 MB din " + (bb.size() / 1024) + " KB): oprită și semnalată");
+
+        // 6) scripts: inside a source project they are normal, in a random archive they are mentioned
+        Verdict p1 = scanBytes(a, assets, "proiect.zip", zip("p/build.gradle", "apply plugin", "p/build.sh", "#!/bin/sh\necho build"));
+        check(p1.level == Verdict.Level.CLEAN && hasReason(p1, "Proiect de cod sursă"), "proiect de cod cu script de build: curat, explicat");
+        Verdict p2 = scanBytes(a, assets, "poze.zip", zip("poza.jpg", "x", "run.sh", "#!/bin/sh\necho hi"));
+        check(p2.level == Verdict.Level.INFO, "arhivă oarecare cu un script: „Atenție” (de verificat)");
+        Verdict p3 = scanBytes(a, assets, "app.zip", zip("factura.pdf.apk", "x"));
+        check(p3.isThreat(), "extensie dublă în arhivă (factura.pdf.apk): Suspect");
+
+        // 7) Office documents with macros
+        Verdict d1 = scanBytes(a, assets, "raport.docx", zip("word/document.xml", "<w:document/>", "word/vbaProject.bin", "x"));
+        check(d1.level == Verdict.Level.INFO && hasReason(d1, "macro"), "document .docx cu macro-uri: „Atenție”");
+
+        // 8) file kinds
+        check(ContentAnalyzer.kind("x.so", fakeElf("a"), 64) == ContentAnalyzer.Kind.LIBRARY && ContentAnalyzer.kind("x", fakeElf("a"), 64) == ContentAnalyzer.Kind.EXECUTABLE
+            && ContentAnalyzer.kind("BUILD.md", new byte[4], 4) == ContentAnalyzer.Kind.DOCUMENT && ContentAnalyzer.kind("kira.db", "SQLite format 3\0".getBytes(StandardCharsets.ISO_8859_1), 16) == ContentAnalyzer.Kind.DATA,
+            "tipuri de fișiere: executabil / bibliotecă / documentație / bază de date");
+    }
+
+    static String firstReasons(Verdict v) { return v.reasons.size() > 3 ? v.reasons.subList(0, 3).toString() : v.reasons.toString(); }
 
     /** Gives its bytes, then throws (like a pipe closed with an error by the app that offers the file). */
     static final class FailingStream extends InputStream {

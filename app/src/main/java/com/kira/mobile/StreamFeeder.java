@@ -17,7 +17,10 @@ final class StreamFeeder {
     static long feed(ContentRules.Matcher m, InputStream in, long limit) throws Exception { return feed(m, in, limit, null); }
 
     /** @return number of bytes consumed (at most {@code limit}). */
-    static long feed(ContentRules.Matcher m, InputStream in, long limit, Cancel cancel) throws Exception {
+    static long feed(ContentRules.Matcher m, InputStream in, long limit, Cancel cancel) throws Exception { return feed(m, null, in, limit, cancel); }
+
+    /** Same, feeding the YARA-lite scanner too (2.4.0); {@code y} may be null. */
+    static long feed(ContentRules.Matcher m, YaraLite.Scanner y, InputStream in, long limit, Cancel cancel) throws Exception {
         byte[] buf = BUF.get();
         long total = 0;
         m.reset();
@@ -29,6 +32,7 @@ final class StreamFeeder {
             if (got <= 0) break;
             total += got;
             m.feed(buf, got);      // the automaton keeps its state between chunks: no overlap needed
+            if (y != null) y.feed(buf, got);
             if (got < want) break;
         }
         return total;

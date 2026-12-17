@@ -379,7 +379,7 @@ public final class MainActivity extends Activity {
 
     private TextView historyRow(History.Entry e) {
         int color = History.DETECTION.equals(e.type) ? Ui.RED : History.VANISHED.equals(e.type) ? Ui.AMBER
-            : e.title != null && (e.title.contains("MALWARE") || e.title.contains("Suspect")) ? Ui.RED : Ui.TEXT;
+            : e.title != null && (e.title.toLowerCase(java.util.Locale.ROOT).contains("malware") || e.title.contains("Suspect")) ? Ui.RED : Ui.TEXT;
         TextView t = ui.text(DateFormat.format("dd.MM HH:mm", e.time) + "  " + e.title, 13, color);
         t.setPadding(0, ui.dp(4), 0, ui.dp(4));
         return t;
@@ -858,11 +858,25 @@ public final class MainActivity extends Activity {
         final List<String> urls = LinkAnalyzer.extractUrls(text);
         linkResults.clear();
         if (urls.isEmpty()) {
-            Verdict msg = new LinkAnalyzer(this).analyzeMessage(text, 0);
-            if (msg != null) linkResults.add(msg);
-            Verdict v = new Verdict(); v.target = "Niciun link găsit"; v.level = Verdict.Level.INFO;
-            v.reasons.add("Textul nu conține adrese web.");
-            linkResults.add(v); show("links"); return;
+            // 2.4.0: the text is ALWAYS analysed and shown, also when it has no link and nothing suspicious
+            if (text == null || text.trim().isEmpty()) { Toast.makeText(this, "Lipește întâi un mesaj sau un link.", Toast.LENGTH_SHORT).show(); return; }
+            if (progress != null) progress.setVisibility(View.VISIBLE);
+            Workers.QUICK.execute(new Runnable() {
+                @Override public void run() {
+                    Verdict msg;
+                    try { msg = new LinkAnalyzer(MainActivity.this).analyzeMessage(text, 0); }
+                    catch (Throwable t) {
+                        msg = new Verdict(); msg.target = "Analiza textului mesajului"; msg.level = Verdict.Level.ERROR;
+                        msg.reasons.add("Textul nu a putut fi analizat. Încearcă din nou.");
+                    }
+                    final Verdict m = msg;
+                    ui(new Runnable() { @Override public void run() {
+                        if (progress != null) progress.setVisibility(View.GONE);
+                        linkResults.add(m); show("links");
+                    } });
+                }
+            });
+            return;
         }
         if (progress != null) progress.setVisibility(View.VISIBLE);
         // Own queue: a link check must not wait behind a long phone or file scan.

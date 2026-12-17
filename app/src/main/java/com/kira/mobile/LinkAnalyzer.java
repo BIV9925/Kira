@@ -121,6 +121,9 @@ public final class LinkAnalyzer {
         loadFile(new java.io.File(assetsDir, "lists/trusted_domains.txt"), trusted);
         loadFile(new java.io.File(assetsDir, "lists/shorteners.txt"), shorteners);
         for (String[] ds : BRANDS.values()) trusted.addAll(Arrays.asList(ds));
+        try (java.io.InputStream in = new java.io.FileInputStream(new java.io.File(assetsDir, "rules/message_rules.txt"))) {
+            testEngine = new MessageEngine(in);
+        } catch (Exception e) { testEngine = new MessageEngine(); }
     }
 
     private static void loadFile(java.io.File f, Set<String> out) {
@@ -142,148 +145,40 @@ public final class LinkAnalyzer {
 
     // =================================================================== message analysis
 
-    // 2.1.6: contextual message engine. Words alone no longer decide: Kira looks at WHO asks WHAT
-    // (a request for a code vs. a warning not to share it), at known scam scripts, and combines independent signs.
-    // All patterns work on lower-case text without Romanian diacritics (ă→a, ș→s, ț→t, î/â→i/a).
+    // 2.4.0: the message engine is separate (MessageEngine) and reads its rules from assets/rules/message_rules.txt
+    // plus the installed Knowledge Pack. It always returns a result, also for messages without links.
 
-    /** Verbs that ask the reader to hand something over. */
-    private static final String ASK = "(?:trimite(?:-?mi|-?ne|ti|-?l|-?mi-?l)?|trimiteti|retrimite|redirectioneaza|forward(?:eaza)?|da-?mi|dati-?mi|"
-        + "spune-?mi|spuneti-?mi|zi-?mi|comunica(?:ti|-?mi)?|dicteaza|transmite(?:ti|-?mi)?|introdu(?:ceti|ce)?|completeaza|completati|tasteaza|"
-        + "confirma(?:ti)?|scrie-?mi|raspunde(?:ti)? cu|mi-?l (?:trimiti|dai|spui|poti trimite)|il (?:trimiti|dai)|poti sa mi-?l|imi poti (?:trimite|da|spune)|"
-        + "am nevoie de|furnizeaza|furnizati|valideaza|validati|verifica(?:ti)? (?:prin|cu))";
-    /** What a scammer wants: one-time codes, PINs, passwords, card data. */
-    private static final String SECRET = "(?:cod(?:ul|urile)?(?: de (?:verificare|confirmare|activare|securitate|acces|autentificare|\\d|sase|6)| primit| sms| otp| whatsapp| din sms)?|"
-        + "otp|pin(?:-?ul)?|cvv|cvc|parola|parolei|datele (?:cardului|de card|bancare|de logare|de autentificare)|numarul (?:de )?card(?:ului)?|"
-        + "cele \\d+ cifre|cifrele (?:de pe|din)|codul de pe spatele cardului|seed|fraza de recuperare)";
-    private static final Pattern ASK_SECRET = Pattern.compile("\\b" + ASK + "\\b.{0,45}?\\b" + SECRET + "|\\b" + SECRET + "\\b.{0,30}?\\b(?:mi-?l|il|ni-?l) (?:trimiti|dai|spui|poti trimite)|\\b" + SECRET + "\\b[^.?!]{0,30}\\?");
-    /** A warning not to share: "Nu divulga nimanui codul", "Nu vă vom cere niciodată PIN-ul". */
-    private static final Pattern PROTECTIVE = Pattern.compile("\\b(?:nu|niciodata|nici ?o data)\\b.{0,25}?\\b(?:divulg|comunic|spune|spui|da\\b|dati|trimite|transmite|ofer|furniz|"
-        + "solicit|cere|cerem|vom cere|vor cere|introdu|share|impartas)|\\bnimanui\\b|\\bnu (?:il|o|le) (?:comunicati|divulgati|spuneti|dati)|\\bpastreaza(?:ti)? (?:secret|confidential)"
-        + "|\\b(?:do not|don'?t|never)\\b.{0,20}?\\b(?:share|give|send|tell|forward)|\\banyone\\b.{0,20}?\\b(?:asks?|asking)\\b");
-    /** Messages that GIVE a code (normal SMS from a bank/app): "Codul tau ... este 482913". */
-    private static final Pattern GIVES_CODE = Pattern.compile("\\b(?:cod(?:ul)?|code|otp|parola unica)\\b[^.]{0,40}?(?:este|e|is|:|=)\\s*[a-z]?-?(?:\\d{4,8}|\\d{3}[- ]\\d{3})\\b|\\b\\d{4,8}\\s+(?:este|e) (?:codul|parola)");
+    private static MessageEngine sharedEngine;
+    private MessageEngine testEngine;
 
-    private static final class Sign {
-        final String text; final int points; final boolean strong;
-        Sign(String text, int points, boolean strong) { this.text = text; this.points = points; this.strong = strong; }
-    }
-
-    private static final Pattern[] TAKEOVER = {
-        // "ți-am trimis un cod din greșeală, mi-l poți da?"
-        Pattern.compile("\\b(?:din greseala|gresit|eronat|accidental)\\b.{0,60}?\\bcod|\\bcod\\w*\\b.{0,60}?\\b(?:din greseala|gresit|eronat|accidental)\\b|\\b(?:ti|v)-?am trimis\\b.{0,30}?\\bcod"),
-        // the 6-digit code of WhatsApp/Telegram/Facebook/Google asked by someone
-        Pattern.compile("\\b(?:whatsapp|telegram|facebook|instagram|gmail|google|signal|messenger|tiktok)\\b.{0,60}?\\bcod|\\bcod\\w*\\b.{0,60}?\\b(?:whatsapp|telegram|facebook|instagram|signal)\\b"),
-        // votes and contests used to steal accounts
-        Pattern.compile("\\bvot(?:eaza|eaza-?ma|ati|ul|ez|a)?\\b.{0,80}?\\bcod|\\bcod\\w*\\b.{0,80}?\\bvot"),
-    };
-    /** GSM codes that forward calls to another number (used to steal WhatsApp/Telegram voice verification). */
-    private static final Pattern CALL_FORWARD = Pattern.compile("(?:^|[^0-9*#])\\*\\*?(?:21|61|62|67|004|002)\\*\\s*\\+?\\d");
-    private static final Pattern DIAL = Pattern.compile("\\b(?:formeaza|formati|tasteaza|tastati|suna|sunati|apeleaza|apelati|compune|introdu)\\b");
-
-    /** Local analysis of a pasted SMS / WhatsApp / e-mail text. Returns null if the text has nothing worth saying. */
-    public Verdict analyzeMessage(String text, int linkCount) {
-        if (text == null || text.trim().length() < 12) return null;
-        String t = " " + plain(text) + " ";
-        List<String> sentences = new ArrayList<String>();
-        for (String sn : t.split("(?<=[.!?\\n])\\s+|\\n+")) if (!sn.trim().isEmpty()) sentences.add(" " + sn.trim() + " ");
-
-        // protective sentences ("nu divulga nimanui codul") are not requests, whatever words they contain
-        boolean protective = false;
-        StringBuilder askable = new StringBuilder();
-        for (String sn : sentences) {
-            if (!PROTECTIVE.matcher(sn).find()) { askable.append(sn).append(' '); continue; }
-            // only the warning part is set aside: "nu spune nimanui, dar trimite-mi codul" still asks for the code
-            for (String clause : sn.split(",|;|:|\\s-\\s|\\b(?:dar|insa|ci|si|iar|apoi)\\b")) {
-                if (PROTECTIVE.matcher(clause).find()) protective = true;
-                else askable.append(' ').append(clause).append(' ');
+    /** The message rules in use (bundled + Knowledge Pack). Rebuilt after a pack is installed or rolled back. */
+    static synchronized MessageEngine engine(Context c) {
+        if (sharedEngine == null) {
+            java.io.InputStream base = null, pack = null;
+            try {
+                base = c.getAssets().open("rules/message_rules.txt");
+                java.io.File f = KnowledgePacks.activeFile(c, "rules/message_rules.txt");
+                if (f != null) pack = new java.io.FileInputStream(f);
+                sharedEngine = new MessageEngine(base, pack);
+            } catch (Exception e) {
+                sharedEngine = new MessageEngine();
+            } finally {
+                try { if (base != null) base.close(); } catch (Exception ignored) {}
+                try { if (pack != null) pack.close(); } catch (Exception ignored) {}
             }
-            askable.append(". ");
         }
-        String a = askable.toString();
-        boolean givesCode = GIVES_CODE.matcher(t).find();
-
-        List<Sign> signs = new ArrayList<Sign>();
-        boolean asksSecret = ASK_SECRET.matcher(a).find();
-        boolean takeover = false;
-        for (Pattern p : TAKEOVER) if (p.matcher(a).find()) { takeover = true; break; }
-        if (takeover && (asksSecret || a.contains("cod") && a.matches("(?s).*\\b(?:trimit|da-?mi|spune|mi-?l|il poti|poti sa)\\w*.*")))
-            signs.add(new Sign("tentativă de furt de cont: ți se cere un cod de verificare „trimis din greșeală”, pentru vot sau pentru WhatsApp/Telegram. "
-                + "Codul acela este cheia contului TĂU; cine îl primește îți preia contul.", 85, true));
-        else if (asksSecret)
-            signs.add(new Sign("ți se cere un cod, PIN, parolă sau date de card. Nicio bancă, firmă sau prieten real nu are nevoie de ele.", 70, true));
-        else if (takeover && !givesCode)
-            signs.add(new Sign("vorbește despre codul unui cont (WhatsApp, vot, „din greșeală”), un scenariu folosit des pentru furt de conturi", 30, false));
-        if (CALL_FORWARD.matcher(t).find() && DIAL.matcher(t).find() || CALL_FORWARD.matcher(t).find() && asksSecret)
-            signs.add(new Sign("îți cere să formezi un cod care redirecționează apelurile tale către alt număr (ex. **21*…). "
-                + "Așa sunt furate conturile WhatsApp și codurile bancare primite prin apel.", 85, true));
-
-        if (has(a, "\\b(?:cont|contul|card|cardul|aplicatia)\\b.{0,35}?\\b(?:a fost |este |va fi |o sa fie )?(?:blocat|suspendat|restrictionat|dezactivat|inchis|anulat)")
-            || has(a, "\\b(?:va fi|o sa fie) (?:blocat|suspendat|inchis|dezactivat|anulat)"))
-            signs.add(new Sign("amenință cu blocarea contului sau a cardului", 30, false));
-        if (has(a, "\\b(?:colet|coletul|pachet|livrare|awb|curier|expedier)\\w*\\b") && has(a, "\\b(?:tax[ae]|achit|plat[aei]|plateste|platiti|suma|ron|lei|eur|vama|vamal|adresa (?:incompleta|gresita))"))
-            signs.add(new Sign("colet reținut sau taxă de livrare de plătit", 35, false));
-        if (has(a, "\\b(?:ati castigat|ai castigat|castigator|castigatoare|premiu|premiul|extragere|voucher|card cadou|iphone gratuit|bonus de)"))
-            signs.add(new Sign("premiu sau câștig neașteptat", 30, false));
-        if (has(a, "\\b(?:profit garantat|castig garantat|randament garantat|dubleaza|dublezi|investitie sigura|fara risc)"))
-            signs.add(new Sign("promite profit garantat", 40, false));
-        else if (has(a, "\\b(?:crypto|bitcoin|trading|investitie|investitii|randament)\\b"))
-            signs.add(new Sign("investiții / crypto", 10, false));
-        if (has(a, "\\b(?:numar nou|numarul nou|mi s-?a stricat telefonul|telefonul mi s-?a stricat|am schimbat numarul|scrie-?mi pe numarul)"))
-            signs.add(new Sign("„am număr nou”: escrocii se dau drept rude sau prieteni", 35, false));
-        if (has(a, "\\b(?:am nevoie (?:urgent )?de bani|imprumut(?:a|ati)?-?mi|trimite-?mi (?:niste )?bani|fa-?mi un transfer|plateste-?mi|o factura urgenta)"))
-            signs.add(new Sign("cere bani sau un transfer", 40, false));
-        if (has(a, "\\b(?:actualiz|confirm|verific|reactiv|deblocheaz)\\w* (?:datele|contul|identitatea|cardul)"))
-            signs.add(new Sign("îți cere să-ți „confirmi” sau „actualizezi” datele", linkCount > 0 ? 35 : 20, false));
-        boolean urgent = has(a, "\\b(?:urgent|imediat|in 24 (?:de )?ore|in 2 ore|in cel mai scurt timp|ultima notificare|ultima zi|ultima sansa|expira (?:azi|astazi|in)|altfel|executare silita|amenda)");
-        boolean brand = has(t, "\\b(?:anaf|posta romana|fan ?courier|sameday|cargus|dhl|politia|ing|bcr|brd|revolut|banca transilvania|bt pay|cec bank|raiffeisen|unicredit|whatsapp|netflix|emag|olx)\\b");
-
-        // weak signs only count next to a real one
-        boolean anyReal = !signs.isEmpty();
-        if (urgent) signs.add(new Sign("presiune de timp (urgent, ultima notificare, altfel…)", anyReal ? 15 : 5, false));
-        if (linkCount > 0 && anyReal) signs.add(new Sign("conține un link pe care ești împins să-l deschizi", 15, false));
-        if (brand && anyReal) signs.add(new Sign("folosește numele unei bănci, instituții sau firme", 5, false));
-
-        Verdict v = new Verdict();
-        v.combinedScore = true;
-        v.target = "Analiza textului mesajului";
-        v.detail = "Analizat local, nu a fost salvat.";
-        v.certainty = "estimare locală Kira (după conținutul textului, nu după expeditor)";
-        boolean strong = false; int realCount = 0;
-        for (Sign sg : signs) { if (sg.strong) strong = true; if (sg.points >= 20) realCount++; }
-        int score = 0;
-        for (Sign sg : signs) score = Math.round(100f - (100f - score) * (100f - sg.points) / 100f);
-
-        if (signs.isEmpty() || score < 20) {
-            // nothing worrying: say so only when the text talks about codes or banks, so the user knows Kira looked
-            if (!(protective || givesCode || brand || has(t, "\\bcod|\\bcard\\b|\\bbanca\\b"))) return null;
-            v.level = Verdict.Level.CLEAN;
-            v.reasons.add("Nu am găsit semne de înșelătorie în text: nu cere coduri, bani sau date.");
-            if (protective) v.reasons.add("Conține un avertisment corect (de ex. „nu divulga nimănui codul”), tipic pentru mesajele reale ale băncilor.");
-            if (givesCode) v.reasons.add("Îți dă un cod (nu ți-l cere). Folosește-l doar dacă tu ai cerut acum acel cod și nu-l spune nimănui.");
-            v.reasons.add("Lipsa semnelor nu dovedește că mesajul e real. Dacă ai dubii, sună la numărul oficial de pe card sau din aplicație.");
-            return v;
-        }
-        StringBuilder list = new StringBuilder();
-        for (Sign sg : signs) if (sg.points >= 10 || strong) { if (list.length() > 0) list.append("; "); list.append(sg.text); }
-        // suspect = one strong sign, or independent signs that together pass 40 (a link counts as one when it is pushed)
-        Verdict.Level lvl = strong || (score >= 40 && (realCount >= 2 || (realCount >= 1 && linkCount > 0))) ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO;
-        for (Sign sg : signs) v.add(lvl == Verdict.Level.SUSPICIOUS && sg.strong ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO, sg.points, null);
-        v.level = lvl;
-        v.reasons.add((lvl == Verdict.Level.SUSPICIOUS ? "Mesajul are tiparul unei înșelătorii: " : "Semne de atenție în text: ") + list + ".");
-        if (protective && !strong) v.reasons.add("Mesajul conține și un avertisment de tipul „nu divulga codul”, ceea ce apare des în mesajele reale.");
-        if (strong || lvl == Verdict.Level.SUSPICIOUS)
-            v.reasons.add("Băncile, ANAF, firmele de curierat și WhatsApp nu cer niciodată prin mesaj coduri, PIN sau date de card. Nu răspunde și nu da codul nimănui.");
-        return v;
+        return sharedEngine;
     }
 
-    private static boolean has(String text, String regex) { return Pattern.compile(regex).matcher(text).find(); }
+    static synchronized void reloadRules() { sharedEngine = null; }
 
-    /** Lower case, Romanian diacritics removed (both comma and cedilla forms), spaces collapsed. */
-    static String plain(String s) {
-        String n = Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
-        n = n.replace('ș', 's').replace('ş', 's').replace('ț', 't').replace('ţ', 't').replace('’', '\'').replace('‘', '\'');
-        return n.replaceAll("[ \\t\\u00a0]+", " ");
+    /** Local analysis of a pasted SMS / WhatsApp / e-mail text. Never null (2.4.0). */
+    public Verdict analyzeMessage(String text, int linkCount) {
+        MessageEngine e = testEngine != null ? testEngine : engine(context);
+        return e.analyze(text, linkCount);
     }
+
+    static String plain(String s) { return MessageEngine.plain(s); }
 
     /** Extracts every link from a message or pasted text. */
     public static List<String> extractUrls(CharSequence text) {
