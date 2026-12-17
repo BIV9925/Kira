@@ -35,6 +35,7 @@ public final class KiraTests {
         archives(assets, new File(args.length > 1 ? args[1] : "."));
         knowledgePacks(assets);
         usbGuard();
+        ownCode(assets, new File(args[1]));
 
         System.out.println();
         System.out.println(passed + " teste trecute, " + failed + " picate.");
@@ -738,6 +739,37 @@ public final class KiraTests {
         check(v != null && v.level == Verdict.Level.INFO, "autorun.inf singur: doar de urmărit, nu amenințare");
         v = UsbHeuristics.rootCheck(d, java.util.Arrays.asList("Poze.jpg"));
         check(v == null, "fișier normal cu același nume ca un folder (Poze.jpg): nu e suspect");
+    }
+
+    // ------------------------------------------------------------------ Kira must not detect its own code
+
+    /** Every string constant of the app's Java code ends up in classes.dex. None of them may trigger a content or YARA rule,
+     *  otherwise Kira (and other antiviruses) would flag Kira's own APK. Comments are ignored: they are not in the dex. */
+    static void ownCode(File assets, File root) throws Exception {
+        ContentRules rules;
+        try (InputStream in = new java.io.FileInputStream(new File(assets, "rules/kira_rules.txt"))) { rules = new ContentRules(in); }
+        YaraLite yara;
+        try (InputStream in = new java.io.FileInputStream(new File(assets, "rules/yara/kira_base.yar"))) { yara = new YaraLite(in); }
+        java.io.ByteArrayOutputStream lits = new java.io.ByteArrayOutputStream();
+        java.util.regex.Pattern lit = java.util.regex.Pattern.compile("\"((?:\\\\.|[^\"\\\\\n])*)\"");
+        List<File> src = new ArrayList<File>();
+        java.nio.file.Files.walk(new File(root, "app/src/main/java").toPath()).forEach(x -> { if (x.toString().endsWith(".java")) src.add(x.toFile()); });
+        for (File f : src) {
+            String code = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)
+                .replaceAll("(?s)/\\*.*?\\*/", " ").replaceAll("(?m)^\\s*//.*$", " ");
+            java.util.regex.Matcher m = lit.matcher(code);
+            while (m.find()) {
+                String v = m.group(1).replace("\\\\", "\\").replace("\\\"", "\"").replace("\\n", "\n");
+                lits.write(v.getBytes(StandardCharsets.UTF_8)); lits.write(0);
+            }
+        }
+        byte[] all = lits.toByteArray();
+        ContentRules.Matcher cm = rules.newMatcher(); cm.feed(all, all.length);
+        List<String> hits = new ArrayList<String>();
+        for (ContentRules.Rule r : cm.matches()) hits.add(r.id);
+        YaraLite.Scanner ys = yara.newScanner(); ys.feed(all, all.length);
+        for (YaraLite.Rule r : ys.matches(all.length, new byte[0], 0)) hits.add("Y:" + r.name);
+        check(hits.isEmpty(), "codul Kira (textele din classes.dex) nu declanșează nicio regulă" + (hits.isEmpty() ? "" : ": " + hits));
     }
 
     static void check(boolean ok, String name) {
