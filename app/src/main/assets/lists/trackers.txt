@@ -2,7 +2,7 @@
 # Lista este scrisă de Kira (nume publice de pachete Java și domenii ale firmelor), nu este copiată din altă bază de date.
 # Ideea (căutarea după numele pachetelor din classes.dex) e cea a proiectului Exodus Privacy (exodus-privacy.eu.org).
 # Format:  Nume | categorie | prefixe de pachet (separate prin virgulă) | domenii (separate prin virgulă)
-# Categorii: reclame, profilare, analiză, înregistrare ecran, raportare erori, locație, social, identificare
+# Categorii: reclame, profilare, analiză, înregistrare ecran, rapoarte de blocare, locație, social, identificare
 # Un prefix se potrivește doar pe segmente întregi: com.facebook.ads prinde com.facebook.ads.X, nu com.facebook.adsmanager.
 
 Google AdMob | reclame | com.google.android.gms.ads, com.google.ads | googleads.g.doubleclick.net, pagead2.googlesyndication.com, admob.com, googleadservices.com, googlesyndication.com
@@ -93,13 +93,13 @@ Microsoft Clarity | înregistrare ecran | com.microsoft.clarity | clarity.ms
 Smartlook | înregistrare ecran | com.smartlook | smartlook.com
 UXCam | înregistrare ecran | com.uxcam | uxcam.com
 FullStory | înregistrare ecran | com.fullstory | fullstory.com
-Google Firebase Crashlytics | raportare erori | com.google.firebase.crashlytics, com.crashlytics | crashlytics.com
-Sentry | raportare erori | io.sentry | sentry.io
-Bugsnag | raportare erori | com.bugsnag | bugsnag.com
-Instabug | raportare erori | com.instabug | instabug.com
-Embrace | raportare erori | io.embrace | embrace.io
-Tencent Bugly | raportare erori | com.tencent.bugly | bugly.qq.com
-ACRA | raportare erori | org.acra | 
+Google Firebase Crashlytics | rapoarte de blocare | com.google.firebase.crashlytics, com.crashlytics | crashlytics.com
+Sentry | rapoarte de blocare | io.sentry | sentry.io
+Bugsnag | rapoarte de blocare | com.bugsnag | bugsnag.com
+Instabug | rapoarte de blocare | com.instabug | instabug.com
+Embrace | rapoarte de blocare | io.embrace | embrace.io
+Tencent Bugly | rapoarte de blocare | com.tencent.bugly | bugly.qq.com
+ACRA | rapoarte de blocare | org.acra | 
 Foursquare (locație) | locație | com.foursquare | foursquare.com
 Radar | locație | io.radar | radar.io
 Huq | locație | io.huq | huq.io

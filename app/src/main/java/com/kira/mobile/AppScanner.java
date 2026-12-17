@@ -748,7 +748,7 @@ public final class AppScanner {
             int tone = r.unusual != null ? 2 : on && r.perm.sensitivity >= 3 ? 1 : 0;
             v.items.add(new Verdict.Item(r.perm.icon, r.perm.name, (r.unusual != null ? "⚠ " : "") + r.state, r.explanation(), tone, on));
         }
-        for (PermissionAudit.Line l : PermissionAudit.privacyLines(rep, tr)) v.notes.add(new Verdict.Item(l.icon, l.text, "", null, l.tone, false));
+        for (PermissionAudit.Line l : PermissionAudit.privacyLines(rep, tr)) v.notes.add(new Verdict.Item(l.icon, l.text, "", l.detail, l.tone, false));
         if (tr != null) for (TrackerDetector.Tracker t : tr.found) v.trackers.add(t.name + "|" + t.category);
         v.appType = rep.type == null ? null : rep.type.name;
 

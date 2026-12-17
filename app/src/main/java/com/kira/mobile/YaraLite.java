@@ -85,6 +85,10 @@ public final class YaraLite {
             offset += len;
         }
 
+        /** 2.6.1: the next bytes come from another place of the file (sampled reading of big files):
+         *  no string may run across the gap, and "at"/offset conditions keep the real position. */
+        public void jumpTo(long fileOffset) { stExact = 0; stFolded = 0; offset = fileOffset; }
+
         public List<Rule> matches(long filesize, byte[] head, int headLen) {
             Ctx c = new Ctx(); c.count = count; c.first = first; c.filesize = filesize; c.head = head; c.headLen = headLen;
             List<Rule> out = new ArrayList<Rule>();
