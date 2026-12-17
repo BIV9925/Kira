@@ -1,1 +1,1 @@
-10086c7d40fa4441ecaea5e53ad8f5389ccd5b1bc17ffe61b939ab839d4a29fc  Kira-2.1.6.apk
+1acb4d57eace0182bb7b12df9e4c551008ab91d1613cbf09e7eeab13f20e7d4c  Kira-2.4.0.apk

@@ -5,13 +5,13 @@
 Kira scanează aplicații, fișiere și linkuri **direct pe telefon**. Nu are cont, nu are statistici,
 nu trimite lista de aplicații, fișierele sau mesajele utilizatorului nicăieri.
 
-Versiunea curentă: **2.1.6** · Android 8.0+ (minSdk 26, targetSdk 34) · pachet `com.kira.mobile`
+Versiunea curentă: **2.4.0** · Android 8.0+ (minSdk 26, targetSdk 34) · pachet `com.kira.mobile`
 
 ## Descărcare
-**[Kira-2.1.6.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.1.6.apk)** · pachet `com.kira.mobile`, versiunea 2.1.6
+**[Kira-2.4.0.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.4.0.apk)** · pachet `com.kira.mobile`, versiunea 2.4.0
 
-SHA-256: `10086c7d40fa4441ecaea5e53ad8f5389ccd5b1bc17ffe61b939ab839d4a29fc`
-(verifici cu `sha256sum Kira-2.1.6.apk`; amprenta e și în [`apk/SHA256SUMS.txt`](apk/SHA256SUMS.txt)).
+SHA-256: `1acb4d57eace0182bb7b12df9e4c551008ab91d1613cbf09e7eeab13f20e7d4c`
+(verifici cu `sha256sum Kira-2.4.0.apk`; amprenta e și în [`apk/SHA256SUMS.txt`](apk/SHA256SUMS.txt)).
 
 APK-ul este semnat cu cheia de release a autorului (certificat `CN=Kira, O=BIV9925`, SHA-256 `A8:62:5B:0A:5C:E7:5D:94:84:25:E6:A4:D1:21:10:A5:B3:8B:14:F0:25:A0:7A:C3:A5:BF:5E:E8:3B:D3:90:A2`).
 Cheia s-a schimbat la 2.1.6: 2.1.5 era semnată cu o cheie mai veche, retrasă, iar versiunile până la 2.1.4 cu o cheie de dezvoltare (debug).
@@ -99,9 +99,9 @@ No account, no analytics, and it never uploads your app list, files or messages.
   abuse.ch (MalwareBazaar, URLhaus, ThreatFox). See [PRIVACY.md](PRIVACY.md).
 
 **Signing:** from 2.1.6 Kira is signed with the author's new release key (certificate SHA-256 `A8:62:5B:0A:5C:E7:5D:94:84:25:E6:A4:D1:21:10:A5:B3:8B:14:F0:25:A0:7A:C3:A5:BF:5E:E8:3B:D3:90:A2`).
-If you have 2.1.5 or older, uninstall it once before installing 2.1.6; later updates install normally.
+If you have 2.1.5 or older, uninstall it once before installing 2.1.6 or newer; later updates install normally.
 
-**Download:** [Kira-2.1.6.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.1.6.apk) (release-signed), SHA-256 `10086c7d40fa4441ecaea5e53ad8f5389ccd5b1bc17ffe61b939ab839d4a29fc`.
+**Download:** [Kira-2.4.0.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.4.0.apk) (release-signed), SHA-256 `1acb4d57eace0182bb7b12df9e4c551008ab91d1613cbf09e7eeab13f20e7d4c`.
 
 **Build:** `bash build-termux-debian.sh` in Termux/Debian or any Debian/Ubuntu machine (OpenJDK 17+, Gradle 8.13+,
 Android SDK platform 34). Details in [BUILD.md](BUILD.md) (Romanian).
