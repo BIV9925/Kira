@@ -33,6 +33,7 @@ public final class KiraTests {
         fileReading(assets);
         yaraLite(assets);
         archives(assets, new File(args.length > 1 ? args[1] : "."));
+        knowledgePacks(assets);
 
         System.out.println();
         System.out.println(passed + " teste trecute, " + failed + " picate.");
@@ -524,6 +525,127 @@ public final class KiraTests {
         check(ContentAnalyzer.kind("x.so", fakeElf("a"), 64) == ContentAnalyzer.Kind.LIBRARY && ContentAnalyzer.kind("x", fakeElf("a"), 64) == ContentAnalyzer.Kind.EXECUTABLE
             && ContentAnalyzer.kind("BUILD.md", new byte[4], 4) == ContentAnalyzer.Kind.DOCUMENT && ContentAnalyzer.kind("kira.db", "SQLite format 3\0".getBytes(StandardCharsets.ISO_8859_1), 16) == ContentAnalyzer.Kind.DATA,
             "tipuri de fișiere: executabil / bibliotecă / documentație / bază de date");
+    }
+
+    // ------------------------------------------------------------------ Knowledge Packs: signature, tampering, downgrade, rollback
+
+    static byte[] sign(java.security.PrivateKey k, byte[] data) throws Exception {
+        java.security.Signature s = java.security.Signature.getInstance("SHA256withECDSA");
+        s.initSign(k); s.update(data); return s.sign();
+    }
+
+    /** Builds a .kpack the way tools/kpack/kpack.py does. */
+    static int packMinApp = 1;
+
+    static File pack(java.security.KeyPair kp, String version, java.util.Map<String, String> files, boolean includeKey, String tamperPath) throws Exception {
+        StringBuilder m = new StringBuilder("format=kira-pack-1\nid=test-pack\nversion=" + version + "\ncreated=2026-12-17\nmin_app=" + packMinApp + "\ndescription=test\n");
+        for (java.util.Map.Entry<String, String> f : files.entrySet()) {
+            byte[] d = f.getValue().getBytes(StandardCharsets.UTF_8);
+            m.append("file=").append(Hashing.sha256(d)).append(' ').append(d.length).append(' ').append(f.getKey()).append('\n');
+        }
+        byte[] manifest = m.toString().getBytes(StandardCharsets.UTF_8);
+        File out = File.createTempFile("test", ".kpack");
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(out))) {
+            z.putNextEntry(new java.util.zip.ZipEntry("manifest.txt")); z.write(manifest); z.closeEntry();
+            z.putNextEntry(new java.util.zip.ZipEntry("manifest.sig")); z.write(sign(kp.getPrivate(), manifest)); z.closeEntry();
+            if (includeKey) {
+                z.putNextEntry(new java.util.zip.ZipEntry("key.pem"));
+                z.write(("-----BEGIN PUBLIC KEY-----\n" + java.util.Base64.getEncoder().encodeToString(kp.getPublic().getEncoded()) + "\n-----END PUBLIC KEY-----\n").getBytes(StandardCharsets.US_ASCII));
+                z.closeEntry();
+            }
+            for (java.util.Map.Entry<String, String> f : files.entrySet()) {
+                z.putNextEntry(new java.util.zip.ZipEntry(f.getKey()));
+                String d = f.getValue();
+                if (f.getKey().equals(tamperPath)) d = d + " ";      // changed after signing
+                z.write(d.getBytes(StandardCharsets.UTF_8)); z.closeEntry();
+            }
+        }
+        return out;
+    }
+
+    static void knowledgePacks(File assets) throws Exception {
+        java.security.KeyPairGenerator g = java.security.KeyPairGenerator.getInstance("EC");
+        g.initialize(256);
+        java.security.KeyPair publisher = g.generateKeyPair(), stranger = g.generateKeyPair();
+        List<byte[]> trusted = new ArrayList<byte[]>();
+        trusted.add(publisher.getPublic().getEncoded());
+        try (InputStream in = new java.io.FileInputStream(new File(assets, "rules/message_rules.txt"))) {
+            java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[8192]; int n;
+            while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+            KnowledgePack.baseMessageRules = b.toByteArray();
+        }
+
+        java.util.Map<String, String> files = new java.util.LinkedHashMap<String, String>();
+        files.put("rules/message_rules.txt", "version = p1\n@PACK_WORD = \\bfrobnicate\\b\nPACK_RULE | banca | 70 | strong | all=@PACK_WORD,@FEE | test\n");
+        files.put("rules/yara/extra.yar", "rule Pack_Test { strings: $a = \"kira-pack-test\" condition: $a }");
+        files.put("lists/hashes.txt", "275a021bbfb6489e54d471899f7db9d1663fc695ec2fe2a2c4538aabf651fd0f | EICAR\n");
+        files.put("lists/domains.txt", "evil-pack.example | threat\n");
+        files.put("lists/allow_hashes.txt", "0000000000000000000000000000000000000000000000000000000000000000\n");
+        files.put("rules/disabled_rules.txt", "MINER_STRATUM\n");
+
+        File root = new File(System.getProperty("java.io.tmpdir"), "kira-packs-" + System.nanoTime());
+        File staging = new File(root, "staging");
+
+        File good = pack(publisher, "2026.12.17", files, true, null);
+        KnowledgePack p = KnowledgePack.verifyAndExtract(good, staging, trusted, 240);
+        check(p.version.equals("2026.12.17") && new File(staging, "rules/yara/extra.yar").isFile() && p.keyFingerprint != null, "pachet semnat corect: verificat și extras");
+        KnowledgePack.promote(root);
+        check(KnowledgePack.installed(new File(root, "active")).version.equals("2026.12.17"), "pachet activ după instalare");
+
+        boolean refused;
+        refused = false;
+        try { KnowledgePack.verifyAndExtract(pack(publisher, "2026.12.18", files, true, "lists/domains.txt"), staging, trusted, 240); }
+        catch (KnowledgePack.PackException e) { refused = e.getMessage().contains("modificat"); }
+        check(refused && !staging.exists(), "pachet modificat după semnare: refuzat, nimic instalat");
+
+        refused = false; boolean offerTrust = false;
+        try { KnowledgePack.verifyAndExtract(pack(stranger, "2026.12.18", files, true, null), staging, trusted, 240); }
+        catch (KnowledgePack.PackException e) { refused = true; offerTrust = e.untrustedKey && e.key != null; }
+        check(refused && offerTrust, "pachet semnat cu o cheie necunoscută: refuzat, se arată amprenta cheii");
+
+        refused = false;
+        try { KnowledgePack.verifyAndExtract(pack(stranger, "2026.12.18", files, false, null), staging, trusted, 240); }
+        catch (KnowledgePack.PackException e) { refused = !e.untrustedKey; }
+        check(refused, "pachet fără semnătură validă: refuzat");
+
+        java.util.Map<String, String> bad = new java.util.LinkedHashMap<String, String>(files);
+        bad.put("rules/yara/bad.yar", "rule Bad { strings: $a = /regex/ condition: $a }");
+        refused = false;
+        try { KnowledgePack.verifyAndExtract(pack(publisher, "2026.12.18", bad, true, null), staging, trusted, 240); }
+        catch (KnowledgePack.PackException e) { refused = e.getMessage().contains("bad.yar"); }
+        check(refused, "pachet cu o regulă YARA greșită: refuzat înainte de instalare");
+
+        java.util.Map<String, String> evil = new java.util.LinkedHashMap<String, String>();
+        evil.put("../../shared_prefs/kira_prefs.xml", "x");
+        refused = false;
+        try { KnowledgePack.verifyAndExtract(pack(publisher, "2026.12.18", evil, true, null), staging, trusted, 240); }
+        catch (KnowledgePack.PackException e) { refused = true; }
+        check(refused, "pachet care încearcă să scrie în afara folderului: refuzat");
+
+        refused = false;
+        packMinApp = 999; File future = pack(publisher, "2026.12.19", files, true, null); packMinApp = 1;
+        try { KnowledgePack.verifyAndExtract(future, staging, trusted, 240); } catch (KnowledgePack.PackException e) { refused = e.getMessage().contains("mai nouă"); }
+        check(refused, "pachet care cere o versiune Kira mai nouă: refuzat");
+
+        // new version + rollback
+        java.util.Map<String, String> v2 = new java.util.LinkedHashMap<String, String>(files);
+        v2.put("lists/domains.txt", "evil-pack.example | threat\nsecond.example | scam\n");
+        KnowledgePack.verifyAndExtract(pack(publisher, "2026.12.20", v2, true, null), staging, trusted, 240);
+        KnowledgePack.promote(root);
+        check(KnowledgePack.installed(new File(root, "active")).version.equals("2026.12.20")
+            && KnowledgePack.installed(new File(root, "previous")).version.equals("2026.12.17"), "versiune nouă activă, cea veche păstrată ca backup");
+        check(KnowledgePack.rollback(root) && KnowledgePack.installed(new File(root, "active")).version.equals("2026.12.17"), "rollback: revine la versiunea anterioară");
+        check(!KnowledgePack.rollback(root), "fără backup: rollback-ul nu strică nimic");
+        check(KnowledgePack.compareVersions("2026.12.9", "2026.12.17") < 0 && KnowledgePack.compareVersions("1.10", "1.9") > 0, "versiunile se compară numeric");
+
+        // the pack's rules really change what Kira detects
+        MessageEngine withPack;
+        try (InputStream base = new java.io.FileInputStream(new File(assets, "rules/message_rules.txt"));
+             InputStream extra = new java.io.FileInputStream(new File(root, "active/rules/message_rules.txt"))) { withPack = new MessageEngine(base, extra); }
+        check(withPack.errors.isEmpty() && withPack.analyze("Pentru frobnicate trebuie să achitați o taxă de 50 lei.", 0).level == Verdict.Level.SUSPICIOUS,
+            "regula din pachet folosește tiparele incluse (@FEE) și detectează");
+        KnowledgePack.deleteTree(root);
+        good.delete();
     }
 
     static String firstReasons(Verdict v) { return v.reasons.size() > 3 ? v.reasons.subList(0, 3).toString() : v.reasons.toString(); }

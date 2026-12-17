@@ -109,11 +109,11 @@ final class KnowledgePack {
                     byte[] buf = new byte[65536]; int r;
                     while ((r = in.read(buf)) > 0) {
                         n += r;
-                        if (n > size || n > MAX_FILE) throw new PackException("Fișierul " + f.getKey() + " are altă mărime decât în manifest.");
+                        if (n > size || n > MAX_FILE) throw new PackException("Fișierul " + f.getKey() + " a fost modificat (are altă mărime decât în manifest).");
                         md.update(buf, 0, r); o.write(buf, 0, r);
                     }
                 }
-                if (n != size) throw new PackException("Fișierul " + f.getKey() + " are altă mărime decât în manifest.");
+                if (n != size) throw new PackException("Fișierul " + f.getKey() + " a fost modificat (are altă mărime decât în manifest).");
                 if (!Hashing.hex(md.digest()).equals(f.getValue()[0])) throw new PackException("Fișierul " + f.getKey() + " a fost modificat (amprenta nu se potrivește).");
             }
 
