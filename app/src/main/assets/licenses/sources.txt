@@ -22,3 +22,10 @@ Model AI offline pentru mesaje (assets/ml/kira_text.bin, doar ponderi numerice, 
   Enron-Spam – Metsis, Androutsopoulos, Paliouras (2006), corpus public de cercetare
   CLAIR Fraudulent E-mail Corpus – Radev (2008), corpus public de cercetare
   Detalii: tools/ml/DATASETS.md
+
+2.6.0 – Model AI offline pentru permisiuni (assets/ml/kira_perm.txt, doar ponderi numerice), antrenat de Kira pe:
+  NATICUSdroid (Android Permissions) Dataset – A. Mathur (2021), UCI Machine Learning Repository,
+    https://doi.org/10.24432/C5FS64, CC BY 4.0 (29.332 de aplicații, 2010-2019)
+  Detalii: tools/ml/perm/README.md
+2.6.0 – Lista de urmăritori (assets/lists/trackers.txt) și tipurile de aplicații (assets/rules/app_types.txt) sunt scrise de Kira.
+  Ideea detectării după numele claselor vine de la Exodus Privacy (https://exodus-privacy.eu.org); baza lor (ODbL) nu este copiată.

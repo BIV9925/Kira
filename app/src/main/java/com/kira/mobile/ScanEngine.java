@@ -110,6 +110,7 @@ final class ScanEngine {
                         if (v.level != Verdict.Level.CLEAN) {
                             APPS.add(v);
                             if (v.isThreat()) History.add(c, History.DETECTION, v.levelText() + ": " + v.target, firstReason(v), sourcesOf(v));
+                            AutoQuarantine.appFound(c, v, p.packageName);   // 2.6.0: confirmed malware → ask to uninstall right away
                         }
                         changed();
                     }
@@ -157,7 +158,9 @@ final class ScanEngine {
                     FileScanner.Listener l = new FileScanner.Listener() {
                         @Override public void onProgress(int n, String name) { FILES.done = n; FILES.progress = n + " fișiere · " + name; changed(); }
                         @Override public void onFinding(Verdict v, Uri uri) {
-                            v.uri = String.valueOf(uri); v.kind = "file"; FILES.add(v);
+                            v.uri = String.valueOf(uri); v.kind = "file";
+                            AutoQuarantine.fileFound(c, v, uri, false);   // 2.6.0: confirmed malware → quarantine at once
+                            FILES.add(v);
                             if (v.isThreat()) History.add(c, History.DETECTION, v.levelText() + ": " + v.target, firstReason(v), sourcesOf(v));
                             changed();
                         }

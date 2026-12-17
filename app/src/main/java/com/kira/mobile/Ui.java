@@ -191,13 +191,18 @@ final class Ui {
         GradientDrawable g = new GradientDrawable();
         g.setColor(CARD); g.setCornerRadius(dp(14)); g.setStroke(dp(1), levelColor(v.level));
         box.setBackground(g);
-        TextView badge = text(v.levelText().toUpperCase(), 12, levelColor(v.level));
+        TextView badge = text(v.plainHeadline().toUpperCase(), 12, levelColor(v.level));
         badge.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(badge);
         TextView t = text(v.target, 15, TEXT); t.setTypeface(Typeface.DEFAULT_BOLD);
         box.addView(t);
         if (v.detail != null && !v.detail.isEmpty()) box.addView(muted(v.detail));
-        if (!v.reasons.isEmpty()) { TextView r = body(v.reasons.get(0)); r.setPadding(0, dp(4), 0, 0); box.addView(r); }
+        // 2.6.0: one short sentence instead of the whole first reason; details open on tap
+        String sum = v.plainSummary();
+        if (!sum.isEmpty()) { TextView r = body(sum); r.setPadding(0, dp(4), 0, 0); box.addView(r); }
+        if (v.aiNote != null) { TextView a = muted(v.aiNote); a.setPadding(0, dp(2), 0, 0); box.addView(a); }
+        for (Verdict.Item n : v.notes) if (n.tone >= 2) { TextView a = text(n.icon + "  " + n.title, 13, AMBER); a.setPadding(0, dp(2), 0, 0); box.addView(a); }
+        if (onClick != null) { TextView more = muted("Apasă pentru detalii ›"); more.setTextSize(12); more.setPadding(0, dp(4), 0, 0); box.addView(more); }
         if (onClick != null) box.setOnClickListener(onClick);
         return box;
     }

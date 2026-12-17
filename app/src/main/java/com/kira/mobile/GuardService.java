@@ -116,13 +116,17 @@ public final class GuardService extends Service {
         if (pkg == null || pkg.equals(c.getPackageName())) return;
         try {
             AppScanner s = new AppScanner(c);
+            s.withTrackers = true;   // 2.6.0: one new app: its tracker list is ready when the user opens it
             PackageInfo p = s.installed(pkg);
             if (p == null) return;
             Verdict v = s.scanInstalled(p);
             ScanCache.get(c).flush();
             History.add(c, History.AUTO, "Aplicație nouă verificată: " + v.target + " · " + v.levelText(),
                 v.isThreat() ? ScanEngine.firstReason(v) : null, v.isThreat() ? ScanEngine.sourcesOf(v) : null);
-            if (v.isThreat()) {
+            if (v.autoIsolate() && AutoQuarantine.enabled(c)) {
+                FindingsStore.addApp(c, v);
+                AutoQuarantine.appFound(c, v, pkg);   // 2.6.0: confirmed malware → ask to uninstall right away
+            } else if (v.isThreat()) {
                 FindingsStore.addApp(c, v);
                 Notifier.threat(c, pkg.hashCode(), (v.level == Verdict.Level.MALWARE ? "Malware instalat: " : "Aplicație suspectă instalată: ") + v.target,
                     v.reasons.isEmpty() ? "Deschide Kira pentru detalii." : v.reasons.get(0), "apps");

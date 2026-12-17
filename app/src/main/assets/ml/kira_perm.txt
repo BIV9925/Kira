@@ -1,0 +1,94 @@
+# Kira permission model (logistic regression). Trained by tools/ml/perm/train_perm.py
+# Data: NATICUSdroid, A. Mathur 2021, UCI ML Repository, doi 10.24432/C5FS64, CC BY 4.0
+# 5-fold CV: accuracy 96.0% at 0.5; attention threshold = 5% of benign apps, high = 1%
+bias -1.106381
+attention 0.4311
+high 0.8941
+accuracy 0.9595
+found_attention 0.9673
+found_high 0.8544
+w android.permission.GET_ACCOUNTS 0.468570
+w com.sonyericsson.home.permission.BROADCAST_BADGE -0.953220
+w android.permission.READ_PROFILE 0.993039
+w android.permission.MANAGE_ACCOUNTS -1.391835
+w android.permission.WRITE_SYNC_SETTINGS -0.689042
+w android.permission.READ_EXTERNAL_STORAGE -1.693385
+w android.permission.RECEIVE_SMS 0.083011
+w com.android.launcher.permission.READ_SETTINGS 0.341873
+w android.permission.WRITE_SETTINGS 0.248622
+w com.google.android.providers.gsf.permission.READ_GSERVICES -2.405959
+w android.permission.DOWNLOAD_WITHOUT_NOTIFICATION 0.364820
+w android.permission.GET_TASKS 1.340620
+w android.permission.WRITE_EXTERNAL_STORAGE -0.541854
+w android.permission.RECORD_AUDIO -1.122670
+w com.huawei.android.launcher.permission.CHANGE_BADGE -0.617416
+w com.oppo.launcher.permission.READ_SETTINGS -1.140156
+w android.permission.CHANGE_NETWORK_STATE -0.582179
+w com.android.launcher.permission.INSTALL_SHORTCUT 3.010582
+w android.permission.CALL_PHONE -1.115231
+w android.permission.WRITE_CONTACTS -0.194150
+w android.permission.READ_PHONE_STATE 4.330942
+w com.samsung.android.providers.context.permission.WRITE_USE_APP_FEATURE_SURVEY -2.244485
+w android.permission.MODIFY_AUDIO_SETTINGS -0.992011
+w android.permission.ACCESS_LOCATION_EXTRA_COMMANDS 0.758026
+w android.permission.INTERNET -1.390161
+w android.permission.MOUNT_UNMOUNT_FILESYSTEMS 0.278157
+w com.majeur.launcher.permission.UPDATE_BADGE -1.755250
+w android.permission.AUTHENTICATE_ACCOUNTS 0.443090
+w com.htc.launcher.permission.READ_SETTINGS 0.417623
+w android.permission.ACCESS_WIFI_STATE 0.167901
+w android.permission.FLASHLIGHT -0.518937
+w android.permission.READ_APP_BADGE -0.353668
+w android.permission.USE_CREDENTIALS -1.151787
+w android.permission.CHANGE_CONFIGURATION 2.216165
+w android.permission.READ_SYNC_SETTINGS 0.233797
+w android.permission.BROADCAST_STICKY 0.790101
+w com.anddoes.launcher.permission.UPDATE_COUNT -1.759803
+w com.android.alarm.permission.SET_ALARM -1.138647
+w com.google.android.c2dm.permission.RECEIVE -4.538488
+w android.permission.KILL_BACKGROUND_PROCESSES 0.912937
+w com.sonymobile.home.permission.PROVIDER_INSERT_BADGE -0.360781
+w com.sec.android.provider.badge.permission.READ 0.237928
+w android.permission.WRITE_CALENDAR -0.404016
+w android.permission.SEND_SMS 2.990112
+w com.huawei.android.launcher.permission.WRITE_SETTINGS -0.106421
+w android.permission.REQUEST_INSTALL_PACKAGES -4.192651
+w android.permission.SET_WALLPAPER_HINTS -1.306340
+w android.permission.SET_WALLPAPER 0.361139
+w com.oppo.launcher.permission.WRITE_SETTINGS -0.348267
+w android.permission.RESTART_PACKAGES 1.144366
+w me.everything.badger.permission.BADGE_COUNT_WRITE -0.001453
+w android.permission.ACCESS_MOCK_LOCATION -0.892673
+w android.permission.ACCESS_COARSE_LOCATION 0.291209
+w android.permission.READ_LOGS 1.267684
+w com.google.android.gms.permission.ACTIVITY_RECOGNITION -2.096476
+w com.amazon.device.messaging.permission.RECEIVE -0.449284
+w android.permission.SYSTEM_ALERT_WINDOW 0.920451
+w android.permission.DISABLE_KEYGUARD -1.705019
+w android.permission.USE_FINGERPRINT -2.925403
+w me.everything.badger.permission.BADGE_COUNT_READ -0.001453
+w android.permission.CHANGE_WIFI_STATE 0.403745
+w android.permission.READ_CONTACTS 0.166704
+w com.android.vending.BILLING -2.058137
+w android.permission.READ_CALENDAR 0.249663
+w android.permission.RECEIVE_BOOT_COMPLETED 1.260292
+w android.permission.WAKE_LOCK 0.175548
+w android.permission.ACCESS_FINE_LOCATION 1.434324
+w android.permission.BLUETOOTH -1.700438
+w android.permission.CAMERA -1.409038
+w com.android.vending.CHECK_LICENSE 0.324493
+w android.permission.FOREGROUND_SERVICE -2.327194
+w android.permission.BLUETOOTH_ADMIN -0.503807
+w android.permission.VIBRATE -0.147560
+w android.permission.NFC -1.672270
+w android.permission.RECEIVE_USER_PRESENT -3.177302
+w android.permission.CLEAR_APP_CACHE -1.994368
+w com.android.launcher.permission.UNINSTALL_SHORTCUT -1.772661
+w com.sec.android.iap.permission.BILLING -0.694933
+w com.htc.launcher.permission.UPDATE_SHORTCUT -0.501406
+w com.sec.android.provider.badge.permission.WRITE 0.229133
+w android.permission.ACCESS_NETWORK_STATE -0.690705
+w com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE -2.919309
+w com.huawei.android.launcher.permission.READ_SETTINGS -0.566701
+w android.permission.READ_SMS -0.873468
+w android.permission.PROCESS_INCOMING_CALLS 0.256454

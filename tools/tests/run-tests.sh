@@ -11,6 +11,6 @@ trap 'rm -rf "$OUT"' EXIT
 javac -encoding UTF-8 -nowarn -d "$OUT" \
   $(find "$ROOT/tools/tests/stubs" -name '*.java') \
   "$SRC/LinkAnalyzer.java" "$SRC/MessageEngine.java" "$SRC/TextModel.java" "$SRC/YaraLite.java" "$SRC/Verdict.java" "$SRC/TolerantInputStream.java" "$SRC/StreamFeeder.java" "$SRC/ContentRules.java" \
-  "$SRC/ContentAnalyzer.java" "$SRC/Hashing.java" "$SRC/KnowledgePack.java" "$SRC/UsbHeuristics.java" \
+  "$SRC/ContentAnalyzer.java" "$SRC/Hashing.java" "$SRC/TrackerDetector.java" "$SRC/PermissionAudit.java" "$SRC/KnowledgePack.java" "$SRC/UsbHeuristics.java" \
   "$ROOT/tools/tests/src/com/kira/mobile/KiraTests.java"
 java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$OUT" com.kira.mobile.KiraTests "$ROOT/app/src/main/assets" "$ROOT"

@@ -93,6 +93,7 @@ public final class FileScanner {
         db = KiraDatabase.get(context);
         rules = ContentRules.get(context);
         apps = new AppScanner(context);
+        apps.withTrackers = true;   // 2.6.0: an APK file is checked one at a time: also look for trackers
         yara = ContentRules.yara(context);
         analyzer = new ContentAnalyzer(rules, yara, new ContentAnalyzer.Hooks() {
             @Override public String knownHash(String sha) { return db.findHash(sha); }

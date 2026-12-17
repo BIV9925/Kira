@@ -95,6 +95,7 @@ public final class KiraJobService extends JobService {
                 Verdict v = fs.scanDocument(android.net.Uri.fromFile(f), f.getName(), f.length());
                 if (v == null || v.level == Verdict.Level.CLEAN || v.level == Verdict.Level.ERROR) continue;
                 v.kind = "file"; v.uri = android.net.Uri.fromFile(f).toString(); v.detail = f.getParent() + "  ·  " + v.detail;
+                AutoQuarantine.fileFound(c, v, android.net.Uri.fromFile(f), true);
                 FindingsStore.addFile(c, v);
                 if (v.isThreat()) { bad++; History.add(c, History.DETECTION, v.levelText() + ": " + v.target, ScanEngine.firstReason(v), ScanEngine.sourcesOf(v)); }
             }
@@ -122,7 +123,8 @@ public final class KiraJobService extends JobService {
             if (v.isThreat()) {
                 threats.add(v);
                 FindingsStore.addApp(c, v);
-                if (notify) Notifier.threat(c, pkg.hashCode(),
+                if (notify && v.autoIsolate() && AutoQuarantine.enabled(c)) AutoQuarantine.appFound(c, v, pkg);
+                else if (notify) Notifier.threat(c, pkg.hashCode(),
                     (v.level == Verdict.Level.MALWARE ? "Malware detectat: " : "Aplicație suspectă: ") + v.target,
                     v.reasons.isEmpty() ? "Deschide Kira pentru detalii." : v.reasons.get(0), "apps");
             }

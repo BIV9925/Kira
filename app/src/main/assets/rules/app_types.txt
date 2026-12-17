@@ -1,0 +1,45 @@
+# Kira 2.6.0 – ce permisiuni sunt normale pentru fiecare tip de aplicație.
+# Tipul se ghicește după nume și pachet (cuvinte cheie), după componente (tastatură, VPN, fundal animat)
+# și după categoria declarată de aplicație. Primul tip care se potrivește câștigă, deci cele mai precise sunt sus.
+# Format:  id | cum se citește („o lanternă”) | cuvinte cheie | grupuri normale | grupuri posibile
+# Grupuri: sms contacts calllog phone mic camera location bglocation overlay install sensors apps storage calendar
+#          accounts nearby a11y notif admin usage settings
+# Un grup care nu e nici normal, nici posibil pentru tip = „neobișnuit”. „storage” și „accounts” sunt posibile pentru orice tip.
+# Un cuvânt cheie de 5+ litere se potrivește și în interiorul unui cuvânt (findmykids), unul de 4 la început (bank → banking),
+# unul mai scurt doar întreg (bcr).
+
+parental | o aplicație de control parental / localizare a copilului | findmykids, parental, familylink, life360, kidscontrol, kidsguard, kidslox, qustodio, familytime, pingo, childlocator, kids360, gpsphone, locategy | location, bglocation, mic, contacts, camera, phone, notif, usage, apps, overlay | sms, calllog, a11y, admin, sensors, nearby, calendar, install, settings
+password | un manager de parole | password, passwords, bitwarden, keepass, keepassdx, 1password, lastpass, dashlane, enpass, nordpass, proton.pass, vault, passbolt | a11y | camera, overlay, nearby
+security | o aplicație de securitate / VPN | antivirus, security, vpn, firewall, nordvpn, protonvpn, mullvad, wireguard, adguard, malwarebytes, bitdefender, kaspersky, avast, eset, kira, rethink, netguard | apps, notif, usage | location, bglocation, a11y, admin, overlay, install, phone, settings, sms, calllog, contacts, mic, camera, nearby
+keyboard | o tastatură | keyboard, tastatura, gboard, swiftkey, fleksy, anysoftkeyboard, heliboard, florisboard | mic, contacts | camera, location, nearby
+flashlight | o lanternă | flashlight, torch, lanterna, linterna, taschenlampe, lampe, torchlight | camera | 
+calculator | un calculator | calculator, calc, calculadora, rechner | | 
+compass | o busolă / nivelă | compass, busola, kompass, bubblelevel | sensors, location | 
+qr | un cititor de coduri QR | qrcode, qrscanner, barcode, qrreader, qr | camera | location, contacts
+wallpaper | o aplicație de imagini de fundal | wallpaper, wallpapers, tapet, livewallpaper, backgrounds | | location
+clock | un ceas / alarmă / cronometru | clock, alarm, alarmclock, ceas, deskclock, timer, stopwatch | | mic, calendar, location
+translator | un traducător | translate, translator, traducator, deepl | mic, camera | 
+recorder | un reportofon / înregistrator | recorder, voicerecorder, reportofon, dictaphone | mic | location, phone, calllog, nearby
+scanner | un scaner de documente | camscanner, docscanner, scanner, pdfscanner, scanbot | camera | location
+authenticator | o aplicație de autentificare (coduri 2FA) | authenticator, aegis, 2fas, authy, otp, totp | camera | 
+weather | o aplicație de vreme | weather, vremea, meteo, accuweather, wetter, clima, forecast | location, bglocation | 
+messaging | o aplicație de mesagerie / apeluri pe internet | whatsapp, telegram, signal, messenger, viber, chat, threema, element, discord, skype, teams, zoom, wechat, line, kik, imo, session, simplex, briar, molly, mesaje, messaging, messages, sms | contacts, mic, camera, phone, notif, location, nearby, overlay | sms, calllog, calendar, bglocation, a11y, accounts
+dialer | o aplicație de telefon / agendă | dialer, contacts, contacte, truecaller, callerid, callblocker, getcontact, agenda | phone, calllog, contacts, mic | sms, overlay, location, notif, nearby
+social | o rețea socială | facebook, instagram, tiktok, twitter, snapchat, pinterest, reddit, linkedin, threads, bluesky, mastodon, tumblr, social, musically | camera, mic, contacts, location | overlay, calendar, nearby, notif
+maps | o aplicație de hărți / transport | maps, harta, navigation, navigatie, waze, gps, transit, uber, bolt, taxi, osmand, organicmaps, citymapper, moovit, here.wego, sygic, tomtom | location, bglocation | mic, contacts, phone, camera, overlay, nearby, sensors, notif
+fitness | o aplicație de sănătate / sport / ceas inteligent | health, fitness, fit, sanatate, workout, strava, runkeeper, runtastic, pedometer, steps, wear, watch, band, galaxywearable, zepp, amazfit, garmin, fitbit, huami, mifit, wearable, sleep | sensors, location, nearby | bglocation, notif, sms, calllog, contacts, phone, camera, mic, calendar
+bank | o aplicație de bancă / plăți | bank, banca, banking, bcr, brd, ing, raiffeisen, bt24, revolut, wise, paypal, wallet, pay, george, unicredit, cec, otp, libra, salt, n26, monzo, crypto, binance, coinbase | camera, location, contacts | sms, phone, nearby, notif, overlay, a11y
+browser | un browser | browser, chrome, firefox, brave, duckduckgo, opera, vivaldi, edge, mull, fennec, cromite, bromite, kiwi, samsung.android.app.sbrowser | camera, mic, location | install, nearby, contacts
+shopping | o aplicație de cumpărături / livrare | shop, shopping, store, emag, amazon, glovo, tazz, bolt.food, foodpanda, olx, vinted, temu, aliexpress, shein, lidl, kaufland, carrefour, ebay, delivery, food | location, camera | notif, contacts, phone, mic
+music | o aplicație de muzică / radio / podcast | music, muzica, spotify, deezer, tidal, soundcloud, radio, podcast, podcasts, mp3, audioplayer, musicplayer, shazam, audible | storage, nearby | mic, phone, location, notif
+video | o aplicație video / TV | video, youtube, netflix, hbo, disney, primevideo, voyo, antena, tvplayer, iptv, vlc, mxplayer, twitch, movie, movies, film | nearby | mic, camera, location, overlay
+camera | o aplicație de cameră / foto | camera, selfie, photo, photos, foto, gallery, galerie, picture, pictures, photoeditor, snapseed, lightroom, picsart, vsco, b612 | camera, mic, location | nearby, overlay
+email | o aplicație de e-mail / documente / notițe | mail, gmail, outlook, email, thunderbird, k9mail, fairemail, protonmail, tuta, office, word, excel, docs, drive, dropbox, onedrive, notes, notite, keep, obsidian, notion, evernote, joplin, pdf, reader, adobe.reader | contacts, calendar, camera, mic | location, notif, phone
+files | un manager de fișiere | filemanager, files, fileexplorer, explorer, solidexplorer, mixplorer, totalcommander, zarchiver, rar, zip | storage | install, apps, usage, nearby
+launcher | un launcher (ecran principal) | launcher, homescreen, novalauncher, lawnchair, niagara | apps, notif | contacts, calendar, location, overlay, usage, phone, a11y, settings
+automation | o aplicație de automatizare / accesibilitate | tasker, automate, macrodroid, automation, ifttt, accessibility, talkback, screenreader, voiceaccess, autoclicker | a11y, overlay, notif | sms, calllog, contacts, phone, location, bglocation, mic, camera, settings, usage, apps, admin, install, calendar, nearby, sensors
+cleaner | o aplicație de curățare / economisire baterie | cleaner, booster, battery, junk, optimizer, ramclean, cachecleaner | storage, apps, usage | notif, overlay, a11y
+dating | o aplicație de întâlniri | tinder, bumble, badoo, hinge, okcupid, dating, grindr | location, camera | mic, contacts, notif
+game | un joc | game, games, joc, jocuri, puzzle, solitaire, chess, sudoku, arcade, racing, clash, minecraft, roblox, candy, poker, casino | | mic, nearby, camera, location
+education | o aplicație educațională | duolingo, learn, education, school, scoala, edu, classroom, quiz, dictionary, dictionar, bible | mic, camera | calendar, location
+news | o aplicație de știri | news, stiri, digi24, hotnews, protv, gazeta, ziar, reddit.news, feedly, rss | | location, notif
