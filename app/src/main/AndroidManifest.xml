@@ -85,6 +85,18 @@
             </intent-filter>
         </receiver>
 
+        <!-- USB Guard: a USB stick / SD card was connected or removed (these broadcasts are allowed for manifest receivers). -->
+        <receiver android:name=".UsbGuard$Receiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MEDIA_MOUNTED"/>
+                <action android:name="android.intent.action.MEDIA_UNMOUNTED"/>
+                <action android:name="android.intent.action.MEDIA_EJECT"/>
+                <action android:name="android.intent.action.MEDIA_REMOVED"/>
+                <action android:name="android.intent.action.MEDIA_BAD_REMOVAL"/>
+                <data android:scheme="file"/>
+            </intent-filter>
+        </receiver>
+
         <service android:name=".KiraJobService"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false"/>

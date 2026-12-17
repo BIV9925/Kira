@@ -43,6 +43,8 @@ public final class GuardService extends Service {
         catch (Throwable ignored) { /* Android may refuse from the background: the scan still runs, just without the notification */ }
     }
 
+    static boolean running() { return instance != null; }
+
     static void update(Context c) {
         GuardService s = instance;
         if (s != null) s.refresh(false);
@@ -145,12 +147,13 @@ public final class GuardService extends Service {
 
     private Notification build() {
         StringBuilder text = new StringBuilder();
-        ScanEngine.Job a = ScanEngine.APPS, f = ScanEngine.FILES;
+        ScanEngine.Job a = ScanEngine.APPS, f = ScanEngine.FILES, u = ScanEngine.USB;
         if (a.running) text.append("Aplicații: ").append(a.total > 0 ? a.done + " / " + a.total : "pregătesc…");
         if (f.running) { if (text.length() > 0) text.append(" · "); text.append("Fișiere: ").append(f.done).append(" verificate"); }
+        if (u.running) { if (text.length() > 0) text.append(" · "); text.append("Stick/card: ").append(u.done).append(" verificate"); }
         boolean scanning = text.length() > 0;
         if (!scanning) text.append(watchWanted(this) ? "Verifică automat fișierele noi și aplicațiile instalate." : "Verifică automat fiecare aplicație instalată.");
-        Intent open = new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_TAB, f.running && !a.running ? "files" : "apps")
+        Intent open = new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_TAB, (f.running || u.running) && !a.running ? "files" : "apps")
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification.Builder b = new Notification.Builder(this, Notifier.CH_STATUS)
@@ -163,7 +166,7 @@ public final class GuardService extends Service {
             .setShowWhen(false)
             .setCategory(Notification.CATEGORY_PROGRESS);
         if (a.running) b.setProgress(Math.max(1, a.total), a.done, a.total == 0);
-        else if (f.running) b.setProgress(0, 0, true);
+        else if (f.running || u.running) b.setProgress(0, 0, true);
         if (scanning) {
             PendingIntent stop = PendingIntent.getService(this, 2, new Intent(this, GuardService.class).setAction(ACTION_STOP_SCANS),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);

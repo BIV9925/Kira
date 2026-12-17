@@ -53,6 +53,7 @@ final class FindingsStore {
     static List<Verdict> all(Context c) {
         List<Verdict> out = load(c, "app");
         out.addAll(load(c, "file"));
+        out.addAll(load(c, "usb"));
         return out;
     }
 

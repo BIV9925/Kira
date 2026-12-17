@@ -7,6 +7,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArraySet;
@@ -25,6 +26,8 @@ final class ScanEngine {
         volatile String progress = "";
         volatile String summary;          // last result text, null if never run in this process
         volatile int done, total;
+        volatile boolean removed;          // USB: the medium was disconnected during the scan
+        volatile String mountPath;
         volatile AppScanner appScanner;      // the scanner at work, so "Oprește" can stop it mid-file
         volatile FileScanner fileScanner;
         private final List<Verdict> findings = new ArrayList<Verdict>();
@@ -46,7 +49,7 @@ final class ScanEngine {
 
     interface Listener { void onScanChanged(); }
 
-    static final Job APPS = new Job("app"), FILES = new Job("file");
+    static final Job APPS = new Job("app"), FILES = new Job("file"), USB = new Job("usb");
 
     private static final CopyOnWriteArraySet<Listener> LISTENERS = new CopyOnWriteArraySet<Listener>();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -55,7 +58,7 @@ final class ScanEngine {
 
     static void addListener(Listener l) { LISTENERS.add(l); }
     static void removeListener(Listener l) { LISTENERS.remove(l); }
-    static boolean anyRunning() { return APPS.running || FILES.running; }
+    static boolean anyRunning() { return APPS.running || FILES.running || USB.running; }
 
     /** Tells the screen and the notification that something changed (at most ~8 times a second). */
     static void changed() {
@@ -167,7 +170,8 @@ final class ScanEngine {
                         Notifier.threat(c, 9102, "Fișiere periculoase găsite: " + s.threats, "Deschide Kira › Fișiere pentru carantină.", "files");
                     }
                     FILES.summary = (FILES.cancel ? "Oprită. " : "Gata. ") + s.scanned + " fișiere verificate · " + s.threats + " amenințări · "
-                        + s.warnings + " de urmărit" + (s.skipped > 0 ? " · " + s.skipped + " omise (prea mari / inaccesibile)" : "");
+                        + s.warnings + " de urmărit" + (s.incomplete > 0 ? " · " + s.incomplete + " analizate parțial" : "")
+                        + (s.skipped > 0 ? "\nNeverificate: " + s.skipText() : "");
                     History.add(c, History.SCAN, "Scanare fișiere" + (FILES.cancel ? " (oprită)" : ""), FILES.summary, null);
                 } catch (Throwable t) {
                     FILES.summary = "Scanarea s-a oprit din cauza unei erori. Încearcă din nou.";
@@ -181,6 +185,67 @@ final class ScanEngine {
         return true;
     }
 
+    // ------------------------------------------------------------------ USB stick / SD card (2.3.0)
+
+    /** Read-only check of a removable medium: dir (direct access) or tree (permission from the system picker). */
+    static boolean startUsb(Context ctx, final File dir, final Uri tree, final String label, String mountPath) {
+        final Context c = ctx.getApplicationContext();
+        app = c;
+        synchronized (USB) { if (USB.running) return false; USB.running = true; USB.cancel = false; }
+        USB.clear(); USB.done = 0; USB.total = 0; USB.removed = false; USB.mountPath = mountPath;
+        final String name = label == null || label.isEmpty() ? "mediul extern" : "„" + label + "”";
+        USB.progress = "Pornesc verificarea pentru " + name + "…";
+        GuardService.start(c);
+        changed();
+        Workers.FILES.execute(new Runnable() {
+            @Override public void run() {
+                try {
+                    Verdict root = UsbGuard.rootCheck(c, dir, tree);
+                    if (root != null) { USB.add(root); if (root.isThreat()) History.add(c, History.DETECTION, root.levelText() + ": " + name, firstReason(root), null); }
+                    FileScanner fs = new FileScanner(c);
+                    USB.fileScanner = fs;
+                    if (USB.cancel) fs.cancelled = true;
+                    FileScanner.Listener l = new FileScanner.Listener() {
+                        @Override public void onProgress(int n, String file) { USB.done = n; USB.progress = name + ": " + n + " fișiere · " + file; changed(); }
+                        @Override public void onFinding(Verdict v, Uri uri) {
+                            v.uri = String.valueOf(uri); v.kind = "file"; USB.add(v);
+                            if (v.isThreat()) History.add(c, History.DETECTION, v.levelText() + ": " + v.target, firstReason(v), sourcesOf(v));
+                            changed();
+                        }
+                        @Override public boolean cancelled() { return USB.cancel; }
+                    };
+                    FileScanner.Summary s = dir != null ? fs.scanFileTree(dir, l) : fs.scanTree(tree, l);
+                    if (USB.removed) s.markRemoved();
+                    int threats = s.threats + (root != null && root.isThreat() ? 1 : 0);
+                    FindingsStore.save(c, "usb", USB.snapshot());
+                    if (threats > 0) Notifier.threat(c, 9103, "Probleme pe " + name + ": " + threats, "Deschide Kira › Fișiere. Nu deschide fișierele marcate.", "files");
+                    String head = USB.removed ? "ANALIZĂ PARȚIALĂ: " + name + " a fost scos în timpul verificării. "
+                        : USB.cancel ? "Oprită (analiză parțială). " : "Gata: " + name + ". ";
+                    String skips = s.skipText();
+                    USB.summary = head + s.scanned + " fișiere verificate · " + threats + " amenințări · " + s.warnings + " de urmărit"
+                        + (s.incomplete > 0 ? " · " + s.incomplete + " analizate parțial" : "")
+                        + (skips.isEmpty() ? "" : "\nNeverificate: " + skips);
+                    Prefs.of(c).edit().putString("usb_summary", USB.summary).apply();
+                    History.add(c, History.SCAN, "Verificare stick/card " + name, USB.summary, null);
+                } catch (Throwable t) {
+                    USB.summary = USB.removed ? "Mediul a fost scos în timpul verificării: analiză parțială." : "Verificarea s-a oprit din cauza unei erori. Încearcă din nou.";
+                } finally {
+                    USB.fileScanner = null;
+                    USB.running = false; USB.progress = "";
+                    changed();
+                }
+            }
+        });
+        return true;
+    }
+
+    /** The medium at this path was disconnected: stop its check, the report says "partial". */
+    static void mediaRemoved(String path) {
+        if (!USB.running) return;
+        String p = USB.mountPath;
+        if (path == null || p == null || p.equals(path) || p.startsWith(path) || path.startsWith(p)) { USB.removed = true; cancel(USB); }
+    }
+
     static void cancel(Job j) {
         j.cancel = true;
         AppScanner a = j.appScanner; if (a != null) a.cancelled = true;
@@ -188,7 +253,7 @@ final class ScanEngine {
         changed();
     }
 
-    static void stopAll() { cancel(APPS); cancel(FILES); }
+    static void stopAll() { cancel(APPS); cancel(FILES); cancel(USB); }
 
     static String firstReason(Verdict v) { return v.reasons.isEmpty() ? "" : v.reasons.get(0); }
 

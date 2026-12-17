@@ -38,6 +38,14 @@ public final class FileScanner {
             String k = code == null ? "unknown" : code.startsWith("internal:") ? "internal" : code;
             Integer n = skipReasons.get(k); skipReasons.put(k, n == null ? 1 : n + 1);
         }
+        /** USB: files that vanished because the stick was pulled out are counted as "removed", not "missing". */
+        void markRemoved() {
+            Integer m = skipReasons.remove("missing"), d = skipReasons.remove("folder");
+            int n = (m == null ? 0 : m) + (d == null ? 0 : d);
+            if (n > 0) skipReasons.put("removed", n);
+            incomplete++;
+        }
+
         /** "3 prea mari (peste 150 MB), 1 acces refuzat" */
         public String skipText() {
             StringBuilder b = new StringBuilder();

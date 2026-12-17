@@ -34,6 +34,7 @@ public final class KiraTests {
         yaraLite(assets);
         archives(assets, new File(args.length > 1 ? args[1] : "."));
         knowledgePacks(assets);
+        usbGuard();
 
         System.out.println();
         System.out.println(passed + " teste trecute, " + failed + " picate.");
@@ -723,6 +724,21 @@ public final class KiraTests {
     }
 
     static boolean hasReason(Verdict v, String part) { for (String r : v.reasons) if (r.contains(part)) return true; return false; }
+
+    // ------------------------------------------------------------------ USB Guard: root-name tricks
+
+    static void usbGuard() {
+        java.util.List<String> d = java.util.Arrays.asList("Poze", "Documente", "System Volume Information");
+        check(UsbHeuristics.rootCheck(d, java.util.Arrays.asList("lista.docx", "film.mp4")) == null, "stick normal: nimic suspect");
+        Verdict v = UsbHeuristics.rootCheck(java.util.Arrays.asList(".Poze", "Documente"), java.util.Arrays.asList("Poze.lnk", "Documente.exe"));
+        check(v != null && v.level == Verdict.Level.SUSPICIOUS && v.reasons.size() >= 2, "vierme USB: scurtătură/program cu numele folderului ascuns -> suspect");
+        v = UsbHeuristics.rootCheck(java.util.Arrays.asList("\u00a0"), java.util.Arrays.asList("a.lnk", "b.lnk", "c.lnk"));
+        check(v != null && v.level == Verdict.Level.SUSPICIOUS, "folder cu nume invizibil + doar scurtături -> suspect");
+        v = UsbHeuristics.rootCheck(d, java.util.Arrays.asList("autorun.inf"));
+        check(v != null && v.level == Verdict.Level.INFO, "autorun.inf singur: doar de urmărit, nu amenințare");
+        v = UsbHeuristics.rootCheck(d, java.util.Arrays.asList("Poze.jpg"));
+        check(v == null, "fișier normal cu același nume ca un folder (Poze.jpg): nu e suspect");
+    }
 
     static void check(boolean ok, String name) {
         if (ok) { passed++; System.out.println("  ok  " + name); }

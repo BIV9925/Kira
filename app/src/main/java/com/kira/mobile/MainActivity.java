@@ -40,7 +40,8 @@ import java.util.List;
 
 public final class MainActivity extends Activity {
     static final String EXTRA_TAB = "tab";
-    private static final int REQ_TREE = 1, REQ_FILE = 2, REQ_IMPORT = 3, REQ_RESTORE = 4, REQ_PERMS = 5, REQ_VPN = 6, REQ_PACK = 7;
+    private static final int REQ_TREE = 1, REQ_FILE = 2, REQ_IMPORT = 3, REQ_RESTORE = 4, REQ_PERMS = 5, REQ_VPN = 6, REQ_PACK = 7, REQ_USB = 8;
+    private String pendingUsbUuid;
 
     private Ui ui;
     private LinearLayout content;
@@ -152,6 +153,13 @@ public final class MainActivity extends Activity {
 
     private void handleIntent(Intent i) {
         String target = i == null ? null : i.getStringExtra(EXTRA_TAB);
+        if (i != null && i.hasExtra(UsbGuard.EXTRA_USB)) {
+            String uuid = i.getStringExtra(UsbGuard.EXTRA_USB);
+            setIntent(new Intent());
+            show("files");
+            usbStart(uuid);
+            return;
+        }
         if (i != null && Intent.ACTION_PROCESS_TEXT.equals(i.getAction())) {
             CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
             pendingLinkText = t == null ? null : t.toString();
@@ -639,6 +647,7 @@ public final class MainActivity extends Activity {
             + (watching && Prefs.of(this).getInt("watch_count", 0) > 0 ? " · " + Prefs.of(this).getInt("watch_count", 0) + " verificate" : ""),
             13, watching ? Ui.GREEN : Ui.MUTED));
         content.addView(c);
+        content.addView(usbCard());
 
         List<Verdict> findings = job.running ? job.snapshot() : FindingsStore.load(this, "file");
         for (final Verdict v : findings) {
@@ -663,6 +672,49 @@ public final class MainActivity extends Activity {
             }
             content.addView(qc);
         }
+    }
+
+    // ------------------------------------------------------------------ USB Guard (2.3.0)
+
+    private LinearLayout usbCard() {
+        final ScanEngine.Job job = ScanEngine.USB;
+        LinearLayout c = ui.card();
+        c.addView(ui.heading("Stick USB / card SD"));
+        List<UsbGuard.Medium> media = UsbGuard.mounted(this);
+        if (media.isEmpty() && !job.running)
+            c.addView(ui.muted("Niciun stick sau card conectat acum. Când conectezi unul, Kira te anunță și îl verifică (doar citire)."));
+        for (final UsbGuard.Medium m : media) {
+            c.addView(ui.button(job.running ? "Oprește verificarea" : "Verifică „" + (m.label == null ? "mediul extern" : m.label) + "”", !job.running, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (job.running) ScanEngine.cancel(job); else usbStart(m.uuid);
+                }
+            }));
+        }
+        String text = job.running ? job.progress : job.summary != null ? job.summary : Prefs.of(this).getString("usb_summary", "");
+        if (!text.isEmpty()) c.addView(ui.muted(text));
+        if (job.running) { ProgressBar pb = ui.progress(); pb.setVisibility(View.VISIBLE); c.addView(pb); }
+        c.addView(ui.muted("Limite: Kira citește doar, nu modifică nimic pe stick. Nu poate împiedica alte aplicații să deschidă fișierele înainte de final. "
+            + "Stickurile NTFS de obicei nu sunt citite deloc de Android. Dacă scoți stickul în timpul verificării, raportul spune „analiză parțială”."));
+        List<Verdict> findings = job.running ? job.snapshot() : FindingsStore.load(this, "usb");
+        LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL);
+        for (final Verdict v : findings) {
+            list.addView(ui.verdictRow(v, new View.OnClickListener() {
+                @Override public void onClick(View x) { fileDialog(v, v.uri == null || v.uri.isEmpty() || "null".equals(v.uri) ? null : Uri.parse(v.uri)); }
+            }));
+        }
+        c.addView(list);
+        return c;
+    }
+
+    /** Starts the USB check, asking for the stick in the system picker when Kira has no direct access. */
+    private void usbStart(String uuid) {
+        UsbGuard.Medium m = UsbGuard.find(this, uuid == null || uuid.isEmpty() ? null : uuid);
+        if (m == null) { Toast.makeText(this, "Stickul / cardul nu mai este conectat.", Toast.LENGTH_SHORT).show(); return; }
+        if (UsbGuard.start(this, m)) { show("files"); return; }
+        pendingUsbUuid = m.uuid;
+        Toast.makeText(this, "Alege stickul în fereastra Android, apoi „Folosește acest folder”. Kira îl ține minte pentru data viitoare.", Toast.LENGTH_LONG).show();
+        try { startActivityForResult(UsbGuard.pickerIntent(m), REQ_USB); }
+        catch (Exception e) { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_USB); }
     }
 
     private boolean hasAllFilesAccess() {
@@ -1107,6 +1159,12 @@ public final class MainActivity extends Activity {
             }
         });
         g.addView(daily);
+        final Switch usb = ui.toggle("USB Guard: verifică stickurile USB și cardurile SD când sunt conectate", UsbGuard.enabled(this));
+        usb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.of(MainActivity.this).edit().putBoolean("usb_guard", on).apply(); }
+        });
+        g.addView(usb);
+        g.addView(ui.muted("Verificarea pornește singură dacă protecția automată de mai sus e activă; altfel apare o notificare pe care o atingi. Doar citire."));
         long dailyAt = Prefs.of(this).getLong("daily_scan_at", 0);
         g.addView(ui.muted(dailyAt == 0 ? "Rulează când telefonul nu are bateria descărcată." : "Ultima scanare zilnică: " + DateFormat.format("dd.MM.yyyy HH:mm", dailyAt)));
         content.addView(g);
@@ -1229,6 +1287,13 @@ public final class MainActivity extends Activity {
         if (req == REQ_TREE) { ScanEngine.startFiles(this, uri); show("files"); }
         else if (req == REQ_FILE) scanSingleFile(uri);
         else if (req == REQ_PACK) installPack(uri);
+        else if (req == REQ_USB) {
+            UsbGuard.saveTree(this, pendingUsbUuid, uri);
+            UsbGuard.Medium m = UsbGuard.find(this, pendingUsbUuid);
+            ScanEngine.startUsb(this, null, uri, m == null ? null : m.label, m == null || m.dir == null ? pendingUsbUuid : m.dir.getPath());
+            pendingUsbUuid = null;
+            show("files");
+        }
         else if (req == REQ_RESTORE && pendingRestoreId != null) {
             try {
                 new Quarantine(this).restoreTo(pendingRestoreId, uri);
