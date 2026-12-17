@@ -535,6 +535,12 @@ public final class KiraTests {
     }
 
     /** Builds a .kpack the way tools/kpack/kpack.py does. */
+    static byte[] readAllStream(InputStream in) throws java.io.IOException {
+        java.io.ByteArrayOutputStream b = new java.io.ByteArrayOutputStream(); byte[] buf = new byte[8192]; int n;
+        while ((n = in.read(buf)) > 0) b.write(buf, 0, n);
+        return b.toByteArray();
+    }
+
     static int packMinApp = 1;
 
     static File pack(java.security.KeyPair kp, String version, java.util.Map<String, String> files, boolean includeKey, String tamperPath) throws Exception {
@@ -626,6 +632,30 @@ public final class KiraTests {
         packMinApp = 999; File future = pack(publisher, "2026.12.19", files, true, null); packMinApp = 1;
         try { KnowledgePack.verifyAndExtract(future, staging, trusted, 240); } catch (KnowledgePack.PackException e) { refused = e.getMessage().contains("mai nouă"); }
         check(refused, "pachet care cere o versiune Kira mai nouă: refuzat");
+
+        // a pack made by tools/kpack/kpack.py (openssl signature) is accepted by the app
+        File kpy = new File(assets, "../../../../tools/kpack/kpack.py").getCanonicalFile();
+        File work = new File(System.getProperty("java.io.tmpdir"), "kira-kpack-" + System.nanoTime());
+        new File(work, "src/lists").mkdirs();
+        java.nio.file.Files.write(new File(work, "src/lists/domains.txt").toPath(), "kpack-tool.example | threat\n".getBytes(StandardCharsets.UTF_8));
+        boolean tool = false;
+        try {
+            if (new ProcessBuilder("openssl", "genpkey", "-algorithm", "EC", "-pkeyopt", "ec_paramgen_curve:P-256", "-out", "k.pem")
+                    .directory(work).redirectErrorStream(true).start().waitFor() == 0
+                && new ProcessBuilder("python3", kpy.getPath(), "build", "src", "--version", "1.0", "--id", "tool-test", "--key", "k.pem", "--out", "t.kpack")
+                    .directory(work).redirectErrorStream(true).start().waitFor() == 0) tool = true;
+        } catch (Exception e) { /* no python3/openssl here */ }
+        if (tool) {
+            String pem = new String(java.nio.file.Files.readAllBytes(new File(work, "k.pem").toPath()), StandardCharsets.US_ASCII);
+            Process pub = new ProcessBuilder("openssl", "pkey", "-in", "k.pem", "-pubout").directory(work).start();
+            byte[] pubPem = readAllStream(pub.getInputStream()); pub.waitFor();
+            List<byte[]> toolKeys = new ArrayList<byte[]>();
+            toolKeys.add(KnowledgePack.pemToDer(new String(pubPem, StandardCharsets.US_ASCII)));
+            File st2 = new File(work, "staging");
+            KnowledgePack tp = KnowledgePack.verifyAndExtract(new File(work, "t.kpack"), st2, toolKeys, 240);
+            check(tp.id.equals("tool-test") && new File(st2, "lists/domains.txt").isFile() && pem.length() > 0, "pachet creat cu tools/kpack/kpack.py: acceptat de aplicație");
+        } else System.out.println("  --  (sărit: python3/openssl lipsesc) pachet creat cu kpack.py");
+        KnowledgePack.deleteTree(work);
 
         // new version + rollback
         java.util.Map<String, String> v2 = new java.util.LinkedHashMap<String, String>(files);

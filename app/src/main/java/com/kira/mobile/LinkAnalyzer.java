@@ -226,7 +226,9 @@ public final class LinkAnalyzer {
         boolean confirmed = false, phish = false;
 
         // ---- 1. local threat database
-        Set<String> cats = noDomain || db == null ? new HashSet<String>() : db.domainCategories(host);
+        boolean packAllowed = !noDomain && KnowledgePacks.allowedDomain(context, host);
+        Set<String> cats = noDomain || db == null || packAllowed ? new HashSet<String>() : db.domainCategories(host);
+        if (packAllowed) v.add(Verdict.Level.CLEAN, 0, "Domeniul este marcat ca sigur în pachetul de cunoștințe instalat (excepție față de listele de blocare).");
         if (cats.contains("threat")) { confirmed = true; v.add(Verdict.Level.MALWARE, 100, "Domeniul este în baza locală de site-uri periculoase (malware / phishing)."); v.src(KiraDatabase.sourceName(db.domainSource(host, "threat"))); }
         if (cats.contains("scam")) { confirmed = true; v.add(Verdict.Level.MALWARE, 90, "Domeniul este în baza locală de magazine false / înșelătorii."); v.src(KiraDatabase.sourceName(db.domainSource(host, "scam"))); }
         if (cats.contains("adult") && Prefs.filterAdult(context)) v.src(KiraDatabase.sourceName("feed:adult"));

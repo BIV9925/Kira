@@ -185,7 +185,7 @@ public final class WebFilterVpn extends VpnService {
         synchronized (cache) { Boolean b = cache.get(host); if (b != null) return b; }
         boolean res = false;
         try {
-            Set<String> cats = db.domainCategories(host);
+            Set<String> cats = KnowledgePacks.allowedDomain(this, host) ? new java.util.HashSet<String>() : db.domainCategories(host);
             res = (Prefs.of(this).getBoolean("filter_threats", true) && (cats.contains("threat") || cats.contains("scam")))
                 || (Prefs.filterAdult(this) && cats.contains("adult"))
                 || (Prefs.filterGambling(this) && cats.contains("gambling"));

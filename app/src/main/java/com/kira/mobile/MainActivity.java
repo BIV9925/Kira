@@ -40,7 +40,7 @@ import java.util.List;
 
 public final class MainActivity extends Activity {
     static final String EXTRA_TAB = "tab";
-    private static final int REQ_TREE = 1, REQ_FILE = 2, REQ_IMPORT = 3, REQ_RESTORE = 4, REQ_PERMS = 5, REQ_VPN = 6;
+    private static final int REQ_TREE = 1, REQ_FILE = 2, REQ_IMPORT = 3, REQ_RESTORE = 4, REQ_PERMS = 5, REQ_VPN = 6, REQ_PACK = 7;
 
     private Ui ui;
     private LinearLayout content;
@@ -906,6 +906,89 @@ public final class MainActivity extends Activity {
         });
     }
 
+    // ------------------------------------------------------------------ knowledge packs
+
+    private LinearLayout packCard() {
+        LinearLayout k = ui.card();
+        k.addView(ui.heading("Pachete de cunoștințe"));
+        k.addView(ui.muted("Un pachet (.kpack) adaugă reguli și liste noi fără o versiune nouă a aplicației. Kira îl instalează DOAR dacă "
+            + "semnătura digitală e validă și fiecare fișier se potrivește cu manifestul. Versiunea anterioară rămâne ca rezervă."));
+        KnowledgePack a = KnowledgePacks.active(this), prev = KnowledgePacks.previous(this);
+        if (a == null) k.addView(ui.muted("Niciun pachet instalat: Kira folosește doar regulile incluse în aplicație."));
+        else {
+            k.addView(ui.muted("Activ: „" + a.id + "” versiunea " + a.version + (a.created.isEmpty() ? "" : " (" + a.created + ")")
+                + (a.description.isEmpty() ? "" : "\n" + a.description)));
+            String sum = KnowledgePacks.summary(this);
+            if (!sum.isEmpty()) k.addView(ui.muted(sum));
+        }
+        if (prev != null) k.addView(ui.muted("Rezervă: „" + prev.id + "” versiunea " + prev.version));
+        k.addView(ui.button("Importă un pachet (.kpack)", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_PACK);
+            }
+        }));
+        if (prev != null) k.addView(ui.button("Revino la pachetul anterior", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { packAction(true); }
+        }));
+        if (a != null) k.addView(ui.button("Elimină pachetul", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Elimini pachetul?").setMessage("Kira va folosi doar regulile incluse în aplicație. Poți importa din nou pachetul oricând.")
+                    .setPositiveButton("Elimină", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface d, int w) { packAction(false); }
+                    }).setNegativeButton("Anulează", null).show();
+            }
+        }));
+        final List<String> fps = KnowledgePacks.trustedFingerprints(this);
+        StringBuilder keys = new StringBuilder("Chei de încredere: ");
+        if (fps.isEmpty()) keys.append("niciuna (fără cheie, niciun pachet nu poate fi instalat).");
+        else for (int i = 0; i < fps.size(); i++) keys.append(i == 0 ? "" : ", ").append(KnowledgePacks.shortFp(fps.get(i)));
+        k.addView(ui.muted(keys.toString()));
+        if (Prefs.of(this).contains("pack_keys")) k.addView(ui.button("Uită cheile adăugate de mine", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                KnowledgePacks.forgetUserKeys(MainActivity.this);
+                Toast.makeText(MainActivity.this, "Cheile adăugate de tine au fost șterse.", Toast.LENGTH_SHORT).show();
+                rerender();
+            }
+        }));
+        return k;
+    }
+
+    private void packAction(final boolean rollback) {
+        Workers.UPDATE.execute(new Runnable() {
+            @Override public void run() {
+                final String r = rollback ? KnowledgePacks.rollback(MainActivity.this) : KnowledgePacks.removeAll(MainActivity.this);
+                ui(new Runnable() { @Override public void run() { simpleDialog("Pachete de cunoștințe", r); if ("settings".equals(tab)) rerender(); } });
+            }
+        });
+    }
+
+    private void installPack(final Uri uri) {
+        Toast.makeText(this, "Se verifică pachetul…", Toast.LENGTH_SHORT).show();
+        Workers.UPDATE.execute(new Runnable() {
+            @Override public void run() {
+                final KnowledgePacks.Result r = KnowledgePacks.install(MainActivity.this, uri);
+                ui(new Runnable() {
+                    @Override public void run() {
+                        if ("settings".equals(tab)) rerender();
+                        if (r.unknownKey == null) { simpleDialog(r.ok ? "Pachet instalat" : "Pachetul NU a fost instalat", r.message); return; }
+                        new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                            .setTitle("Cheie necunoscută")
+                            .setMessage(r.message + "\n\nAvem încredere în această cheie DOAR dacă amprenta de mai sus este exact cea primită de la "
+                                + "autorul pachetului, pe altă cale (de ex. scrisă de tine când ai creat cheia). Dacă nu ești sigur, alege „Nu”.")
+                            .setPositiveButton("Am verificat amprenta, am încredere", new android.content.DialogInterface.OnClickListener() {
+                                @Override public void onClick(android.content.DialogInterface d, int w) {
+                                    KnowledgePacks.trustKey(MainActivity.this, r.unknownKey);
+                                    installPack(uri);
+                                }
+                            })
+                            .setNegativeButton("Nu", null).show();
+                    }
+                });
+            }
+        });
+    }
+
     // ------------------------------------------------------------------ settings
 
     private void pageSettings() {
@@ -942,6 +1025,8 @@ public final class MainActivity extends Activity {
         status = ui.muted(Prefs.of(this).getString("update_status", ""));
         u.addView(status);
         content.addView(u);
+
+        content.addView(packCard());
 
         LinearLayout o = ui.card();
         o.addView(ui.heading("Verificare online anonimă a linkurilor"));
@@ -1143,6 +1228,7 @@ public final class MainActivity extends Activity {
         final Uri uri = data.getData();
         if (req == REQ_TREE) { ScanEngine.startFiles(this, uri); show("files"); }
         else if (req == REQ_FILE) scanSingleFile(uri);
+        else if (req == REQ_PACK) installPack(uri);
         else if (req == REQ_RESTORE && pendingRestoreId != null) {
             try {
                 new Quarantine(this).restoreTo(pendingRestoreId, uri);
