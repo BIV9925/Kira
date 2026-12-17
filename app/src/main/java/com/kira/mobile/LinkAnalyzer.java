@@ -428,7 +428,7 @@ public final class LinkAnalyzer {
     }
 
     static final int MAX_HOPS = 6;
-    private static final String RESOLVER_UA = "Kira-LinkCheck/2.1.6 (Android; +https://github.com/BIV9925/Kira)";
+    private static final String RESOLVER_UA = "Kira-LinkCheck/2.4.0 (Android; +https://github.com/BIV9925/Kira)";
 
     /**
      * "Află destinația": only after the user taps the button. Asks ONLY link-shortening services where the link

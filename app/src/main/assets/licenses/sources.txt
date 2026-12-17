@@ -6,5 +6,9 @@ Site-uri false / înșelătorii: HaGeZi DNS Blocklists – Fake
 Filtre opționale (incluse, folosite doar dacă le activezi): HaGeZi NSFW, HaGeZi Gambling medium
 Semnături de fișiere malware (opțional, cu Auth-Key gratuit): MalwareBazaar, abuse.ch
   https://bazaar.abuse.ch (date CC0)
+  Bazele HaGeZi (GPL-3.0) sunt incluse ca date separate (agregare), nemodificate în conținut.
+Reguli YARA-lite: subset al limbajului YARA (VirusTotal, licență BSD-3-Clause), reimplementat în Java de Kira;
+  regulile din assets/rules/yara sunt scrise pentru Kira.
+URLhaus și ThreatFox (abuse.ch): date CC0, doar la actualizare cu cheia ta.
 Fișier de test: EICAR, https://www.eicar.org
 Verificare online opțională: Google Safe Browsing API v5 (hashes:search, doar prefixe de 4 octeți)

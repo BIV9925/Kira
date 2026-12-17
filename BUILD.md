@@ -74,6 +74,19 @@ Kira nu folosește permisiunile pe care Play Protect le blochează la instalare 
 Pentru încredere maximă, aplicația poate fi publicată pe Google Play sau F-Droid; acolo trece prin verificarea magazinului.
 
 
+## Pachete de cunoștințe (opțional)
+Ca să creezi pachete `.kpack` pe care Kira să le accepte fără întrebări:
+1. O singură dată: `python3 tools/kpack/kpack.py keygen` (creează `~/chei/kira-pack.key.pem`, privată, cu parolă, și `~/chei/kira-pack.pub.pem`, publică). Notează amprenta afișată.
+2. Compilează din nou Kira: `build-termux-debian.sh` copiază automat **doar cheia publică** în aplicație (fișierele `.pem` nu ajung niciodată pe GitHub).
+3. Pune fișierele într-un folder (ex. `pachet/lists/domains.txt`, `pachet/rules/message_rules.txt`) și rulează
+   `python3 tools/kpack/kpack.py build pachet --version 2026.12.20`.
+4. Copiază `.kpack` pe telefon și importă-l din Setări › Pachete de cunoștințe.
+
+Cheia privată și parola ei nu se trimit nimănui.
+
+## Teste automate
+`bash tools/tests/run-tests.sh` (doar JDK, fără internet): mesaje, linkuri, arhive, YARA-lite, pachete, USB.
+
 ## Test rapid
 1. Creează un fișier text care conține exact șirul EICAR (vezi eicar.org) și scanează-l din „Fișiere” → trebuie să apară MALWARE.
 2. În „Linkuri”, verifică `http://paypa1.com/login` → Suspect.

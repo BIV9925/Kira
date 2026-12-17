@@ -27,6 +27,13 @@ Cheile rămân pe telefon și sunt trimise doar serviciului căruia îi aparțin
 | „Află destinația” (linkuri scurtate) | Serviciul de scurtare din link (de ex. bit.ly) | O cerere `HEAD` la linkul scurtat, doar când apeși butonul, ca să afli unde duce. Site-ul final nu este deschis. | Mesajul în care era linkul |
 | Filtru web | DNS-ul normal al rețelei tale | Întrebările DNS obișnuite pentru site-urile care nu sunt blocate (exact ce ar trimite telefonul și fără Kira). | Istoricul; Kira nu-l salvează |
 
+**Mod offline** (Setări › Confidențialitate și internet) oprește toate conexiunile de mai sus dintr-un singur comutator.
+Fiecare conexiune făcută de Kira (sau blocată de modul offline) e notată local în **„Ce trimite Kira pe internet”**:
+ora, site-ul, motivul și ce s-a trimis. Jurnalul nu conține linkuri complete sau chei, rămâne pe telefon și se poate șterge.
+
+**Pachetele de cunoștințe** (`.kpack`) și **USB Guard** nu folosesc internetul: pachetele le importi tu dintr-un fișier,
+iar stickurile sunt citite local, fără să fie modificate.
+
 Ca la orice conexiune la internet, serviciile de mai sus văd adresa IP a telefonului în momentul cererii.
 Fiecare are propria politică de confidențialitate: Google, VirusTotal (Google), abuse.ch, GitHub.
 
@@ -53,5 +60,9 @@ your local scan history, or the sites you visit while the web filter is on.
   and HaGeZi (via raw.githubusercontent.com). Nothing about you or your device is sent.
 - **"Find destination" for short links:** a single HEAD request to the URL shortener, only when you tap it.
 - **Web filter:** a local DNS-only VPN; non-blocked queries go to your network's normal DNS server. No browsing log is kept.
+
+**Offline mode** turns all of the above off with one switch. Every connection Kira makes (or that offline mode blocked)
+is noted locally under "Ce trimite Kira pe internet" (time, site, purpose, what was sent; no full URLs or keys).
+Knowledge Packs (imported from a file) and USB Guard (read-only) never use the internet.
 
 These services see your IP address when a request is made, as with any internet connection.

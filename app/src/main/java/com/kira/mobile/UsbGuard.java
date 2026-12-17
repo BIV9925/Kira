@@ -24,7 +24,7 @@ import java.util.List;
  *  - Without "All files access", Android asks the user once to choose the stick (system picker); after that
  *    Kira keeps the permission for that stick and checks it automatically next time.
  */
-final class UsbGuard {
+public final class UsbGuard {
     private UsbGuard() {}
 
     static final String EXTRA_USB = "usb_uuid";
