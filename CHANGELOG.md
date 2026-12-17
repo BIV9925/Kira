@@ -3,6 +3,7 @@
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
 ## 2.1.6
+- **Cheie de semnare nouă** (certificat SHA-256 `A8:62:5B:0A:5C:E7:5D:94:84:25:E6:A4:D1:21:10:A5:B3:8B:14:F0:25:A0:7A:C3:A5:BF:5E:E8:3B:D3:90:A2`). Cine are 2.1.5 sau mai veche dezinstalează o singură dată (vezi README). Versiunea 2.1.5 a fost retrasă.
 - **EICAR „Eroare internă la citire (IOException)” reparat.** Unele aplicații care oferă fișierul (Download prin selector, manageri de fișiere, cloud) trimit tot conținutul, apoi „închid cu eroare”. Kira arunca toată citirea. Acum păstrează ce a primit și îl analizează, încearcă o a doua metodă de deschidere (descriptor de fișier), iar dacă tot nu merge arată motivul exact și ce poți face.
 - **„Află destinația” arată cu adevărat destinația.** Kira urmează lanțul de servicii de scurtare (cel mult 6 pași, fără bucle), citește și paginile cu „meta refresh” sau script de redirecționare, verifică local fiecare pas și arată lanțul complet, domeniul inițial și domeniul final. Dacă serviciul nu dă nicio destinație (link inexistent, expirat, blocat), Kira spune clar asta, în loc să repete prima analiză. Site-ul final tot nu este deschis.
 - **Analiza linkurilor:** destinații ascunse după `#`, în parametri codați de mai multe ori (până la 6 niveluri), în base64 sau lipite în cale (`/go/https://…`). Linkurile din linkuri sunt urmărite pe 3 niveluri, iar destinația cea mai adâncă este cea afișată. Un site oficial folosit ca trambulină (de ex. `google.com/url?q=…`) e semnalat cu „Linkul pare de la X, dar te duce la Y”.

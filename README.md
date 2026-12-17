@@ -5,24 +5,23 @@
 Kira scanează aplicații, fișiere și linkuri **direct pe telefon**. Nu are cont, nu are statistici,
 nu trimite lista de aplicații, fișierele sau mesajele utilizatorului nicăieri.
 
-Versiunea curentă: **2.1.5** · Android 8.0+ (minSdk 26, targetSdk 34) · pachet `com.kira.mobile`
+Versiunea curentă: **2.1.6** · Android 8.0+ (minSdk 26, targetSdk 34) · pachet `com.kira.mobile`
 
 ## Descărcare
-**[Kira-2.1.5.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.1.5.apk)** · pachet `com.kira.mobile`, versiunea 2.1.5
+**[Kira-2.1.6.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.1.6.apk)** · pachet `com.kira.mobile`, versiunea 2.1.6
 
-SHA-256: `67bb2ac3c4a7e7d7c2022c4ec0002f2f36300189a4e99a6c697de35faa1a6b45`
-(verifici cu `sha256sum Kira-2.1.5.apk`; amprenta e și în [`apk/SHA256SUMS.txt`](apk/SHA256SUMS.txt)).
+SHA-256: `10086c7d40fa4441ecaea5e53ad8f5389ccd5b1bc17ffe61b939ab839d4a29fc`
+(verifici cu `sha256sum Kira-2.1.6.apk`; amprenta e și în [`apk/SHA256SUMS.txt`](apk/SHA256SUMS.txt)).
 
-APK-ul este semnat cu cheia de release a autorului (certificat `CN=Kira, O=BIV9925`, SHA-256 `20:BE:79:3D:5C:0E:A2:41:AC:E6:5C:D3:27:85:1B:72:0A:29:01:1C:F7:6A:16:3A:6C:4B:EE:5E:1A:29:CB:37`).
-Versiunile până la 2.1.4 erau semnate cu o cheie de dezvoltare (debug).
+APK-ul este semnat cu cheia de release a autorului (certificat `CN=Kira, O=BIV9925`, SHA-256 `A8:62:5B:0A:5C:E7:5D:94:84:25:E6:A4:D1:21:10:A5:B3:8B:14:F0:25:A0:7A:C3:A5:BF:5E:E8:3B:D3:90:A2`).
+Cheia s-a schimbat la 2.1.6: 2.1.5 era semnată cu o cheie mai veche, retrasă, iar versiunile până la 2.1.4 cu o cheie de dezvoltare (debug).
 
-### Ai instalat 2.1.4 sau mai veche? Dezinstalează o singură dată
-Android acceptă o actualizare doar dacă e semnată cu aceeași cheie ca aplicația instalată. Versiunile până la 2.1.4
-erau semnate cu o cheie debug, iar 2.1.5 cu cheia de release, deci actualizarea directă dă eroarea
-„Aplicația nu a fost instalată” / „pachetul intră în conflict”. Pașii, o singură dată:
+### Ai instalat 2.1.5 sau mai veche? Dezinstalează o singură dată
+Android acceptă o actualizare doar dacă e semnată cu aceeași cheie ca aplicația instalată. Kira 2.1.6 are o cheie nouă,
+deci actualizarea directă dă eroarea „Aplicația nu a fost instalată” / „pachetul intră în conflict”. Pașii, o singură dată:
 1. (opțional) notează setările și cheile API pe care le-ai pus în Kira; lista de carantină și istoricul se pierd;
 2. dezinstalează Kira (Setări › Aplicații › Kira › Dezinstalează);
-3. instalează 2.1.5. În Obtainium: șterge Kira din listă și adaug-o din nou (sau „Reinstalează”).
+3. instalează 2.1.6. În Obtainium: șterge Kira din listă și adaug-o din nou.
 
 De aici încolo, toate actualizările se instalează normal, peste versiunea existentă.
 
@@ -92,10 +91,10 @@ No account, no analytics, and it never uploads your app list, files or messages.
   VirusTotal (only the file's SHA-256 fingerprint is sent, never the file), signature list downloads from HaGeZi and
   abuse.ch (MalwareBazaar, URLhaus, ThreatFox). See [PRIVACY.md](PRIVACY.md).
 
-**Signing:** from 2.1.5 Kira is signed with the author's release key. If you have 2.1.4 or older (debug-signed),
-uninstall it once before installing 2.1.5; later updates install normally.
+**Signing:** from 2.1.6 Kira is signed with the author's new release key (certificate SHA-256 `A8:62:5B:0A:5C:E7:5D:94:84:25:E6:A4:D1:21:10:A5:B3:8B:14:F0:25:A0:7A:C3:A5:BF:5E:E8:3B:D3:90:A2`).
+If you have 2.1.5 or older, uninstall it once before installing 2.1.6; later updates install normally.
 
-**Download:** [Kira-2.1.5.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.1.5.apk) (release-signed), SHA-256 `67bb2ac3c4a7e7d7c2022c4ec0002f2f36300189a4e99a6c697de35faa1a6b45`.
+**Download:** [Kira-2.1.6.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.1.6.apk) (release-signed), SHA-256 `10086c7d40fa4441ecaea5e53ad8f5389ccd5b1bc17ffe61b939ab839d4a29fc`.
 
 **Build:** `bash build-termux-debian.sh` in Termux/Debian or any Debian/Ubuntu machine (OpenJDK 17+, Gradle 8.13+,
 Android SDK platform 34). Details in [BUILD.md](BUILD.md) (Romanian).
