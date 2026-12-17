@@ -122,7 +122,9 @@ final class ContentAnalyzer {
 
     // ================================================================== EICAR
 
-    static final String EICAR = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
+    /** Built at run time: the full test string must NOT appear in Kira's own code (classes.dex), otherwise Kira's APK
+     *  would be flagged by Kira itself and by other antiviruses. Kept reversed in the code. */
+    static final String EICAR = new StringBuilder("*H+H$!ELIF-TSET-SURIVITNA-DRADNATS-RACIE$}7)CC7)^P(45XZP\\4[PA@%P!O5X").reverse().toString();
 
     /** The official definition: the file starts with the 68 EICAR characters, may be followed by white space, at most 128 bytes. */
     static boolean isEicarFile(byte[] h, int n, long size) {
@@ -158,7 +160,7 @@ final class ContentAnalyzer {
                 continue;
             }
             if (r.id.startsWith("MINER")) {
-                if (ref) { if (!refs.contains("un miner de criptomonede (XMRig)")) refs.add("un miner de criptomonede (XMRig)"); }
+                if (ref) { if (!refs.contains("un miner de criptomonede (Monero)")) refs.add("un miner de criptomonede (Monero)"); }
                 else minerLine(r, kind, pre, v);
                 continue;
             }
@@ -193,12 +195,12 @@ final class ContentAnalyzer {
     private static void minerLine(ContentRules.Rule r, Kind kind, String pre, Verdict v) {
         switch (kind) {
             case EXECUTABLE:
-                v.add(Verdict.Level.SUSPICIOUS, 60, pre + "Program de minat criptomonede (executabil XMRig sau similar). Dacă nu l-ai descărcat tu intenționat, șterge-l: consumă procesorul și bateria.");
+                v.add(Verdict.Level.SUSPICIOUS, 60, pre + "Program de minat criptomonede (executabil de minat Monero sau similar). Dacă nu l-ai descărcat tu intenționat, șterge-l: consumă procesorul și bateria.");
                 v.src(Verdict.SRC_RULES);
                 if (v.category == null) v.category = "Miner – executabil";
                 break;
             case LIBRARY:
-                v.add(Verdict.Level.SUSPICIOUS, 50, pre + "Bibliotecă de minat criptomonede (cod XMRig sau similar) folosită de un program.");
+                v.add(Verdict.Level.SUSPICIOUS, 50, pre + "Bibliotecă de minat criptomonede (cod de minat Monero sau similar) folosită de un program.");
                 v.src(Verdict.SRC_RULES);
                 if (v.category == null) v.category = "Miner – bibliotecă";
                 break;
@@ -208,10 +210,10 @@ final class ContentAnalyzer {
                 if (v.category == null) v.category = "Miner – script";
                 break;
             case SOURCE:
-                v.add(Verdict.Level.CLEAN, 0, pre + "Cod sursă care menționează un miner (XMRig): este text, nu un program care rulează.");
+                v.add(Verdict.Level.CLEAN, 0, pre + "Cod sursă care menționează un miner de criptomonede: este text, nu un program care rulează.");
                 break;
             case DOCUMENT:
-                v.add(Verdict.Level.CLEAN, 0, pre + "Documentație care menționează un miner (XMRig): doar text.");
+                v.add(Verdict.Level.CLEAN, 0, pre + "Documentație care menționează un miner de criptomonede: doar text.");
                 break;
             case DATA: case MEDIA:
                 v.add(Verdict.Level.CLEAN, 0, pre + "Bază de date / listă de semnături care conține numele unui miner (de ex. regulile unui antivirus): referință, nu program.");

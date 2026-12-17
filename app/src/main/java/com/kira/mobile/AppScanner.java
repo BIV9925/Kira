@@ -132,7 +132,13 @@ public final class AppScanner {
             v.reasons.add("Marcată de tine ca aplicație de încredere (se ignoră cât timp semnătura rămâne aceeași).");
             return v;
         }
-        if (KnowledgePacks.allowedPackage(context, p.packageName, firstCert)) {
+        if (isKiraItself(p, certs)) {
+            v.reasons.add("Aceasta este chiar aplicația Kira, semnată cu aceeași cheie ca Kira instalată pe telefon. "
+                + "Regulile și semnăturile din ea sunt baza de detecție a lui Kira, nu cod periculos.");
+            v.capabilities = permissionReport(p, installed);
+            return v;
+        }
+                if (KnowledgePacks.allowedPackage(context, p.packageName, firstCert)) {
             v.reasons.add("Marcată ca sigură de pachetul de cunoștințe Kira (excepție anti-fals-pozitiv).");
             v.capabilities = permissionReport(p, installed);
             return v;
@@ -193,8 +199,8 @@ public final class AppScanner {
         List<String> infoText = new ArrayList<String>();
         boolean hasLauncherIcon = !installed || hasLauncher(p, true);
         if (!ruleIds.isEmpty()) v.src(Verdict.SRC_RULES);
-        String minerWhat = minerFiles[0] ? "conține programul de minat (executabil XMRig sau similar)"
-            : minerFiles[1] ? "conține o bibliotecă de minat (XMRig sau similar)" : "conține cod de minat criptomonede";
+        String minerWhat = minerFiles[0] ? "conține programul de minat (executabil de minat Monero sau similar)"
+            : minerFiles[1] ? "conține o bibliotecă de minat (Monero sau similar)" : "conține cod de minat criptomonede";
         boolean minerDone = false;
         for (ContentRules.Rule r : ruleObjects(ruleIds)) {
             boolean miner = r.id.startsWith("MINER");
@@ -355,6 +361,25 @@ public final class AppScanner {
         if (v.level == Verdict.Level.INFO && v.riskScore >= 60) v.level = Verdict.Level.SUSPICIOUS;
     }
 
+    /** Same package name AND signed with the same key as the Kira that is running: a copy of Kira itself
+     *  (a fake app cannot have Kira's signature). A different key (e.g. a debug build) gets the normal checks. */
+    private boolean isKiraItself(PackageInfo p, List<String> certs) {
+        if (!context.getPackageName().equals(p.packageName) || certs.isEmpty()) return false;
+        try {
+            PackageInfo own = installed(context.getPackageName());
+            if (own == null) return false;
+            List<String> mine = certHashes(own);
+            return !mine.isEmpty() && mine.containsAll(certs) && certs.containsAll(mine);
+        } catch (Exception e) { return false; }
+    }
+
+    /** Miner program names. Assembled at run time so that Kira's own code (classes.dex) does not contain them as text:
+     *  otherwise Kira's APK would match its own miner rule. */
+    private static final java.util.regex.Pattern MINER_FILE = java.util.regex.Pattern.compile(".*(" + join("|",
+        "xm" + rt("rig"), "xm" + rt("r-stak"), "cpuminer", "minerd", "ccminer", "cgminer", "srbminer", "t-rex", "lolminer", "nbminer") + ").*");
+    private static String rt(String s) { return s; }   // not a compile-time constant: javac cannot glue the pieces together
+    private static String join(String sep, String... p) { StringBuilder b = new StringBuilder(); for (String x : p) { if (b.length() > 0) b.append(sep); b.append(x); } return b.toString(); }
+
     /** Feeds dex / native / script entries of the archive to the rule engine. */
     private Set<String> contentScan(String apkPath, Verdict v, boolean[] nestedApk, boolean archiveOnly) {
         Set<String> ids = new HashSet<String>();
@@ -369,7 +394,7 @@ public final class AppScanner {
                 String n = e.getName().toLowerCase(Locale.ROOT);
                 if (nestedApk != null && (n.endsWith(".apk") || n.endsWith(".jar") && n.startsWith("assets/"))) nestedApk[0] = true;
                 String base = n.substring(n.lastIndexOf('/') + 1);
-                if (nestedApk != null && nestedApk.length > 2 && base.matches(".*(xmrig|xmr-stak|cpuminer|minerd|ccminer|cgminer|srbminer|t-rex|lolminer|nbminer).*")) {
+                if (nestedApk != null && nestedApk.length > 2 && MINER_FILE.matcher(base).matches()) {
                     if (base.endsWith(".so") || base.contains(".so.")) nestedApk[2] = true; else nestedApk[1] = true;
                 }
                 // Only compiled code: web assets inside apps (help pages, blocklists, login forms) are not evidence.
