@@ -40,7 +40,8 @@ import java.util.List;
 
 public final class MainActivity extends Activity {
     static final String EXTRA_TAB = "tab";
-    private static final int REQ_TREE = 1, REQ_FILE = 2, REQ_IMPORT = 3, REQ_RESTORE = 4, REQ_PERMS = 5, REQ_VPN = 6;
+    private static final int REQ_TREE = 1, REQ_FILE = 2, REQ_IMPORT = 3, REQ_RESTORE = 4, REQ_PERMS = 5, REQ_VPN = 6, REQ_PACK = 7, REQ_USB = 8;
+    private String pendingUsbUuid;
 
     private Ui ui;
     private LinearLayout content;
@@ -152,6 +153,13 @@ public final class MainActivity extends Activity {
 
     private void handleIntent(Intent i) {
         String target = i == null ? null : i.getStringExtra(EXTRA_TAB);
+        if (i != null && i.hasExtra(UsbGuard.EXTRA_USB)) {
+            String uuid = i.getStringExtra(UsbGuard.EXTRA_USB);
+            setIntent(new Intent());
+            show("files");
+            usbStart(uuid);
+            return;
+        }
         if (i != null && Intent.ACTION_PROCESS_TEXT.equals(i.getAction())) {
             CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
             pendingLinkText = t == null ? null : t.toString();
@@ -307,7 +315,7 @@ public final class MainActivity extends Activity {
         });
         final int pScore = privacy == null ? -1 : privacy.score;
         LinearLayout privTile = ui.scoreTile("Confidențialitate", pScore < 0 ? 0 : pScore,
-            privacy == null ? "se calculează…" : privacy.heavy.size() + " aplicații cer prea mult", privacy == null, new View.OnClickListener() {
+            privacy == null ? "se calculează…" : privacy.heavy.size() + " aplicații cu acces larg", privacy == null, new View.OnClickListener() {
                 @Override public void onClick(View v) { if (privacy != null) privacyDialog(); }
             });
         // 2.1.1: baseline alignment (the LinearLayout default) pushed one tile above the row and clipped its top border.
@@ -379,7 +387,7 @@ public final class MainActivity extends Activity {
 
     private TextView historyRow(History.Entry e) {
         int color = History.DETECTION.equals(e.type) ? Ui.RED : History.VANISHED.equals(e.type) ? Ui.AMBER
-            : e.title != null && (e.title.contains("MALWARE") || e.title.contains("Suspect")) ? Ui.RED : Ui.TEXT;
+            : e.title != null && (e.title.toLowerCase(java.util.Locale.ROOT).contains("malware") || e.title.contains("Suspect")) ? Ui.RED : Ui.TEXT;
         TextView t = ui.text(DateFormat.format("dd.MM HH:mm", e.time) + "  " + e.title, 13, color);
         t.setPadding(0, ui.dp(4), 0, ui.dp(4));
         return t;
@@ -407,6 +415,14 @@ public final class MainActivity extends Activity {
             }).show();
     }
 
+    /** Mod offline: explains why nothing happens instead of failing with a network error. */
+    private boolean offlineBlocked() {
+        if (!Prefs.offline(this)) return false;
+        simpleDialog("Mod offline activ", "Kira nu se conectează la internet cât timp „Mod offline” e pornit (Setări › Confidențialitate și internet). "
+            + "Toate scanările locale funcționează normal.");
+        return true;
+    }
+
     static final String PRIVACY_TEXT =
         "Implicit: NIMIC. Kira nu are cont, statistici, reclame sau rapoarte de erori trimise automat. Scanările de aplicații, fișiere și linkuri, "
         + "istoricul și rezultatele rămân în spațiul privat al aplicației.\n\n"
@@ -417,10 +433,14 @@ public final class MainActivity extends Activity {
         + "• VirusTotal (buton, cu cheia ta): doar amprenta SHA-256 a fișierului sau a aplicației. Fișierul NU este încărcat.\n\n"
         + "• „Află destinația”: o singură întrebare către serviciul de scurtare (bit.ly etc.), fără a deschide site-ul final.\n\n"
         + "• Filtrul web: numele site-urilor (DNS) merg la serverul DNS al rețelei tale, exact ca fără Kira; nu sunt salvate.\n\n"
+        + "• Pachete de cunoștințe (.kpack): le importi tu dintr-un fișier; nu se descarcă nimic.\n\n"
+        + "Mod offline (Setări): oprește TOATE conexiunile de mai sus. Fiecare conexiune făcută de Kira este notată local în "
+        + "„Ce trimite Kira pe internet” (ora, site-ul, motivul și ce s-a trimis), ca să poți verifica.\n\n"
         + "Istoricul nu conține linkurile verificate și se poate șterge oricând (Acasă › Istoric).";
 
     /** Second opinion by fingerprint only; runs off the screen thread. */
     private void virusTotalCheck(final Verdict v) {
+        if (offlineBlocked()) return;
         final String key = Prefs.virusTotalKey(this);
         if (key.isEmpty()) { simpleDialog("VirusTotal", "Adaugă cheia ta gratuită VirusTotal în Setări › VirusTotal. Kira trimite doar amprenta SHA-256, nu fișierul."); return; }
         Toast.makeText(this, "Se întreabă VirusTotal (doar amprenta)…", Toast.LENGTH_SHORT).show();
@@ -486,7 +506,7 @@ public final class MainActivity extends Activity {
         String[] items = new String[list.size()];
         for (int i = 0; i < list.size(); i++) items[i] = list.get(i).label + "\n" + join(list.get(i).data, ", ");
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle(privacy.heavy.isEmpty() ? "Aplicații cu acces la date personale" : "Aplicații care cer prea multe date (" + privacy.heavy.size() + ")")
+            .setTitle(privacy.heavy.isEmpty() ? "Aplicații cu acces la date personale" : "Acces larg la date: " + privacy.heavy.size() + " (nu înseamnă periculos)")
             .setItems(items, new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface d, int w) {
                     startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + list.get(w).pkg)));
@@ -535,6 +555,9 @@ public final class MainActivity extends Activity {
         if (job.running) progress.setVisibility(View.VISIBLE);
         status = ui.muted(summary); c.addView(status);
         if (job.running) c.addView(ui.muted("Scanarea continuă și dacă schimbi tab-ul sau ieși din aplicație (vezi notificarea)."));
+        c.addView(ui.button("Analizează o aplicație anume", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { pickAppToAnalyze(); }
+        }));
         content.addView(c);
         renderAppFindings(findings, !job.running && (job.summary != null || Prefs.of(this).getLong("last_scan", 0) > 0));
     }
@@ -556,6 +579,54 @@ public final class MainActivity extends Activity {
             ok.addView(ui.muted("Nicio aplicație nu se potrivește cu semnături malware sau comportamente periculoase cunoscute."));
             content.addView(ok);
         }
+    }
+
+    /** Section 5: choose one installed app and see its full report (permissions explained, granted or not). */
+    private void pickAppToAnalyze() {
+        Toast.makeText(this, "Se încarcă lista de aplicații…", Toast.LENGTH_SHORT).show();
+        Workers.QUICK.execute(new Runnable() {
+            @Override public void run() {
+                final AppScanner sc = new AppScanner(MainActivity.this);
+                final List<PackageInfo> apps = sc.installedApps(false);
+                final android.content.pm.PackageManager pm = getPackageManager();
+                final String[] names = new String[apps.size()];
+                for (int i = 0; i < apps.size(); i++) {
+                    CharSequence l = apps.get(i).applicationInfo == null ? null : apps.get(i).applicationInfo.loadLabel(pm);
+                    names[i] = (l == null ? apps.get(i).packageName : l.toString());
+                }
+                // sort by name, keeping the PackageInfo with it
+                final Integer[] idx = new Integer[names.length];
+                for (int i = 0; i < idx.length; i++) idx[i] = i;
+                java.util.Arrays.sort(idx, new java.util.Comparator<Integer>() {
+                    @Override public int compare(Integer a, Integer b) { return names[a].compareToIgnoreCase(names[b]); }
+                });
+                final String[] sorted = new String[idx.length];
+                for (int i = 0; i < idx.length; i++) sorted[i] = names[idx[i]];
+                ui(new Runnable() {
+                    @Override public void run() {
+                        new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                            .setTitle("Alege aplicația (" + sorted.length + ")")
+                            .setItems(sorted, new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, final int w) {
+                                    final PackageInfo p = apps.get(idx[w]);
+                                    Toast.makeText(MainActivity.this, "Se analizează " + sorted[w] + "…", Toast.LENGTH_SHORT).show();
+                                    Workers.QUICK.execute(new Runnable() {
+                                        @Override public void run() {
+                                            Verdict r;
+                                            try { r = sc.scanInstalled(p); } catch (Throwable t) { r = null; }
+                                            final Verdict res = r;
+                                            ui(new Runnable() { @Override public void run() {
+                                                if (res == null) simpleDialog("Analiză aplicație", "Aplicația nu a putut fi analizată.");
+                                                else appDialog(res);
+                                            } });
+                                        }
+                                    });
+                                }
+                            }).setNegativeButton("Închide", null).show();
+                    }
+                });
+            }
+        });
     }
 
     private void appDialog(final Verdict v) {
@@ -639,6 +710,7 @@ public final class MainActivity extends Activity {
             + (watching && Prefs.of(this).getInt("watch_count", 0) > 0 ? " · " + Prefs.of(this).getInt("watch_count", 0) + " verificate" : ""),
             13, watching ? Ui.GREEN : Ui.MUTED));
         content.addView(c);
+        content.addView(usbCard());
 
         List<Verdict> findings = job.running ? job.snapshot() : FindingsStore.load(this, "file");
         for (final Verdict v : findings) {
@@ -663,6 +735,49 @@ public final class MainActivity extends Activity {
             }
             content.addView(qc);
         }
+    }
+
+    // ------------------------------------------------------------------ USB Guard (2.3.0)
+
+    private LinearLayout usbCard() {
+        final ScanEngine.Job job = ScanEngine.USB;
+        LinearLayout c = ui.card();
+        c.addView(ui.heading("Stick USB / card SD"));
+        List<UsbGuard.Medium> media = UsbGuard.mounted(this);
+        if (media.isEmpty() && !job.running)
+            c.addView(ui.muted("Niciun stick sau card conectat acum. Când conectezi unul, Kira te anunță și îl verifică (doar citire)."));
+        for (final UsbGuard.Medium m : media) {
+            c.addView(ui.button(job.running ? "Oprește verificarea" : "Verifică „" + (m.label == null ? "mediul extern" : m.label) + "”", !job.running, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (job.running) ScanEngine.cancel(job); else usbStart(m.uuid);
+                }
+            }));
+        }
+        String text = job.running ? job.progress : job.summary != null ? job.summary : Prefs.of(this).getString("usb_summary", "");
+        if (!text.isEmpty()) c.addView(ui.muted(text));
+        if (job.running) { ProgressBar pb = ui.progress(); pb.setVisibility(View.VISIBLE); c.addView(pb); }
+        c.addView(ui.muted("Limite: Kira citește doar, nu modifică nimic pe stick. Nu poate împiedica alte aplicații să deschidă fișierele înainte de final. "
+            + "Stickurile NTFS de obicei nu sunt citite deloc de Android. Dacă scoți stickul în timpul verificării, raportul spune „analiză parțială”."));
+        List<Verdict> findings = job.running ? job.snapshot() : FindingsStore.load(this, "usb");
+        LinearLayout list = new LinearLayout(this); list.setOrientation(LinearLayout.VERTICAL);
+        for (final Verdict v : findings) {
+            list.addView(ui.verdictRow(v, new View.OnClickListener() {
+                @Override public void onClick(View x) { fileDialog(v, v.uri == null || v.uri.isEmpty() || "null".equals(v.uri) ? null : Uri.parse(v.uri)); }
+            }));
+        }
+        c.addView(list);
+        return c;
+    }
+
+    /** Starts the USB check, asking for the stick in the system picker when Kira has no direct access. */
+    private void usbStart(String uuid) {
+        UsbGuard.Medium m = UsbGuard.find(this, uuid == null || uuid.isEmpty() ? null : uuid);
+        if (m == null) { Toast.makeText(this, "Stickul / cardul nu mai este conectat.", Toast.LENGTH_SHORT).show(); return; }
+        if (UsbGuard.start(this, m)) { show("files"); return; }
+        pendingUsbUuid = m.uuid;
+        Toast.makeText(this, "Alege stickul în fereastra Android, apoi „Folosește acest folder”. Kira îl ține minte pentru data viitoare.", Toast.LENGTH_LONG).show();
+        try { startActivityForResult(UsbGuard.pickerIntent(m), REQ_USB); }
+        catch (Exception e) { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_USB); }
     }
 
     private boolean hasAllFilesAccess() {
@@ -815,6 +930,7 @@ public final class MainActivity extends Activity {
     }
 
     private void resolveShort(final Verdict v) {
+        if (offlineBlocked()) return;
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Află destinația")
             .setMessage("Kira va întreba DOAR serviciile de scurtare (" + v.detail + " și, dacă e cazul, următoarele, cel mult " + LinkAnalyzer.MAX_HOPS
@@ -858,11 +974,25 @@ public final class MainActivity extends Activity {
         final List<String> urls = LinkAnalyzer.extractUrls(text);
         linkResults.clear();
         if (urls.isEmpty()) {
-            Verdict msg = new LinkAnalyzer(this).analyzeMessage(text, 0);
-            if (msg != null) linkResults.add(msg);
-            Verdict v = new Verdict(); v.target = "Niciun link găsit"; v.level = Verdict.Level.INFO;
-            v.reasons.add("Textul nu conține adrese web.");
-            linkResults.add(v); show("links"); return;
+            // 2.4.0: the text is ALWAYS analysed and shown, also when it has no link and nothing suspicious
+            if (text == null || text.trim().isEmpty()) { Toast.makeText(this, "Lipește întâi un mesaj sau un link.", Toast.LENGTH_SHORT).show(); return; }
+            if (progress != null) progress.setVisibility(View.VISIBLE);
+            Workers.QUICK.execute(new Runnable() {
+                @Override public void run() {
+                    Verdict msg;
+                    try { msg = new LinkAnalyzer(MainActivity.this).analyzeMessage(text, 0); }
+                    catch (Throwable t) {
+                        msg = new Verdict(); msg.target = "Analiza textului mesajului"; msg.level = Verdict.Level.ERROR;
+                        msg.reasons.add("Textul nu a putut fi analizat. Încearcă din nou.");
+                    }
+                    final Verdict m = msg;
+                    ui(new Runnable() { @Override public void run() {
+                        if (progress != null) progress.setVisibility(View.GONE);
+                        linkResults.add(m); show("links");
+                    } });
+                }
+            });
+            return;
         }
         if (progress != null) progress.setVisibility(View.VISIBLE);
         // Own queue: a link check must not wait behind a long phone or file scan.
@@ -888,6 +1018,89 @@ public final class MainActivity extends Activity {
                     if (progress != null) progress.setVisibility(View.GONE);
                     linkResults.addAll(out); show("links");
                 } });
+            }
+        });
+    }
+
+    // ------------------------------------------------------------------ knowledge packs
+
+    private LinearLayout packCard() {
+        LinearLayout k = ui.card();
+        k.addView(ui.heading("Pachete de cunoștințe"));
+        k.addView(ui.muted("Un pachet (.kpack) adaugă reguli și liste noi fără o versiune nouă a aplicației. Kira îl instalează DOAR dacă "
+            + "semnătura digitală e validă și fiecare fișier se potrivește cu manifestul. Versiunea anterioară rămâne ca rezervă."));
+        KnowledgePack a = KnowledgePacks.active(this), prev = KnowledgePacks.previous(this);
+        if (a == null) k.addView(ui.muted("Niciun pachet instalat: Kira folosește doar regulile incluse în aplicație."));
+        else {
+            k.addView(ui.muted("Activ: „" + a.id + "” versiunea " + a.version + (a.created.isEmpty() ? "" : " (" + a.created + ")")
+                + (a.description.isEmpty() ? "" : "\n" + a.description)));
+            String sum = KnowledgePacks.summary(this);
+            if (!sum.isEmpty()) k.addView(ui.muted(sum));
+        }
+        if (prev != null) k.addView(ui.muted("Rezervă: „" + prev.id + "” versiunea " + prev.version));
+        k.addView(ui.button("Importă un pachet (.kpack)", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), REQ_PACK);
+            }
+        }));
+        if (prev != null) k.addView(ui.button("Revino la pachetul anterior", false, new View.OnClickListener() {
+            @Override public void onClick(View v) { packAction(true); }
+        }));
+        if (a != null) k.addView(ui.button("Elimină pachetul", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Elimini pachetul?").setMessage("Kira va folosi doar regulile incluse în aplicație. Poți importa din nou pachetul oricând.")
+                    .setPositiveButton("Elimină", new android.content.DialogInterface.OnClickListener() {
+                        @Override public void onClick(android.content.DialogInterface d, int w) { packAction(false); }
+                    }).setNegativeButton("Anulează", null).show();
+            }
+        }));
+        final List<String> fps = KnowledgePacks.trustedFingerprints(this);
+        StringBuilder keys = new StringBuilder("Chei de încredere: ");
+        if (fps.isEmpty()) keys.append("niciuna (fără cheie, niciun pachet nu poate fi instalat).");
+        else for (int i = 0; i < fps.size(); i++) keys.append(i == 0 ? "" : ", ").append(KnowledgePacks.shortFp(fps.get(i)));
+        k.addView(ui.muted(keys.toString()));
+        if (Prefs.of(this).contains("pack_keys")) k.addView(ui.button("Uită cheile adăugate de mine", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                KnowledgePacks.forgetUserKeys(MainActivity.this);
+                Toast.makeText(MainActivity.this, "Cheile adăugate de tine au fost șterse.", Toast.LENGTH_SHORT).show();
+                rerender();
+            }
+        }));
+        return k;
+    }
+
+    private void packAction(final boolean rollback) {
+        Workers.UPDATE.execute(new Runnable() {
+            @Override public void run() {
+                final String r = rollback ? KnowledgePacks.rollback(MainActivity.this) : KnowledgePacks.removeAll(MainActivity.this);
+                ui(new Runnable() { @Override public void run() { simpleDialog("Pachete de cunoștințe", r); if ("settings".equals(tab)) rerender(); } });
+            }
+        });
+    }
+
+    private void installPack(final Uri uri) {
+        Toast.makeText(this, "Se verifică pachetul…", Toast.LENGTH_SHORT).show();
+        Workers.UPDATE.execute(new Runnable() {
+            @Override public void run() {
+                final KnowledgePacks.Result r = KnowledgePacks.install(MainActivity.this, uri);
+                ui(new Runnable() {
+                    @Override public void run() {
+                        if ("settings".equals(tab)) rerender();
+                        if (r.unknownKey == null) { simpleDialog(r.ok ? "Pachet instalat" : "Pachetul NU a fost instalat", r.message); return; }
+                        new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                            .setTitle("Cheie necunoscută")
+                            .setMessage(r.message + "\n\nAvem încredere în această cheie DOAR dacă amprenta de mai sus este exact cea primită de la "
+                                + "autorul pachetului, pe altă cale (de ex. scrisă de tine când ai creat cheia). Dacă nu ești sigur, alege „Nu”.")
+                            .setPositiveButton("Am verificat amprenta, am încredere", new android.content.DialogInterface.OnClickListener() {
+                                @Override public void onClick(android.content.DialogInterface d, int w) {
+                                    KnowledgePacks.trustKey(MainActivity.this, r.unknownKey);
+                                    installPack(uri);
+                                }
+                            })
+                            .setNegativeButton("Nu", null).show();
+                    }
+                });
             }
         });
     }
@@ -928,6 +1141,8 @@ public final class MainActivity extends Activity {
         status = ui.muted(Prefs.of(this).getString("update_status", ""));
         u.addView(status);
         content.addView(u);
+
+        content.addView(packCard());
 
         LinearLayout o = ui.card();
         o.addView(ui.heading("Verificare online anonimă a linkurilor"));
@@ -1008,6 +1223,12 @@ public final class MainActivity extends Activity {
             }
         });
         g.addView(daily);
+        final Switch usb = ui.toggle("USB Guard: verifică stickurile USB și cardurile SD când sunt conectate", UsbGuard.enabled(this));
+        usb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean on) { Prefs.of(MainActivity.this).edit().putBoolean("usb_guard", on).apply(); }
+        });
+        g.addView(usb);
+        g.addView(ui.muted("Verificarea pornește singură dacă protecția automată de mai sus e activă; altfel apare o notificare pe care o atingi. Doar citire."));
         long dailyAt = Prefs.of(this).getLong("daily_scan_at", 0);
         g.addView(ui.muted(dailyAt == 0 ? "Rulează când telefonul nu are bateria descărcată." : "Ultima scanare zilnică: " + DateFormat.format("dd.MM.yyyy HH:mm", dailyAt)));
         content.addView(g);
@@ -1028,7 +1249,28 @@ public final class MainActivity extends Activity {
         content.addView(vt);
 
         LinearLayout pv = ui.card();
-        pv.addView(ui.heading("Ce pleacă din telefon"));
+        pv.addView(ui.heading("Confidențialitate și internet"));
+        final Switch off = ui.toggle("Mod offline: Kira nu se conectează deloc la internet", Prefs.offline(this));
+        off.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+                Prefs.of(MainActivity.this).edit().putBoolean("offline_mode", on).apply();
+                KiraJobService.schedule(MainActivity.this);
+                Toast.makeText(MainActivity.this, on ? "Mod offline pornit: fără actualizări, Safe Browsing, VirusTotal sau „Află destinația”." : "Mod offline oprit.", Toast.LENGTH_LONG).show();
+            }
+        });
+        pv.addView(off);
+        pv.addView(ui.muted("Scanarea aplicațiilor, fișierelor, mesajelor, stickurilor USB și pachetele de cunoștințe merg la fel de bine offline. "
+            + "Filtrul web (DNS) nu e afectat: el doar răspunde local la întrebările DNS ale telefonului."));
+        pv.addView(ui.button("Ce trimite Kira pe internet (jurnal local)", false, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                    .setTitle("Conexiunile făcute de Kira").setMessage(NetLog.text(MainActivity.this))
+                    .setPositiveButton("Închide", null)
+                    .setNeutralButton("Șterge jurnalul", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface d, int w) { NetLog.clear(MainActivity.this); }
+                    }).show();
+            }
+        }));
         LinearLayout pvBody = ui.column();
         pvBody.addView(ui.muted(PRIVACY_TEXT));
         pv.addView(ui.collapsible("Pe scurt: nimic, dacă nu ceri tu", "Atinge pentru lista completă", pvBody, false));
@@ -1096,7 +1338,7 @@ public final class MainActivity extends Activity {
     }
 
     private void runUpdate() {
-        if (updating) return;
+        if (updating || offlineBlocked()) return;
         updating = true;
         if (progress != null) progress.setVisibility(View.VISIBLE);
         Workers.UPDATE.execute(new Runnable() {
@@ -1129,6 +1371,14 @@ public final class MainActivity extends Activity {
         final Uri uri = data.getData();
         if (req == REQ_TREE) { ScanEngine.startFiles(this, uri); show("files"); }
         else if (req == REQ_FILE) scanSingleFile(uri);
+        else if (req == REQ_PACK) installPack(uri);
+        else if (req == REQ_USB) {
+            UsbGuard.saveTree(this, pendingUsbUuid, uri);
+            UsbGuard.Medium m = UsbGuard.find(this, pendingUsbUuid);
+            ScanEngine.startUsb(this, null, uri, m == null ? null : m.label, m == null || m.dir == null ? pendingUsbUuid : m.dir.getPath());
+            pendingUsbUuid = null;
+            show("files");
+        }
         else if (req == REQ_RESTORE && pendingRestoreId != null) {
             try {
                 new Quarantine(this).restoreTo(pendingRestoreId, uri);

@@ -2,6 +2,37 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 2.4.0
+Include toate cele patru etape planificate (2.1.7, 2.2.0, 2.3.0, 2.4.0) într-o singură versiune.
+
+**Etapa 2.1.7 – mesaje, fișiere, stări noi**
+- **Mesajele sunt analizate întotdeauna**, chiar dacă nu conțin niciun link (înainte apărea doar „Niciun link găsit”). Un text prea scurt primește „Imposibil de analizat”, nu „Curat”.
+- **Reguli de mesaje mutate din cod într-un fișier** (`assets/rules/message_rules.txt`, cu versiune), cu ~45 de reguli în română, engleză și olandeză: „cont de siguranță”, falși angajați ai băncii, recuperare crypto, taxe pentru joburi, donații false, falși agenți Apple/Microsoft, AnyDesk/TeamViewer, antivirus fals, marketplace (OLX), curierat (DHL, Fan, Sameday), autorități, „mamă, mi-am schimbat numărul”, premii și carduri cadou. Fiecare rezultat are o **categorie** („Tip”).
+- **Cele 17 cazuri din raportul de test** sunt acum teste automate (inclusiv SMS-urile legitime de la bănci care nu trebuie semnalate).
+- **Arhive și cod sursă fără alarme false:** o arhivă cu codul sursă Kira (care conține regulile și semnăturile Kira ca text) nu mai iese „MALWARE 100”. Cuvintele „XMRig”, „EICAR” etc. în `.txt`, `.md` sau cod sursă sunt doar referințe. `gradle-wrapper.jar`, `gradlew` sunt recunoscute ca unelte de dezvoltare. Un miner real (executabil/bibliotecă) rămâne semnalat. EICAR e „Malware confirmat” doar pentru fișierul de test adevărat.
+- **Stări noi:** Curat, Atenție, Suspect, Malware, Malware confirmat, **Corupt**, **Analiză parțială**, **Imposibil de analizat**. Arhivele criptate cu parolă, 7z/RAR (care nu pot fi deschise), bombele ZIP, arhivele prea adânci sau fișierele prea mari dau „Analiză parțială”, cu motivul.
+- Eticheta „Sursă: fișier APK neinstalat” nu mai apare la arhive ZIP.
+
+**Etapa 2.2.0 – pachete de cunoștințe**
+- **Pachete `.kpack` semnate** (Setări › Pachete de cunoștințe): reguli de mesaje, reguli de conținut, reguli YARA, liste de semnături, domenii, pachete, certificate și excepții anti-fals-pozitiv, fără o versiune nouă a aplicației.
+- Kira instalează un pachet **doar** dacă semnătura e validă (cheie de încredere), fiecare fișier se potrivește cu manifestul (SHA-256 și mărime), nu încearcă să scrie în afara folderului și toate regulile se compilează. Refuză versiunile mai vechi sau egale (anti-retrogradare). Pachetul anterior rămâne ca rezervă: **„Revino la pachetul anterior”** (rollback) și revenire automată dacă aplicarea eșuează.
+- Cheie necunoscută: Kira arată amprenta și te întreabă; o accepți doar dacă ai verificat-o pe altă cale.
+- Unealtă pentru crearea pachetelor: `tools/kpack/kpack.py` (Python + openssl, fără internet).
+
+**Etapa 2.3.0 – USB Guard**
+- La conectarea unui **stick USB sau card SD**, Kira îl verifică **doar în citire**: automat dacă protecția automată e pornită, altfel printr-o notificare pe care o atingi. Fără „Acces la toate fișierele”, Android îți cere o dată să alegi stickul; Kira ține minte permisiunea.
+- Trucuri tipice de viermi USB: scurtături `.lnk` sau programe cu numele unui folder ascuns, foldere cu nume invizibil, `autorun.inf`.
+- Dacă scoți stickul în timpul verificării, raportul spune **„Analiză parțială”** și câte fișiere au rămas neverificate. Carantina cere mereu confirmarea ta.
+
+**Etapa 2.4.0 – confidențialitate, aplicații, YARA-lite**
+- **Mod offline** (Setări): oprește toate conexiunile (actualizări, Safe Browsing, VirusTotal, „Află destinația”).
+- **„Ce trimite Kira pe internet”**: jurnal local cu fiecare conexiune făcută (ora, site-ul, motivul, ce s-a trimis). Nu conține linkuri complete sau chei.
+- **Explicații pentru permisiuni** la fiecare aplicație: ce face permisiunea, pentru ce o folosește normal o aplicație și când devine riscantă; dacă e acordată sau doar cerută; Accesibilitate / notificări / administrator activ.
+- **„Analizează o aplicație anume”** în tab-ul Aplicații.
+- **Mai puține alarme false la aplicații legitime** (de ex. Huawei Health): Accesibilitate + suprapunere sau SMS dau „Suspect” doar la aplicații instalate din afara magazinului ȘI cu încă un semn real. Textul „cer prea mult” devine „acces larg (nu înseamnă periculos)”.
+- **YARA-lite**: un subset documentat al limbajului YARA, scris în Java (fără biblioteci native), cu 7 reguli de bază (LNK cu comenzi ascunse, autorun, macro-uri Office, PDF cu acțiuni, HTML smuggling, DEX ascuns în APK).
+- Teste automate offline: 173 (`bash tools/tests/run-tests.sh`).
+
 ## 2.1.6
 - **Cheie de semnare nouă** (certificat SHA-256 `A8:62:5B:0A:5C:E7:5D:94:84:25:E6:A4:D1:21:10:A5:B3:8B:14:F0:25:A0:7A:C3:A5:BF:5E:E8:3B:D3:90:A2`). Cine are 2.1.5 sau mai veche dezinstalează o singură dată (vezi README). Versiunea 2.1.5 a fost retrasă.
 - **EICAR „Eroare internă la citire (IOException)” reparat.** Unele aplicații care oferă fișierul (Download prin selector, manageri de fișiere, cloud) trimit tot conținutul, apoi „închid cu eroare”. Kira arunca toată citirea. Acum păstrează ce a primit și îl analizează, încearcă o a doua metodă de deschidere (descriptor de fișier), iar dacă tot nu merge arată motivul exact și ce poți face.

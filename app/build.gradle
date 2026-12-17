@@ -10,8 +10,8 @@ android {
         applicationId 'com.kira.mobile'
         minSdk 26
         targetSdk 34
-        versionCode 216
-        versionName '2.1.6'
+        versionCode 240
+        versionName '2.4.0'
     }
 
     // Release signing: one private key, kept safe and reused for every update.

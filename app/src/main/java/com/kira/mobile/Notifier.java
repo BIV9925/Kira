@@ -10,6 +10,7 @@ import android.content.Intent;
 final class Notifier {
     static final String CH_THREATS = "threats";
     static final String CH_STATUS = "status";
+    static final String CH_USB = "usb";
     private Notifier() {}
 
     static void ensureChannels(Context c) {
@@ -22,6 +23,22 @@ final class Notifier {
         st.setDescription("Progresul scanărilor și verificarea automată a fișierelor noi");
         st.setShowBadge(false);
         nm.createNotificationChannel(st);
+        NotificationChannel usb = new NotificationChannel(CH_USB, "Stick USB / card conectat", NotificationManager.IMPORTANCE_DEFAULT);
+        usb.setDescription("Te întreabă dacă Kira să verifice un stick USB sau un card abia conectat");
+        nm.createNotificationChannel(usb);
+    }
+
+    /** Notification that opens Kira with the given intent (USB Guard). */
+    static void action(Context c, int id, String title, String text, Intent open) {
+        ensureChannels(c);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        PendingIntent pi = PendingIntent.getActivity(c, id, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(c, CH_USB)
+            .setSmallIcon(R.drawable.ic_stat_shield).setContentTitle(title).setContentText(text)
+            .setStyle(new Notification.BigTextStyle().bigText(text))
+            .setContentIntent(pi).setAutoCancel(true).build();
+        try { nm.notify(id, n); } catch (SecurityException ignored) {}
     }
 
     /** Quiet confirmation (no sound) on the status channel. */

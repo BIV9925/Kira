@@ -27,6 +27,18 @@ public final class Verdict {
     static final String SRC_HEURISTIC = "Analiza Kira (comportament)";
     public void src(String s) { if (s != null && !s.isEmpty()) sources.add(s); }
 
+    /**
+     * 2.4.0: how complete the analysis was. A file that could not be read, or was read only partly, is never "Curat".
+     * FULL = everything checked, PARTIAL = part of the content was not checked (see {@link #limited}),
+     * CORRUPT = damaged/invalid format, UNSCANNABLE = nothing could be analysed.
+     */
+    public enum Status { FULL, PARTIAL, CORRUPT, UNSCANNABLE }
+    public Status status = Status.FULL;
+    /** MALWARE confirmed by an exact signature (hash/certificate/package database, EICAR, VirusTotal), not only by Kira's rules. */
+    public boolean confirmed;
+    /** Short plain-language note about what kind of detection this is (e.g. "cod sursă – doar referință"). */
+    public String category;
+
     public String kind = "";         // "app" | "file" | "link"
     public String uri;               // file findings: where the file is
 
@@ -37,6 +49,7 @@ public final class Verdict {
             o.put("r", new org.json.JSONArray(reasons)); o.put("c", capabilities); o.put("h", sha256);
             o.put("k", kind); o.put("src", new org.json.JSONArray(sources)); o.put("tier", tier); o.put("u", uri); o.put("lim", limited);
             o.put("cs", combinedScore); if (certainty != null) o.put("cert", certainty);
+            o.put("st", status.name()); o.put("conf", confirmed); if (category != null) o.put("cat", category);
         } catch (Exception ignored) {}
         return o;
     }
@@ -48,6 +61,8 @@ public final class Verdict {
         v.riskScore = o.optInt("s"); v.kind = o.optString("k"); v.tier = o.optString("tier", ""); v.limited = o.optBoolean("lim");
         v.combinedScore = o.optBoolean("cs"); v.certainty = o.isNull("cert") ? null : o.optString("cert", null);
         v.capabilities = o.isNull("c") ? null : o.optString("c", null);
+        try { v.status = Status.valueOf(o.optString("st", "FULL")); } catch (Exception e) { v.status = Status.FULL; }
+        v.confirmed = o.optBoolean("conf"); v.category = o.isNull("cat") ? null : o.optString("cat", null);
         v.sha256 = o.isNull("h") ? null : o.optString("h", null);
         v.uri = o.isNull("u") ? null : o.optString("u", null);
         org.json.JSONArray sa = o.optJSONArray("src");
@@ -93,14 +108,33 @@ public final class Verdict {
 
     public boolean isThreat() { return level == Level.MALWARE || level == Level.SUSPICIOUS; }
 
+    /**
+     * The seven states shown to the user (2.4.0): Curat, Atenție, Suspect, Malware confirmat (exact signature) / Malware
+     * (Kira's rules), Corupt, Analiză parțială, Imposibil de analizat. "Curat" only when everything was checked.
+     */
     public String levelText() {
         switch (level) {
-            case MALWARE: return "MALWARE";
+            case MALWARE: return confirmed ? "Malware confirmat" : "MALWARE";
             case SUSPICIOUS: return "Suspect";
-            case INFO: return "Atenție";
-            case ERROR: return "Scanare incompletă";
-            default: return "Curat";
+            case ERROR: return "Imposibil de analizat";
+            default: break;
         }
+        if (status == Status.UNSCANNABLE) return "Imposibil de analizat";
+        if (status == Status.CORRUPT) return "Corupt";
+        boolean partial = limited || status == Status.PARTIAL;
+        if (level == Level.INFO) return partial && riskScore == 0 ? "Analiză parțială" : "Atenție";
+        return partial ? "Analiză parțială" : "Curat";
+    }
+
+    /**
+     * Marks the analysis as incomplete and makes sure the verdict is not shown as "Curat":
+     * a CLEAN verdict becomes INFO with 0 risk ("Analiză parțială" / "Corupt" / "Imposibil de analizat").
+     */
+    public void incomplete(Status s, String reason) {
+        if (s == Status.PARTIAL) limited = true;
+        if (s.ordinal() > status.ordinal()) status = s;
+        if (level == Level.CLEAN) level = Level.INFO;
+        if (reason != null && !reasons.contains(reason)) { reasons.add(reason); weights.add(Level.INFO.ordinal() * 1000); }
     }
 
     public String report() {
@@ -122,7 +156,10 @@ public final class Verdict {
             int i = 0; for (String x : sources) { if (i++ > 0) b.append(", "); b.append(x); }
         }
         if (capabilities != null) b.append("\n\n").append(capabilities);
-        if (limited) b.append("\n\n(Analiză parțială: o parte din conținut nu a putut fi citită complet.)");
+        if (category != null) b.append("\n\nTip: ").append(category);
+        if (status == Status.CORRUPT) b.append("\n\n(Fișier corupt sau într-un format invalid: Kira nu l-a putut analiza complet. Nu înseamnă că e curat.)");
+        else if (status == Status.UNSCANNABLE) b.append("\n\n(Nu a putut fi analizat. Lipsa unei detecții NU înseamnă că e curat.)");
+        else if (limited || status == Status.PARTIAL) b.append("\n\n(Analiză parțială: o parte din conținut nu a putut fi citită sau verificată. Ce nu s-a verificat nu este declarat curat.)");
         return b.toString();
     }
 }

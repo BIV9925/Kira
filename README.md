@@ -38,6 +38,10 @@ De aici încolo, toate actualizările se instalează normal, peste versiunea exi
 | Verificare online anonimă | Opțional, Google Safe Browsing v5: se trimit **doar primii 4 octeți din hash-ul SHA-256** al adresei, niciodată linkul. Comparația se face pe telefon. Necesită cheie API proprie. | Da, anonim |
 | VirusTotal | Opțional, cu cheia ta: în detaliile unui fișier sau al unei aplicații se trimite **doar amprenta SHA-256**, niciodată fișierul. | Doar la cerere |
 | Actualizare semnături | Descarcă **liste întregi** (HaGeZi; MalwareBazaar, URLhaus și ThreatFox de la abuse.ch, cu Auth-Key gratuit). Nu se trimite nimic despre utilizator. Sau import offline dintr-un fișier. | Doar la cerere (sau automat, dacă pornești asta) |
+| Mesaje fără linkuri | Textul e analizat întotdeauna, după context (ex. „nu divulga codul” nu e o cerere de cod), cu categorie: bancă, curier, crypto, job, donații, suport fals etc. | Nu |
+| Pachete de cunoștințe | Fișiere `.kpack` semnate digital cu reguli și liste noi; verificare completă înainte de instalare, rezervă și rollback. | Nu (le importi tu) |
+| USB Guard | Stick USB / card SD verificat doar în citire la conectare; trucuri de viermi USB; raport parțial dacă e scos. | Nu |
+| Mod offline | Un singur comutator oprește orice conexiune; jurnal local „Ce trimite Kira pe internet”. | Nu |
 | Istoric local | Scanări, detecții și acțiuni, cu data, motivul și sursa detecției. Rămâne pe telefon și se poate șterge. | Nu |
 
 Mai multe detalii despre ce date pleacă din telefon (și ce nu pleacă niciodată): **[PRIVACY.md](PRIVACY.md)**.
@@ -52,13 +56,16 @@ bash build-termux-debian.sh
 Cerințe, pași completi, compilare fără Gradle și semnare release: **[BUILD.md](BUILD.md)**.
 
 ## Istoric
-Ce s-a schimbat în fiecare versiune (2.0.0 – 2.1.6): **[CHANGELOG.md](CHANGELOG.md)**.
+Ce s-a schimbat în fiecare versiune (2.0.0 – 2.4.0): **[CHANGELOG.md](CHANGELOG.md)**.
 
 ## Limitări (oneste)
 - Fără cheie MalwareBazaar, baza conține doar semnătura de test EICAR pentru fișiere; detecția aplicațiilor se bazează pe reguli și comportament. Cu cheia (gratuită), se adaugă semnături noi la fiecare actualizare.
 - Niciun antivirus nu garantează 100%. „Curat” înseamnă că nu s-a găsit nimic cunoscut sau suspect.
 - Pe Android 11+, folderul Download și rădăcina memoriei se pot scana doar cu „Acces la toate fișierele”.
 - Analiza mesajelor și a linkurilor este o estimare locală după conținut: nu vede expeditorul real și nu deschide site-ul. Un link care nu e pe nicio listă (locală sau Google Safe Browsing) nu este automat sigur; site-urile noi de phishing apar adesea înainte să fie listate.
+- USB Guard nu poate împiedica alte aplicații să deschidă fișierele de pe stick înainte de finalul verificării (Android nu permite). Stickurile NTFS de obicei nu sunt citite deloc de Android.
+- Arhivele 7z și RAR nu sunt deschise (apar ca „Analiză parțială”). YARA-lite acceptă doar un subset al limbajului YARA (fără regex, fără `??`/salturi în hex, fără module).
+- Kira nu inspectează traficul de internet (doar filtrul DNS). Android permite un singur VPN deodată: filtrul web Kira nu merge în paralel cu NordVPN.
 - „Află destinația” întreabă doar serviciile de scurtare; dacă un serviciu ascunde destinația în spatele unei pagini cu buton sau captcha, Kira spune că n-a putut-o afla.
 
 ## Licență

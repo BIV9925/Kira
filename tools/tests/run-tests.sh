@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Kira offline tests: link engine, message engine, risk score, file reading (EICAR).
+# Kira offline tests: link engine, message engine, risk score, file reading (EICAR), archives and false positives,
+# YARA-lite, Knowledge Packs (signature, tampering, rollback).
 # Needs only a JDK (javac/java). No Android SDK, no internet, no libraries.
 # Usage, from the Kira folder:  bash tools/tests/run-tests.sh
 set -euo pipefail
@@ -9,6 +10,7 @@ OUT="$(mktemp -d)"
 trap 'rm -rf "$OUT"' EXIT
 javac -encoding UTF-8 -nowarn -d "$OUT" \
   $(find "$ROOT/tools/tests/stubs" -name '*.java') \
-  "$SRC/LinkAnalyzer.java" "$SRC/Verdict.java" "$SRC/TolerantInputStream.java" "$SRC/StreamFeeder.java" "$SRC/ContentRules.java" \
+  "$SRC/LinkAnalyzer.java" "$SRC/MessageEngine.java" "$SRC/YaraLite.java" "$SRC/Verdict.java" "$SRC/TolerantInputStream.java" "$SRC/StreamFeeder.java" "$SRC/ContentRules.java" \
+  "$SRC/ContentAnalyzer.java" "$SRC/Hashing.java" "$SRC/KnowledgePack.java" "$SRC/UsbHeuristics.java" \
   "$ROOT/tools/tests/src/com/kira/mobile/KiraTests.java"
-java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$OUT" com.kira.mobile.KiraTests "$ROOT/app/src/main/assets"
+java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$OUT" com.kira.mobile.KiraTests "$ROOT/app/src/main/assets" "$ROOT"

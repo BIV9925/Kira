@@ -1,0 +1,217 @@
+# Kira – reguli pentru analiza mesajelor (SMS, WhatsApp, e-mail). Offline, nimic nu pleacă din telefon.
+# Textul este analizat cu litere mici și FĂRĂ diacritice (ă→a, â→a, î→i, ș→s, ț→t).
+#
+# Formatul (un Knowledge Pack poate adăuga sau înlocui oricare dintre ele):
+#   version = ...                         versiunea setului de reguli
+#   %cheie = Nume afișat                  categorie
+#   @NUME = expresie regulată             tipar (poate include alt tipar cu {{ALT}})
+#   @NUME += expresie                     adaugă variante la un tipar existent
+#   ID | categorie | puncte | opțiuni | condiții | explicație
+#   ID | off                              dezactivează o regulă (de ex. dintr-un pachet anti-fals-pozitiv)
+#
+#   puncte:   70  sau  15/5 (15 lângă un semn real, 5 singur; 0 = nu contează singur)
+#   opțiuni:  strong   = suficient singur pentru „Suspect”
+#             weak     = contează doar lângă un semn real (urgență, nume de bancă, link)
+#             full     = se caută în tot textul (implicit: fără propozițiile de avertizare de tip „nu divulga codul”)
+#             link / nolink = doar dacă mesajul are / nu are link;  linkpts=N = alt punctaj când are link
+#             group=X  = din același grup contează doar prima regulă potrivită (ordinea din fișier)
+#   condiții: all=@A,@B (toate)  any=@C,@D (cel puțin una)  none=@E (excepții, căutate în tot textul)
+#
+# Nicio regulă nu se bazează pe un singur cuvânt izolat: fiecare cere o combinație de indicii.
+
+version = 2.4.0-1
+
+%otp = Furt de cont prin cod (OTP)
+%banca = Fraudă bancară
+%cont_sigur = Fraudă „cont de siguranță”
+%colet = Colet / taxă de livrare falsă
+%marketplace = Fraudă Marketplace (plată falsă)
+%card = Furt de date de card / CVV
+%rambursare = Rambursare falsă
+%crypto = Crypto recovery / taxă în avans
+%investitii = Investiții false
+%job = Job fals cu taxă de recrutare
+%donatie = Donație falsă
+%suport = Fals suport tehnic (Apple, Microsoft, WhatsApp…)
+%distanta = Acces la distanță (AnyDesk, TeamViewer…)
+%app_falsa = Antivirus / aplicație Android falsă
+%autoritate = Amenințare cu poliția / amenzi
+%rude = Rudă sau prieten fals
+%premiu = Premiu fals
+%presiune = Manipulare și presiune
+%date = Furt de date personale
+
+# ------------------------------------------------------------------ structură
+
+@CLAUSE_SPLIT = ,|;|:|\s-\s|\b(?:dar|insa|ci|si|iar|apoi|but|and|then|maar|en)\b
+
+# Avertismente corecte: nu sunt cereri.
+@NEG_IMPERATIVE = \bnu\s+(?:(?:mai|le|ii|o|il|va|te|ne)\s+)?(?:transfera|transferati|muta|mutati|plati|platiti|achita|achitati|vira|virati|instala|instalati|descarca|descarcati|accesa|accesati|apasa|apasati|deschide|deschideti|raspunde|raspundeti|suna|sunati|da click|dati click|scana|scanati)\b
+@NO_PAYMENT = \bnu (?:este|e) (?:necesar|necesara|nevoie de) (?:nicio|vreo|o|nici o) (?:plata|taxa)|\bnu (?:trebuie|aveti|ai) (?:sa|de) (?:platiti|platesti|achitati|achiti|platit|achitat)\b|\bfara (?:nicio |vreo )?(?:taxa|taxe|cost|costuri|plata) (?:suplimentar|aditional|ascuns)\w*|\bno (?:payment|fee)s? (?:is |are )?(?:required|needed)|\bgeen (?:betaling|kosten)\b
+@PROTECTIVE = \b(?:nu|niciodata|nici ?o ?data)\b.{0,25}?\b(?:divulg|comunic|spune|spui|da\b|dati|trimite|transmite|ofer|furniz|solicit|cere|cerem|vom cere|vor cere|introdu|share|impartas)|\bnimanui\b|\bnu (?:il|o|le) (?:comunicati|divulgati|spuneti|dati)|\bpastreaza(?:ti)? (?:secret|confidential)|\b(?:do not|don'?t|never)\b.{0,20}?\b(?:share|give|send|tell|forward|pay|transfer|click|install)|\banyone\b.{0,20}?\b(?:asks?|asking)\b|{{NEG_IMPERATIVE}}|{{NO_PAYMENT}}|\b(?:deel|geef)\b.{0,20}?\bnooit\b|\bnooit\b.{0,25}?\b(?:delen|doorgeven|vragen|vraagt)
+# „nu ezita să ne trimiți codul”, „nu uita să plătești” SUNT cereri
+@NOT_PROTECTIVE = \bnu (?:ezit|uit|amana|amanati|intarzi|rata|pierde|pierdeti|inchide|inchideti)\w*\b.{0,30}?\b(?:trimit|da|plat|achit|transfer|introdu|comunic|spune)
+
+# Mesaje care DAU un cod (SMS normal de la bancă / aplicație)
+@GIVES_CODE = \b(?:cod(?:ul)?|code|otp|parola unica|verificatiecode)\b[^.]{0,40}?(?:este|e|is|:|=)\s*[a-z]?-?(?:\d{4,8}|\d{3}[- ]\d{3})\b|\b\d{4,8}\s+(?:este|e|is) (?:codul|parola|your)
+
+# ------------------------------------------------------------------ coduri, PIN, date de card
+
+@ASK = (?:(?:sa(?:-?mi| ne| imi| ii)? )?(?:trimiti|transmiti|comunici|dai|spui)\b|trimite(?:-?mi|-?ne|ti|-?l|-?mi-?l)?|trimiteti|retrimite|redirectioneaza|forward(?:eaza)?|da-?mi|dati-?mi|spune-?mi|spuneti-?mi|zi-?mi|comunica(?:ti|-?mi)?|dicteaza|transmite(?:ti|-?mi)?|introdu(?:ceti|ce)?|completeaza|completati|tasteaza|confirma(?:ti)?|scrie-?mi|raspunde(?:ti)? cu|mi-?l (?:trimiti|dai|spui|poti trimite)|il (?:trimiti|dai)|poti sa mi-?l|imi poti (?:trimite|da|spune)|am nevoie de|furnizeaza|furnizati|valideaza|validati|verifica(?:ti)? (?:prin|cu))
+@SECRET = (?:cod(?:ul|urile)?(?: de (?:verificare|confirmare|activare|securitate|acces|autentificare|\d|sase|6)| primit| sms| otp| whatsapp| din sms)?|otp|pin(?:-?ul)?|cvv|cvc|parola|parolei|datele (?:cardului|de card|bancare|de logare|de autentificare)|numarul (?:de )?card(?:ului)?|cele \d+ cifre|cifrele (?:de pe|din)|codul de pe spatele cardului|seed|fraza de recuperare)
+@ASK_SECRET = \b{{ASK}}\b.{0,45}?\b{{SECRET}}|\b{{SECRET}}\b.{0,30}?\b(?:mi-?l|il|ni-?l) (?:trimiti|dai|spui|poti trimite)|\b{{SECRET}}\b[^.?!]{0,30}\?|\b(?:send|give|tell|share|forward|read)\b(?: me| us| it)?.{0,25}?\b(?:the |your |that )?(?:code|otp|pin|password|cvv|card (?:details|number))\b|\b(?:stuur|geef|deel|stuurt)\b.{0,25}?\b(?:de |je |uw )?(?:code|pincode|wachtwoord|kaartgegevens)\b
+@CODE_WORD = \bcod
+@ASK_VERB_LOOSE = \b(?:trimit|da-?mi|spune|mi-?l|il poti|poti sa)\w*
+@TAKEOVER = \b(?:din greseala|gresit|eronat|accidental|by mistake|per ongeluk)\b.{0,60}?\b(?:cod|code)|\b(?:cod|code)\w*\b.{0,60}?\b(?:din greseala|gresit|eronat|accidental|by mistake|per ongeluk)\b|\b(?:ti|v)-?am trimis\b.{0,30}?\bcod|\b(?:whatsapp|telegram|facebook|instagram|gmail|google|signal|messenger|tiktok)\b.{0,60}?\b(?:cod|code)|\b(?:cod|code)\w*\b.{0,60}?\b(?:whatsapp|telegram|facebook|instagram|signal)\b|\bvot(?:eaza|eaza-?ma|ati|ul|ez|a)?\b.{0,80}?\bcod|\bcod\w*\b.{0,80}?\bvot
+@CALL_FORWARD = (?:^|[^0-9*#])\*\*?(?:21|61|62|67|004|002)\*\s*\+?\d
+@DIAL = \b(?:formeaza|formati|tasteaza|tastati|suna|sunati|apeleaza|apelati|compune|introdu|dial|bel)\b
+@CARD_DATA = \bdatele (?:cardului|de card|bancare)|\bnumarul (?:de )?card(?:ului)?|\bcvv\b|\bcvc\b|\bdata (?:de )?expirar\w*|\bcard (?:details|number)|\bkaartgegevens\b|\bpasnummer\b
+
+OTP_TAKEOVER | otp | 85 | strong group=otp | all=@TAKEOVER,@ASK_SECRET none=@GIFT_CARD | tentativă de furt de cont: ți se cere un cod de verificare „trimis din greșeală”, pentru vot sau pentru WhatsApp/Telegram. Codul acela este cheia contului TĂU; cine îl primește îți preia contul
+OTP_TAKEOVER2 | otp | 85 | strong group=otp | all=@TAKEOVER,@CODE_WORD,@ASK_VERB_LOOSE none=@GIFT_CARD | tentativă de furt de cont: ți se cere un cod de verificare „trimis din greșeală”, pentru vot sau pentru WhatsApp/Telegram. Codul acela este cheia contului TĂU; cine îl primește îți preia contul
+ASK_SECRET | card | 70 | strong group=otp | all=@ASK_SECRET | ți se cere un cod, PIN, parolă sau date de card. Nicio bancă, firmă sau prieten real nu are nevoie de ele
+OTP_MENTION | otp | 30 | group=otp | all=@TAKEOVER none=@GIVES_CODE,@GIFT_CARD | vorbește despre codul unui cont (WhatsApp, vot, „din greșeală”), un scenariu folosit des pentru furt de conturi
+CALL_FORWARD | otp | 85 | strong full | all=@CALL_FORWARD any=@DIAL,@ASK_SECRET | îți cere să formezi un cod care redirecționează apelurile tale către alt număr (ex. **21*…). Așa sunt furate conturile WhatsApp și codurile bancare primite prin apel
+CARD_PHOTO | card | 80 | strong | all=@CARD_PHOTO | îți cere o poză cu cardul (față/verso). Din poză se pot face plăți online cu banii tăi
+
+# ------------------------------------------------------------------ bănci, „cont de siguranță”
+
+@CARD_PHOTO = \b(?:poza|poze|fotografie|fotografia|imagine|imaginea|foto|screenshot|captura)\w*\b.{0,35}?\bcard(?:ul|ului)?\b|\bcard(?:ul|ului)?\b.{0,35}?\b(?:fata[- ]?verso|ambele (?:parti|fete)|poza|fotografie|foto)\b|\bphoto of (?:your |the )?(?:bank )?card|\bfoto van (?:je |uw )?(?:bank)?pas
+@SAFE_ACCOUNT = \bcont(?:ul)? (?:de |pentru )?(?:siguranta|securitate|protectie|tampon|garantie|rezerva sigur)\w*|\bcont(?:ul)? (?:sigur|securizat|protejat|nou securizat|temporar)\b|\bsafe account|\bsecure account|\bveilige rekening|\bkluisrekening|\bbeveiligde rekening
+@MOVE_MONEY = \b(?:transfer|vir|mut|depun|retrag|scoate|scoateti|trimite)\w*\b.{0,40}?\b(?:bani|banii|economii\w*|fonduri\w*|suma|soldul|sold|tot|totul|lei|ron|euro|eur)\b|\btransfer\w*\b|\b(?:move|transfer|withdraw) (?:all )?(?:your |the )?(?:money|funds|savings)|\boverma(?:ken|ak)\b|\bzet\b.{0,20}?\bgeld\b|\bgeld\b.{0,20}?\b(?:over|naar|overzetten|overboeken)\b
+@BANK_STAFF = \bdepartament(?:ul)? (?:de |pentru )?(?:securitate|fraud\w*|antifrauda|risc)|\bangajat(?:ul)? (?:al |de la )?(?:banc|ing|bcr|brd|bt\b|revolut|raiffeisen)\w*|\bconsilier\w* (?:bancar|de securitate)|\bserviciul (?:de )?(?:securitate|fraude|antifrauda)|\bfraud (?:department|team)|\bbank employee|\bfraudeafdeling|\bmedewerker van (?:de |uw )?bank|\bsunt de la (?:banca|ing|bcr|brd|bt|revolut|raiffeisen|cec)
+@FRAUD_ALERT = \b(?:am detectat|s-?a detectat|tentativ\w* de frauda|tranzacti\w* (?:suspect|frauduloas|neautorizat)\w*|cineva (?:incearca|a incercat|vrea)|activitate suspect\w*|acces neautorizat|suspicious (?:transaction|activity|login)|someone (?:tried|is trying)|verdachte (?:transactie|activiteit)|fraude)\b
+@SECRECY = \b(?:nu|sa nu)\s+(?:vorbi|vorbiti|discuta|discutati|anunta|anuntati|povesti|povestiti|spune|spuneti|zice|ziceti|informa|informati)\w*\s+(?:(?:cu|la|despre)\s+)?(?:nimeni|nimanui|banca|bancii|sucursal\w*|familia|familiei|politia|politiei|angajati\w*|consilier\w*|acest apel|aceasta discutie|asta)\b(?!.{0,20}\b(?:cod|codul|parola|pin|otp|datele)\b)|\b(?:operatiune|actiune|ancheta|investigatie)\w* (?:secreta|confidentiala)\b|\b(?:don'?t|do not) tell (?:anyone|the bank|your bank|your family)
+
+SAFE_ACCOUNT | cont_sigur | 80 | strong | all=@SAFE_ACCOUNT any=@MOVE_MONEY,@ASK,@BANK_STAFF,@FRAUD_ALERT | îți cere să muți banii într-un „cont de siguranță”. Băncile NU mută niciodată banii clienților în alte conturi „ca să-i protejeze”: este fraudă clasică, banii se pierd
+BANK_STAFF | banca | 35 | - | all=@BANK_STAFF any=@FRAUD_ALERT,@MOVE_MONEY,@ASK_SECRET,@REMOTE_APP | se prezintă drept angajat al băncii (securitate/fraude) și vorbește despre o fraudă sau despre banii tăi
+SECRECY | presiune | 30 | full | all=@SECRECY any=@MOVE_MONEY,@BANK_STAFF,@FRAUD_ALERT,@SAFE_ACCOUNT,@AUTHORITY,@ASK_SECRET | îți cere să nu vorbești cu banca, familia sau poliția: izolarea victimei e o tehnică de manipulare
+
+# ------------------------------------------------------------------ amenințări, urgență, date
+
+@ACCOUNT_THREAT = \b(?:cont|contul|card|cardul|aplicatia|abonamentul|id-?ul|apple id|serviciul|serviciile)\b.{0,35}?\b(?:a fost |este |va fi |o sa fie |vor fi )?(?:blocat|suspendat|restrictionat|dezactivat|inchis|anulat|sters|stearsa|limitat)\w*|\b(?:va fi|o sa fie|vor fi) (?:blocat|suspendat|inchis|dezactivat|anulat|sters|sterse|stearsa)\w*|\b(?:account|card|apple id)\b.{0,25}?\b(?:has been|is|will be)\b.{0,10}?\b(?:suspended|blocked|locked|limited|closed|deactivated|deleted)\b|\b(?:rekening|account|pas)\b.{0,20}?\b(?:is|wordt|zal)\b.{0,10}?\b(?:geblokkeerd|opgeschort|afgesloten|verwijderd)\b
+@CONFIRM_DATA = \b(?:actualiz|confirm|verific|reactiv|deblocheaz|valid)\w* (?:datele|contul|identitatea|cardul|informatiile|profilul)|\b(?:verify|confirm|update|validate) (?:your )?(?:account|identity|details|information|payment|billing)|\b(?:bevestig|verifieer|update) (?:uw |je )?(?:gegevens|account|identiteit)
+@URGENT = \b(?:urgent|imediat|in 24 (?:de )?ore|in \d+ (?:ore|ora|minute)|in cel mai scurt timp|ultima notificare|ultima zi|ultima sansa|expira (?:azi|astazi|in)|altfel|executare silita|amenda|immediately|within \d+ hours|final notice|last chance|binnen \d+ uur|direct|onmiddellijk)\b
+@DEADLINE_THREAT = \b(?:in|within|binnen) (?:\d+|doua|trei|24) (?:de )?(?:ore|ora|minute|hours|minutes|uur)\b.{0,60}?\b(?:altfel|in caz contrar|otherwise|anders)\b|\b(?:altfel|in caz contrar|otherwise)\b.{0,50}?\b(?:sters|stearsa|blocat|suspendat|pierd|amend|dosar|deleted|blocked|suspended|lose)
+@BRAND = \b(?:anaf|posta romana|fan ?courier|sameday|cargus|dhl|postnl|gls|dpd|ups|fedex|politia|ing|bcr|brd|revolut|banca transilvania|bt pay|cec bank|raiffeisen|unicredit|rabobank|abn amro|whatsapp|netflix|emag|olx|apple|icloud|microsoft|google|paypal|vinted|marktplaats)\b
+
+ACCOUNT_THREAT | presiune | 30 | - | all=@ACCOUNT_THREAT | amenință cu blocarea, suspendarea sau ștergerea contului/cardului
+DEADLINE_THREAT | presiune | 20 | - | all=@DEADLINE_THREAT | termen scurt + amenințare („în 2 ore, altfel…”): presiune ca să nu ai timp să verifici
+CONFIRM_DATA | date | 20 | linkpts=35 | all=@CONFIRM_DATA | îți cere să-ți „confirmi” sau „actualizezi” datele / identitatea
+
+# ------------------------------------------------------------------ colete și livrări
+
+@DELIVERY = \b(?:colet|coletul|coletului|pachet|pachetul|livrare|livrarea|awb|curier|curierul|expedier\w*|expeditie|parcel|package|shipment|delivery|pakket|pakketje|zending|bezorging)\b
+@FEE = \b(?:tax[aei]\w*|comision\w*|achit\w*|plate[sș]te|platesti|platiti|plata|plati|plateste|suma de|fee|fees|pay|payment|deposit|depozit|depune\w*|betaal\w*|kosten|vama|vamal\w*|customs|douane|invoerrechten)\b
+@DELIVERY_PROBLEM = \b(?:nu a putut fi livrat|nu am putut livra|livrare esuata|esuat|retinut|reținut|blocat|in depozit|in asteptare|adresa (?:incompleta|gresita|invalida)|relivrare|reprogramare|could not be delivered|delivery (?:failed|attempt)|on hold|redelivery|niet (?:bezorgd|afgeleverd)|onvolledig adres)\b
+@SMALL_FEE = \b[0-4][,.]\d{2}\s?(?:lei|ron|eur|euro|€)|€\s?[0-4][,.]\d{2}\b
+@COD_LEGIT = \bramburs\w*\b|\bplata la livrare\b|\bcash on delivery\b|\brembours\b
+
+DELIVERY_SCAM | colet | 55 | group=colet | all=@DELIVERY,@FEE,@DELIVERY_PROBLEM none=@NO_PAYMENT,@COD_LEGIT | colet „reținut” / nelivrat și o taxă de plătit pentru relivrare: tiparul clasic al falsurilor DHL, Poșta, FAN, PostNL
+DELIVERY_FEE | colet | 40 | group=colet | all=@DELIVERY,@FEE none=@NO_PAYMENT,@COD_LEGIT | colet reținut sau taxă de livrare de plătit
+SMALL_FEE | colet | 10/0 | weak | all=@SMALL_FEE,@DELIVERY | sumă foarte mică de plătit (escrocii cer câțiva lei ca să-ți ia datele cardului)
+
+# ------------------------------------------------------------------ marketplace, rambursări
+
+@MARKETPLACE_CLAIM = \bam (?:cumparat|platit|achitat|trimis banii|facut plata)\b|\bplata (?:a fost |este )?(?:efectuata|confirmata|aprobata|procesata|in asteptare|blocata)\b|\bbanii (?:au fost|sunt|ti-?au fost)\b.{0,15}?\b(?:trimisi|rezervati|blocati|in asteptare|virati)\b|\b(?:olx|vinted|marktplaats|facebook marketplace|marketplace)\b|\blivrare (?:olx|prin olx|sigura|garantata)\b|\bcurier(?:ul)? (?:va ridica|ridica|vine sa ridice)\b|\bi (?:have )?(?:already )?(?:paid|bought)\b|\bpayment (?:has been )?(?:made|confirmed|received|sent)\b|\bik heb (?:al )?betaald\b|\bbetaalverzoek\b|\btikkie\b
+@RECEIVE_MONEY = \b(?:primi|primesti|primiti|primeste|incasa|incasezi|incasati|recupera|receive|ontvang\w*)\b.{0,30}?\b(?:bani|banii|suma|plata|platii|payment|money|geld)\b
+@LINK_ACTION = \b(?:acceseaza|accesati|apasa|apasati|click|deschide|deschideti|intra pe|completeaza|completati|introdu|introduceti)\w*\b.{0,30}?\b(?:link|linkul|aici|formular\w*|pagina)\b|\blink(?:ul)? (?:de mai jos|atasat|primit|urmator)\b|\b(?:click|tap) (?:here|the link|below)\b|\bklik (?:hier|op de link)\b
+@REFUND = \brambursar\w*|\brestituir\w*|\bbanii inapoi\b|\brefund\w*|\bterugbetal\w*|\bteruggave\b
+
+MARKETPLACE | marketplace | 70 | strong | all=@MARKETPLACE_CLAIM any=@RECEIVE_MONEY,@CARD_DATA,@LINK_ACTION | „cumpărătorul” spune că a plătit deja și îți cere să accesezi un link sau să introduci datele cardului ca să „primești banii”. Pentru a PRIMI bani nu ai nevoie niciodată de datele cardului
+REFUND_DATA | rambursare | 45 | - | all=@REFUND any=@CARD_DATA,@LINK_ACTION,@ASK_SECRET | promite o rambursare în schimbul datelor de card sau al unui link
+
+# ------------------------------------------------------------------ crypto, taxă în avans, investiții
+
+@CRYPTO = \b(?:crypto|cripto|bitcoin|btc|usdt|eth|ethereum|portofel\w*|wallet|binance|coinbase|tether|token\w*|monede digitale|blockchain)\b
+@RECOVERY = \brecuper\w*\b.{0,40}?\b(?:fonduri\w*|bani|banii|crypto|cripto|bitcoin|btc|usdt|investiti\w*|pierdut\w*|suma)\b|\b(?:fonduri\w*|banii|suma|investitia)\b.{0,40}?\b(?:recuperat\w*|deblocat\w*|pierdut\w*)\b|\brecover(?:ed|y)?\b.{0,30}?\b(?:funds|crypto|bitcoin|money|investment)\b|\b(?:fonduri\w*|suma|castig\w*|profit\w*|banii)\b.{0,40}?\b(?:blocat\w*|deblocare|retrage|retragere|withdraw\w*)\b
+@TO_RECEIVE = \b(?:pentru a|ca sa|sa)\s+(?:(?:le|il|o|va|iti|ti)\s+)?(?:primi|primesti|primiti|debloca|deblocati|deblochezi|retrage|retrageti|retragi|ridica|incasa|incasati|elibera|eliberati|activa|activati|transfera)\b.{0,50}?\b(?:bani|banii|suma|premiu\w*|fondur\w*|castig\w*|imprumut\w*|credit\w*|plata|platii|transfer\w*|rambursar\w*|portofel\w*|retragere\w*)|\bto (?:receive|release|unlock|withdraw|claim) (?:your |the )?(?:money|funds|prize|payment|refund|loan|winnings)
+@GUARANTEED = \b(?:profit garantat|castig garantat|randament garantat|dubleaza|dublezi|investitie sigura|fara risc|\d+ ?% (?:pe zi|zilnic|pe saptamana|daily)|randament (?:zilnic|saptamanal) de|guaranteed (?:profit|return)s?|double your (?:money|bitcoin)|gegarandeerd rendement)\b
+@INVEST = \b(?:crypto|bitcoin|trading|investitie|investitii|randament|broker\w*|platforma de (?:trading|investitii)|forex)\b
+
+CRYPTO_RECOVERY | crypto | 75 | strong | all=@RECOVERY,@FEE | promite recuperarea sau deblocarea unor fonduri (crypto) dacă plătești întâi o taxă: escrocherie cu taxă în avans, fondurile nu există
+ADVANCE_FEE | crypto | 60 | strong | all=@TO_RECEIVE,@FEE none=@COD_LEGIT,@NO_PAYMENT | îți cere să plătești ca să „primești”, „deblochezi” sau „retragi” bani, un premiu sau un împrumut: escrocherie cu taxă în avans
+GUARANTEED_PROFIT | investitii | 40 | group=invest | all=@GUARANTEED | promite profit garantat
+INVESTMENT | investitii | 10 | group=invest | all=@INVEST | investiții / crypto
+
+# ------------------------------------------------------------------ joburi false
+
+@JOB = \b(?:job|joburi|post(?:ul)? de|loc de munca|locuri de munca|angajare|angajam|angajat|recrutare|recrutor\w*|selectat\w*|candidatur\w*|lucru de acasa|munca de acasa|munca online|colaborare|work from home|hiring|recruit\w*|vacature|thuiswerk|bijverdienste|taskuri|task-uri|sarcini simple)\b
+@JOB_EASY = \bcastig\w*\b.{0,20}?\b\d+\s?(?:lei|ron|euro|eur|€|\$)\s?(?:/|pe|pe o)\s?(?:zi|ora)\b|\b\d+\s?(?:lei|ron|euro|eur|€|\$)\s?/\s?(?:zi|ora)\b|\bfara experienta\b|\b(?:like-?uri|aprecieri|review-?uri|recenzii)\b.{0,30}?\b(?:platit|castig|bani)|\bearn \$?\d+ (?:a|per) day\b
+@JOB_FEE = \btax[aei]? de (?:inscriere|inregistrare|inrolare|instruire|training|procesare|recrutare|contract)|\b(?:inscriere|inregistrare|contractul|training(?:ul)?|instruirea|echipamentul|kitul)\b.{0,30}?\b(?:costa|cost|platit|achitat|plata|taxa|lei|ron|eur)\b|\b(?:registration|training|starter) (?:fee|kit)\b|\b(?:betaal|stort)\w*\b.{0,20}?\b(?:inschrijf|registratie)\w*
+
+JOB_FEE | job | 65 | strong | all=@JOB any=@JOB_FEE | ofertă de muncă pentru care trebuie să plătești întâi (taxă de înscriere, training, contract). Angajatorii reali nu cer bani candidaților
+JOB_FEE2 | job | 55 | - | all=@JOB,@FEE any=@JOB_EASY | job „ușor, de acasă” cu câștiguri mari și o plată cerută de la tine
+JOB_EASY | job | 20 | - | all=@JOB,@JOB_EASY | job „ușor, de acasă” cu câștiguri mari, fără experiență (tipic pentru escrocheriile cu „task-uri”)
+
+# ------------------------------------------------------------------ donații
+
+@DONATION = \b(?:donati\w*|doneaza|donezi|donati|strangere de fonduri|caz social|ajuta-?l|ajut-?o|ajutati-?l|operati\w*\b.{0,25}?\b(?:copil|copilul|fetit|baiat|micut\w*)|tratament\w*\b.{0,25}?\b(?:costisitor|strainatate)|fundrais\w*|donate|donation|doneer|donatie|inzameling)\b
+@PERSONAL_TRANSFER = \b(?:iban|ro\d{2}[a-z]{4}|revolut|cont(?:ul)? personal|pe numele|western union|moneygram|bitcoin|usdt|card(?:ul)? (?:meu|mamei|tatalui))\b
+
+DONATION_CARD | donatie | 80 | strong | all=@DONATION,@CARD_PHOTO | „donație” pentru care ți se cere poza cardului: nimeni nu are nevoie de poza cardului tău ca să primească o donație
+DONATION_DATA | donatie | 55 | strong | all=@DONATION any=@ASK_SECRET,@CARD_DATA | „donație” pentru care ți se cer datele cardului sau un cod
+DONATION_PERSONAL | donatie | 30 | - | all=@DONATION,@PERSONAL_TRANSFER | cere donații într-un cont personal, Revolut sau crypto (fără o organizație verificabilă)
+
+# ------------------------------------------------------------------ fals suport tehnic, acces la distanță
+
+@REMOTE_APP = \b(?:anydesk|any desk|teamviewer|team viewer|quicksupport|quick support|rustdesk|supremo|ultraviewer|airdroid|ammyy|splashtop|zoho assist|logmein|screenconnect|remote desktop|remote access|acces la distanta|control de la distanta|controla de la distanta|partajare (?:de )?ecran|screen ?shar\w*|scherm delen)\b
+@INSTALL_VERB = \b(?:instal|descarc|download|deschide|deschideti|porneste|porniti|ruleaza|rulati|activeaza|activati|open|install|run|downloaden|installeer)\w*
+@GIVE_ID = \b(?:cod(?:ul)?|id-?ul|adresa|numarul|code|id)\b.{0,25}?\b(?:de \d+ cifre|afisat|din aplicatie|anydesk|teamviewer|din ecran)\b|\b\d{1,2} cifre\b|\bthe (?:code|id|address) (?:shown|displayed)
+@TECH_BRAND = \b(?:apple|icloud|apple id|iphone|microsoft|windows|outlook|office 365|hotmail|google|gmail|whatsapp|meta|facebook|instagram|samsung|android|netflix|paypal|amazon)\b
+@SUPPORT = \b(?:suport\w*|support|asistenta (?:tehnica|clienti)|tehnician\w*|technician|helpdesk|help desk|departament\w*|echipa (?:de )?(?:securitate|suport|tehnica)|security team|serviciul clienti|customer (?:service|care)|klantenservice|medewerker|microsoft|apple|windows|banca|bank|politia|police)\b
+@CALL_US = \b(?:suna(?:ti)?|apela(?:ti)?|apeleaza|contacta(?:ti)?(?:-ne)?|call|bel)\b(?: (?:imediat|urgent|acum|now|immediately|direct))?(?: (?:la|pe|at|on|ons op|naar))?\s*(?:numarul|nr\.?|number|telefon(?:ul)?)?\s*:?\s*\+?\d[\d .\-()]{7,}\d
+@INFECTED = \b(?:telefon\w*|dispozitiv\w*|device|phone|android|iphone|calculator\w*|pc|laptop|smartphone|toestel)\b.{0,45}?\b(?:infectat\w*|virus\w*|malware|compromis\w*|spart|piratat|hacked|infected|besmet|gehackt)\b|\b(?:virus|virusi|virusul|amenintari|troian\w*|malware|viruses|threats)\b.{0,20}?\b(?:detectat\w*|gasit\w*|descoperit\w*|detected|found|gevonden)\b|\b\d+ (?:virusi|amenintari|viruses|threats|virussen)\b
+
+REMOTE_SUPPORT | distanta | 85 | strong group=remote | all=@REMOTE_APP,@SUPPORT any=@INSTALL_VERB,@GIVE_ID,@ASK,@ASK_SECRET | un „tehnician” (bancă, Microsoft, Apple, poliție) îți cere să instalezi AnyDesk/TeamViewer sau să-i dai codul afișat. Cu el îți controlează telefonul și golește conturile
+REMOTE_INSTALL | distanta | 45 | group=remote | all=@REMOTE_APP any=@INSTALL_VERB,@GIVE_ID | îți cere să instalezi o aplicație de control de la distanță sau să dai codul ei
+TECH_SUPPORT_CALL | suport | 55 | group=support | all=@TECH_BRAND,@CALL_US any=@ACCOUNT_THREAT,@INFECTED,@FRAUD_ALERT,@URGENT | se dă drept Apple, Microsoft, Google sau WhatsApp și îți cere să suni la un număr: firmele reale nu te contactează așa
+FAKE_SUPPORT | suport | 40 | group=support | all=@TECH_BRAND,@SUPPORT any=@ACCOUNT_THREAT,@INFECTED,@ASK_SECRET,@INSTALL_VERB | mesaj de „suport” Apple/Microsoft/Google/WhatsApp care amenință contul sau îți cere să instalezi ceva
+CALLBACK_THREAT | suport | 35 | - | all=@CALL_US any=@ACCOUNT_THREAT,@FRAUD_ALERT,@DEADLINE_THREAT none=@TECH_BRAND | te presează să suni la un număr din mesaj (nu la cel oficial de pe card sau din aplicație)
+
+# ------------------------------------------------------------------ antivirus fals, aplicații Android false
+
+@INSTALL_NOW = \b(?:instal|descarc|download|curat|scan|elimin|sterg|repar|activ|actualiz|update)\w*\b.{0,45}?\b(?:aplicati\w*|app|apk|antivirus|curatare|cleaner|protecti\w*|securitate|acum|imediat|now|fix)\b|\binstall\w* .{0,30}?\b(?:app|apk|update|antivirus|cleaner)\b
+@SIDELOAD = \b(?:descarca|descarcati|instaleaza|instalati|download|install)\w*\b.{0,40}?\b(?:aplicatia|aplicatie|apk|actualizarea|versiunea noua|update|app)\b|\.apk\b
+@OFFICIAL_STORE = \b(?:google play|magazin(?:ul)? play|play store|app store|appgallery|galaxy store|f-?droid|accrescent)\b
+@FAKE_SECURITY = \b(?:android security|google security|security center|centrul de securitate|protectie android|antivirus)\b
+
+FAKE_AV | app_falsa | 65 | strong group=fakeapp | all=@INFECTED,@INSTALL_NOW none=@OFFICIAL_STORE | „alertă de virus” care te împinge să instalezi o aplicație (antivirus / curățare falsă). Android nu trimite astfel de mesaje; aplicația propusă este de obicei ea însăși malware
+FAKE_APP | app_falsa | 45 | group=fakeapp | all=@SIDELOAD any=@INFECTED,@FAKE_SECURITY,@DELIVERY,@BANK_WORD,@ACCOUNT_THREAT none=@OFFICIAL_STORE | îți cere să instalezi o aplicație (APK) primită prin mesaj, nu din magazinul oficial
+FAKE_SECURITY | app_falsa | 15/0 | weak | all=@FAKE_SECURITY | se prezintă drept serviciu de securitate / antivirus
+
+@BANK_WORD = \b(?:banca|bancii|banking|bank|cont bancar|internet banking|homebank|george|bt pay|ing|bcr|brd|revolut|raiffeisen)\b
+
+# ------------------------------------------------------------------ autorități, amenințări
+
+@AUTHORITY = \b(?:politi\w*|parchet\w*|anaf|dna|diicot|tribunal\w*|instanta|judecator\w*|executor\w*|police|europol|interpol|belastingdienst|politie|cjib)\b
+@LEGAL_THREAT = \b(?:dosar penal|mandat de arestare|arest\w*|amend\w*|executare silita|sechestru|poprire|urmarire penala|citatie|plangere penala|arrest\w*|warrant|boete|deurwaarder|beslag)\b
+
+AUTHORITY_FEE | autoritate | 50 | strong | all=@LEGAL_THREAT,@FEE any=@AUTHORITY,@URGENT,@CALL_US | amenință cu amenzi, dosar penal sau arestare ca să plătești imediat. Instituțiile reale trimit acte oficiale, nu cer plata prin SMS/WhatsApp
+LEGAL_THREAT | autoritate | 20 | - | all=@LEGAL_THREAT,@AUTHORITY | invocă poliția, un tribunal sau ANAF cu amenințări
+
+# ------------------------------------------------------------------ rude / prieteni falși, manipulare emoțională
+
+@NEW_NUMBER = \b(?:numar nou|numarul nou|mi s-?a stricat telefonul|telefonul mi s-?a stricat|am schimbat numarul|scrie-?mi pe numarul|new number|my phone (?:is )?broke|nieuw nummer|mijn telefoon is kapot)\b
+@MONEY_ASK = \b(?:am nevoie (?:urgent )?de bani|imprumut(?:a|ati)?-?mi|trimite-?mi (?:niste )?bani|fa-?mi un transfer|plateste-?mi|o factura urgenta|can you (?:send|lend) me|send me (?:some )?money|kun je .{0,15}(?:overmaken|lenen)|maak .{0,20}over)\b|\b(?:transfera|transferati|vireaza|virati|trimite|trimiteti|depune|depuneti)\b.{0,25}?\b(?:bani|banii|suma|\d+ ?(?:lei|ron|eur|euro))\b
+@EMERGENCY = \b(?:(?:am|a) avut un accident|sunt (?:la|in) (?:spital|politie|arest|vama)|ma aflu in (?:spital|arest|strainatate)|e o urgenta|situatie disperata|ajuta-?ma te rog|te rog (?:mult )?ajuta-?ma|help me please|i'?m in trouble|ik zit in de problemen)\b
+
+NEW_NUMBER | rude | 35 | - | all=@NEW_NUMBER | „am număr nou”: escrocii se dau drept rude sau prieteni
+MONEY_REQUEST | rude | 40 | - | all=@MONEY_ASK | cere bani sau un transfer
+EMERGENCY_MONEY | rude | 30 | - | all=@EMERGENCY,@MONEY_ASK | o „urgență” (accident, spital, arest) folosită ca să ceară bani repede
+
+# ------------------------------------------------------------------ premii
+
+@PRIZE = \b(?:ati castigat|ai castigat|castigator|castigatoare|premiu|premiul|extragere|voucher|card cadou|iphone gratuit|bonus de|you(?:'ve| have)? won|winner|prize|gewonnen|prijs)\b
+@GIFT_CARD = \b(?:card(?:uri)? cadou|gift ?card\w*|google play card|itunes card|paysafe\w*|steam card|apple card cadou|cadeaukaart\w*)\b
+
+PRIZE | premiu | 30 | - | all=@PRIZE | premiu sau câștig neașteptat
+GIFT_CARD_PAY | premiu | 65 | strong | all=@GIFT_CARD any=@ASK,@FEE,@CARD_PHOTO,@ASK_SECRET | îți cere să plătești cu carduri cadou (Google Play, Paysafe…) sau să trimiți codul lor: nicio firmă sau instituție nu cere plata așa
+
+# ------------------------------------------------------------------ semne slabe (contează doar lângă un semn real)
+
+URGENT | presiune | 15/5 | weak | all=@URGENT | presiune de timp (urgent, ultima notificare, altfel…)
+LINK_PUSHED | presiune | 15/0 | weak link | all=@ANY_TEXT | conține un link pe care ești împins să-l deschizi
+BRAND | presiune | 5/0 | weak full | all=@BRAND | folosește numele unei bănci, instituții sau firme
+
+@ANY_TEXT = .

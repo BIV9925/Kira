@@ -60,6 +60,9 @@ final class ScanCache {
         if (++unsaved >= 50) flush();
     }
 
+    /** Forgets every cached result (after a Knowledge Pack changes the rules). */
+    synchronized void clear() { map.clear(); unsaved = 1; flush(); }
+
     /** Writes pending entries (atomic: temporary file + rename). Call from a worker thread. */
     synchronized void flush() {
         if (unsaved == 0) return;

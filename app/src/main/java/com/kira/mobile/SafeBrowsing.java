@@ -117,7 +117,7 @@ public final class SafeBrowsing {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         HttpURLConnection c = null;
         try {
-            c = (HttpURLConnection) new URL(q.toString()).openConnection();
+            c = NetLog.open(q.toString(), "Google Safe Browsing (verificare anonimă a unui link)", "primii 4 octeți din hash-ul adresei + cheia ta API; NU linkul");
             c.setConnectTimeout(5000); c.setReadTimeout(5000);
             c.setRequestProperty("User-Agent", "Kira");   // no device / user identifiers
             c.setRequestProperty("Accept", "application/json");

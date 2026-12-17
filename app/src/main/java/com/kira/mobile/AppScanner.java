@@ -56,6 +56,7 @@ public final class AppScanner {
     private final PackageManager pm;
     private final KiraDatabase db;
     private final ContentRules rules;
+    private final YaraLite yara;
     private final ScanCache cache;
     /** Set by "Oprește scanarea": the current app stops being read immediately. */
     volatile boolean cancelled;
@@ -66,6 +67,7 @@ public final class AppScanner {
         pm = context.getPackageManager();
         db = KiraDatabase.get(context);
         rules = ContentRules.get(context);
+        yara = ContentRules.yara(context);
         cache = ScanCache.get(context);
     }
 
@@ -102,6 +104,7 @@ public final class AppScanner {
             Verdict v = new Verdict();
             v.target = displayName; v.detail = "Fișier APK";
             v.add(Verdict.Level.INFO, 15, "Pachetul nu poate fi citit de Android (APK corupt sau modificat intenționat).");
+            v.incomplete(Verdict.Status.CORRUPT, null);
             v.limited = true;
             contentScan(apk.getPath(), v, null, false);
             return v;
@@ -129,6 +132,11 @@ public final class AppScanner {
             v.reasons.add("Marcată de tine ca aplicație de încredere (se ignoră cât timp semnătura rămâne aceeași).");
             return v;
         }
+        if (KnowledgePacks.allowedPackage(context, p.packageName, firstCert)) {
+            v.reasons.add("Marcată ca sigură de pachetul de cunoștințe Kira (excepție anti-fals-pozitiv).");
+            v.capabilities = permissionReport(p, installed);
+            return v;
+        }
         // Preinstalled apps and apps from an official store are already vetted by the OS vendor / store.
         // For them only hard signatures from the database count; heuristics would only produce false alarms.
         boolean fromStore = installed && !isSideloaded(p.packageName);
@@ -137,21 +145,24 @@ public final class AppScanner {
 
         // ---- 1. signatures
         String hit = db.findPackage(p.packageName);
-        if (hit != null) { v.add(Verdict.Level.MALWARE, 90, "Numele pachetului apare în baza de malware: " + hit); v.src(KiraDatabase.sourceName(db.packageSource(p.packageName))); }
+        if (hit != null) { v.add(Verdict.Level.MALWARE, 90, "Numele pachetului apare în baza de malware: " + hit); v.confirmed = true; v.src(KiraDatabase.sourceName(db.packageSource(p.packageName))); }
         for (String cert : certs) {
             String c = db.findCert(cert);
-            if (c != null) { v.add(Verdict.Level.MALWARE, 90, "Semnat cu un certificat folosit de malware: " + c); v.src(KiraDatabase.sourceName(db.certSource(cert))); }
+            if (c != null) { v.add(Verdict.Level.MALWARE, 90, "Semnat cu un certificat folosit de malware: " + c); v.confirmed = true; v.src(KiraDatabase.sourceName(db.certSource(cert))); }
         }
         boolean debugSigned = !trustedSource && isDebugCert(p);
         String cacheKey = ENGINE + ":" + p.packageName + "@" + p.lastUpdateTime;
+        String ruleVersion = rules.version() + "/" + yara.size();
         String cached = installed ? cache.get(cacheKey) : null;
         String sha = null; Set<String> ruleIds = new HashSet<String>(); boolean nestedApk = false;
-        if (cached != null && cached.startsWith(rules.version() + "|")) {
+        boolean[] minerFiles = new boolean[2];   // [0] XMRig/miner executable file inside, [1] miner library inside
+        if (cached != null && cached.startsWith(ruleVersion + "|")) {
             String[] parts = cached.split("\\|", -1);
             sha = parts[1].isEmpty() ? null : parts[1];
             for (String id : parts[2].split(",")) if (!id.isEmpty()) ruleIds.add(id);
             nestedApk = "1".equals(parts[3]);
             v.limited = "1".equals(parts[4]);
+            if (parts.length > 5) { minerFiles[0] = parts[5].contains("e"); minerFiles[1] = parts[5].contains("l"); }
         } else if (apkPath != null) {
             File f = new File(apkPath);
             if (f.length() <= MAX_HASH_BYTES) {
@@ -160,21 +171,21 @@ public final class AppScanner {
             } else v.limited = true;
             // Store apps: signatures only (the store already reviews them). Preinstalled: only the serious rules (below).
             if (!fromStore) {
-                boolean[] nested = new boolean[1];
+                boolean[] nested = new boolean[3];
                 ruleIds = contentScan(apkPath, v, nested, true);
-                nestedApk = nested[0];
+                nestedApk = nested[0]; minerFiles[0] = nested[1]; minerFiles[1] = nested[2];
             }
             if (installed && !cancelled) {
                 StringBuilder ids = new StringBuilder();
                 for (String id : ruleIds) ids.append(id).append(',');
-                cache.put(cacheKey, rules.version() + "|" + (sha == null ? "" : sha) + "|" + ids + "|"
-                    + (nestedApk ? "1" : "0") + "|" + (v.limited ? "1" : "0"));
+                cache.put(cacheKey, ruleVersion + "|" + (sha == null ? "" : sha) + "|" + ids + "|"
+                    + (nestedApk ? "1" : "0") + "|" + (v.limited ? "1" : "0") + "|" + (minerFiles[0] ? "e" : "") + (minerFiles[1] ? "l" : ""));
             }
         }
         v.sha256 = sha;
         if (sha != null) {
             String h = db.findHash(sha);
-            if (h != null) { v.add(Verdict.Level.MALWARE, 100, "Fișierul aplicației este identic cu un malware cunoscut: " + h); v.src(KiraDatabase.sourceName(db.hashSource(sha))); }
+            if (h != null) { v.add(Verdict.Level.MALWARE, 100, "Fișierul aplicației este identic cu un malware cunoscut: " + h); v.confirmed = true; v.src(KiraDatabase.sourceName(db.hashSource(sha))); }
         }
 
         // ---- 2. content rules
@@ -182,27 +193,53 @@ public final class AppScanner {
         List<String> infoText = new ArrayList<String>();
         boolean hasLauncherIcon = !installed || hasLauncher(p, true);
         if (!ruleIds.isEmpty()) v.src(Verdict.SRC_RULES);
+        String minerWhat = minerFiles[0] ? "conține programul de minat (executabil XMRig sau similar)"
+            : minerFiles[1] ? "conține o bibliotecă de minat (XMRig sau similar)" : "conține cod de minat criptomonede";
+        boolean minerDone = false;
         for (ContentRules.Rule r : ruleObjects(ruleIds)) {
             boolean miner = r.id.startsWith("MINER");
+            if (miner && minerDone) continue;
             if (preinstalled) {
                 // Manufacturer apps legitimately contain many "risky" APIs; only serious, specific rules count.
                 if (miner || SERIOUS.contains(r.id))
                     v.add(Verdict.Level.SUSPICIOUS, 50, r.description + " (în aplicație preinstalată — verifică cu producătorul)");
+                minerDone |= miner;
                 continue;
             }
-            if (miner && hasLauncherIcon && declaresMining(p, v.target)) {
-                v.add(Verdict.Level.INFO, 30, "Minează criptomonede (declarat): aplicația spune deschis ce face. Consumă baterie și procesor.");
+            if (miner) {
+                minerDone = true;
+                // 2.4.0: a miner the user chose (says what it is, has an icon) is not malware; a hidden one is.
+                if (hasLauncherIcon && declaresMining(p, v.target)) {
+                    v.add(Verdict.Level.INFO, 20, "Miner instalat voluntar: aplicația spune deschis că minează criptomonede și " + minerWhat
+                        + ". Nu e malware, dar consumă procesor, baterie și se încălzește telefonul.");
+                    v.category = "Miner instalat voluntar (declarat)";
+                } else if (!hasLauncherIcon) {
+                    v.add(Verdict.Level.MALWARE, 90, "Miner ascuns: " + minerWhat + ", iar aplicația nu are iconiță în meniu (se ascunde).");
+                    v.category = "Miner ascuns, neautorizat";
+                } else {
+                    v.add(Verdict.Level.SUSPICIOUS, 60, "Miner nedeclarat: " + minerWhat + ", deși numele aplicației nu spune că minează. Dacă nu ai instalat-o pentru minat, dezinstaleaz-o.");
+                    v.category = "Miner nedeclarat";
+                }
                 continue;
             }
-            if ("malware".equals(r.severity)) v.add(Verdict.Level.MALWARE, 90, miner ? r.description + (hasLauncherIcon ? "" : " — și aplicația nu are iconiță (ascunsă)") : r.description);
+            if ("malware".equals(r.severity)) v.add(Verdict.Level.MALWARE, 90, r.description);
             else if ("suspicious".equals(r.severity)) v.add(Verdict.Level.SUSPICIOUS, 35, r.description);
             else { infoRules++; infoText.add(r.description); }
+        }
+        for (YaraLite.Rule y : yaraObjects(ruleIds)) {
+            String text = y.description + " (regula YARA " + y.name + ")";
+            if (preinstalled) { if ("malware".equals(y.severity)) v.add(Verdict.Level.SUSPICIOUS, 50, text + " (în aplicație preinstalată)"); continue; }
+            if ("malware".equals(y.severity)) v.add(Verdict.Level.MALWARE, 90, text);
+            else if ("suspicious".equals(y.severity)) v.add(Verdict.Level.SUSPICIOUS, 35, text);
+            else { infoRules++; infoText.add(y.description); }
+            v.src(ContentAnalyzer.SRC_YARA);
         }
 
         // ---- 3. behaviour heuristics: only for apps from outside official stores
         if (trustedSource) {
-            v.capabilities = fromStore ? "Instalată dintr-un magazin oficial: verificată după semnături (hash, certificat, pachet)."
-                : "Aplicație preinstalată de producător: verificată după semnături și reguli grave (mineri, interceptare SMS, root, exfiltrare).";
+            v.capabilities = (fromStore ? "Instalată dintr-un magazin oficial: verificată după semnături (hash, certificat, pachet)."
+                : "Aplicație preinstalată de producător: verificată după semnături și reguli grave (mineri, interceptare SMS, root, exfiltrare).")
+                + "\n\n" + permissionReport(p, installed);
             finish(v);
             return v;
         }
@@ -241,13 +278,29 @@ public final class AppScanner {
         String src = installed ? (sideloaded ? "instalată din afara unui magazin oficial" : "instalată dintr-un magazin oficial") : "fișier APK neinstalat";
         int pts = sideloaded ? 1 : 0;
 
-        if (accessibility && (overlay || smsRead))
-            v.add(sideloaded ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO, sideloaded ? 45 : 12,
-                "Combinația Accesibilitate + " + (overlay ? "ferestre suprapuse" : "citire SMS")
-                    + " este semnătura tipică a troienilor bancari (" + src + ").");
-        if (smsRead && (smsSend || ruleIds.contains("TELEGRAM_C2")) && !defaultSms)
-            v.add(sideloaded ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO, sideloaded ? 35 : 10,
-                "Citește și trimite SMS-uri fără să fie aplicația de mesaje implicită (risc de furt de coduri/abonamente premium).");
+        // 2.4.0: a sensitive permission is not proof of malware. A combination counts as "Suspect" only together with
+        // another independent sign (hidden icon, administrator rights, installs apps, risky code); alone it is "Atenție".
+        boolean codeSign = infoRules > 0 || ruleIds.contains("TELEGRAM_C2") || ruleIds.contains("SMS_INTERCEPT");
+        boolean extra = hidden || deviceAdmin || installs || notifListener || codeSign;
+        if (accessibility && (overlay || smsRead)) {
+            String combo = "Combinația Accesibilitate + " + (overlay ? "ferestre suprapuse" : "citire SMS");
+            if (sideloaded && extra)
+                v.add(Verdict.Level.SUSPICIOUS, 45, combo + ", împreună cu " + extraText(hidden, deviceAdmin, installs, notifListener, codeSign)
+                    + ", este profilul tipic al troienilor bancari (" + src + ").");
+            else
+                v.add(Verdict.Level.INFO, sideloaded ? 20 : 8, combo + " poate fi folosită de troieni bancari, dar și de aplicații legitime "
+                    + "(manageri de parole, automatizări, accesibilitate). Singură nu dovedește nimic; verifică dacă aplicația are nevoie de ele (" + src + ").");
+        }
+        if (smsRead && smsSend && !defaultSms) {
+            if (sideloaded && (ruleIds.contains("TELEGRAM_C2") || ruleIds.contains("SMS_INTERCEPT") || hidden))
+                v.add(Verdict.Level.SUSPICIOUS, 40, "Citește și trimite SMS-uri fără să fie aplicația de mesaje implicită"
+                    + (hidden ? " și se ascunde" : " și are cod care le retrimite") + " (risc de furt de coduri/abonamente premium).");
+            else
+                v.add(Verdict.Level.INFO, sideloaded ? 12 : 5, "Citește și trimite SMS-uri. Unele aplicații legitime au nevoie (backup, sănătate, verificare în doi pași); "
+                    + "dacă aceasta nu are, retrage permisiunea din Setări.");
+        } else if (smsRead && !defaultSms && ruleIds.contains("TELEGRAM_C2") && sideloaded) {
+            v.add(Verdict.Level.SUSPICIOUS, 40, "Citește SMS-uri și are cod care trimite date către un bot Telegram (tipic pentru furtul de coduri).");
+        }
         if ((accessibility || notifListener) && location && (mic || camera) && hidden)
             v.add(Verdict.Level.SUSPICIOUS, 45 + 10 * pts, "Profil de aplicație spion (stalkerware): ascunsă, cu acces la ecran/notificări, locație și " + (mic ? "microfon" : "cameră") + ".");
         if (installs && hidden && sideloaded)
@@ -266,13 +319,14 @@ public final class AppScanner {
         if (debugSigned) caps.add("semnată cu cheie de dezvoltare (normal pentru aplicațiile compilate de tine)");
         if (!caps.isEmpty()) v.capabilities = "Acces sensibil: " + join(caps) + ". Sursă: " + src + ".";
         else v.capabilities = "Sursă: " + src + ".";
+        v.capabilities += "\n\n" + permissionReport(p, installed);
         finish(v);
         if (v.level != Verdict.Level.CLEAN && v.level != Verdict.Level.ERROR && v.isThreat() && !v.sources.contains(Verdict.SRC_RULES)) v.src(Verdict.SRC_HEURISTIC);
         else if (v.level == Verdict.Level.INFO && v.sources.isEmpty()) v.src(Verdict.SRC_HEURISTIC);
         return v;
     }
 
-    private static final int ENGINE = 5;
+    private static final int ENGINE = 6;
     private static final Set<String> SERIOUS = new HashSet<String>(Arrays.asList("SMS_INTERCEPT", "ROOT_PERSIST", "TELEGRAM_C2"));
 
     /** A miner that says what it is (name / package) and has an icon is a choice of the user, not a hidden infection. */
@@ -305,6 +359,8 @@ public final class AppScanner {
     private Set<String> contentScan(String apkPath, Verdict v, boolean[] nestedApk, boolean archiveOnly) {
         Set<String> ids = new HashSet<String>();
         ContentRules.Matcher m = rules.newMatcher();
+        YaraLite.Scanner ys = yara.newScanner();
+        long fed = 0;
         long budget = MAX_CONTENT_BYTES;
         try (ZipFile zip = new ZipFile(apkPath)) {
             Enumeration<? extends ZipEntry> en = zip.entries();
@@ -312,21 +368,113 @@ public final class AppScanner {
                 ZipEntry e = en.nextElement();
                 String n = e.getName().toLowerCase(Locale.ROOT);
                 if (nestedApk != null && (n.endsWith(".apk") || n.endsWith(".jar") && n.startsWith("assets/"))) nestedApk[0] = true;
+                String base = n.substring(n.lastIndexOf('/') + 1);
+                if (nestedApk != null && nestedApk.length > 2 && base.matches(".*(xmrig|xmr-stak|cpuminer|minerd|ccminer|cgminer|srbminer|t-rex|lolminer|nbminer).*")) {
+                    if (base.endsWith(".so") || base.contains(".so.")) nestedApk[2] = true; else nestedApk[1] = true;
+                }
                 // Only compiled code: web assets inside apps (help pages, blocklists, login forms) are not evidence.
                 if (!(n.endsWith(".dex") || n.endsWith(".so"))) continue;
                 if (cancelled) break;
-                try (InputStream in = zip.getInputStream(e)) { budget -= StreamFeeder.feed(m, in, budget, cancelCheck); }
+                try (InputStream in = zip.getInputStream(e)) { long k = StreamFeeder.feed(m, ys, in, budget, cancelCheck); budget -= k; fed += k; }
             }
             if (budget <= 0) v.limited = true;
         } catch (Exception e) {
             v.limited = true;
             if (!archiveOnly) {
-                try (InputStream in = new FileInputStream(apkPath)) { StreamFeeder.feed(m, in, MAX_CONTENT_BYTES, cancelCheck); }
+                try (InputStream in = new FileInputStream(apkPath)) { fed += StreamFeeder.feed(m, ys, in, MAX_CONTENT_BYTES, cancelCheck); }
                 catch (Exception ignored) {}
             }
         }
         for (ContentRules.Rule r : m.matches()) if (!"file".equals(r.scope)) ids.add(r.id);
+        for (YaraLite.Rule y : ys.matches(fed, new byte[0], 0)) if (!"file".equals(y.scope)) ids.add("Y:" + y.name);
         return ids;
+    }
+
+    private List<YaraLite.Rule> yaraObjects(Set<String> ids) {
+        List<YaraLite.Rule> out = new ArrayList<YaraLite.Rule>();
+        for (YaraLite.Rule y : yara.all()) if (ids.contains("Y:" + y.name)) out.add(y);
+        return out;
+    }
+
+    private static String extraText(boolean hidden, boolean admin, boolean installs, boolean notif, boolean code) {
+        List<String> l = new ArrayList<String>();
+        if (hidden) l.add("iconiță ascunsă");
+        if (admin) l.add("drepturi de administrator");
+        if (installs) l.add("instalarea altor aplicații");
+        if (notif) l.add("citirea notificărilor");
+        if (code) l.add("cod riscant");
+        return join(l).replace("; ", ", ");
+    }
+
+    // ------------------------------------------------------------------ permission explanations (2.4.0)
+
+    private static final String[][] PERMS = {
+        {"android.permission.READ_SMS", "Citește SMS-urile", "aplicații de mesaje, backup, verificare în doi pași", "poate citi codurile primite de la bancă"},
+        {"android.permission.RECEIVE_SMS", "Primește SMS-uri", "aplicații de mesaje, confirmarea automată a codurilor", "poate intercepta codurile bancare"},
+        {"android.permission.SEND_SMS", "Trimite SMS-uri", "aplicații de mesaje, alarme de urgență", "poate trimite SMS-uri cu plată (abonamente premium)"},
+        {"android.permission.READ_CONTACTS", "Citește contactele", "mesagerie, apeluri, rețele sociale", "poate copia lista ta de contacte"},
+        {"android.permission.READ_CALL_LOG", "Jurnalul de apeluri", "aplicații de telefon, blocare spam", "vede pe cine suni și cine te sună"},
+        {"android.permission.RECORD_AUDIO", "Microfon", "apeluri, notițe vocale, asistenți", "te poate asculta când e pornită"},
+        {"android.permission.CAMERA", "Cameră", "foto, video, scanare coduri", "poate face poze/filmări când e deschisă"},
+        {"android.permission.ACCESS_FINE_LOCATION", "Locație exactă", "hărți, livrări, sport, vreme", "știe unde ești"},
+        {"android.permission.ACCESS_BACKGROUND_LOCATION", "Locație în fundal", "navigație, urmărirea activității sportive", "știe unde ești și când nu folosești aplicația"},
+        {"android.permission.SYSTEM_ALERT_WINDOW", "Ferestre peste alte aplicații", "bule de chat, ecrane plutitoare", "poate acoperi aplicația băncii cu un ecran fals"},
+        {"android.permission.REQUEST_INSTALL_PACKAGES", "Instalează alte aplicații", "magazine de aplicații, browsere, actualizatoare", "poate aduce alte aplicații (dropper)"},
+        {"android.permission.READ_PHONE_STATE", "Starea telefonului", "aplicații de apel, pauză la apel", "poate afla identificatori ai telefonului"},
+        {"android.permission.BODY_SENSORS", "Senzori corporali", "sănătate, ceasuri inteligente", "date despre sănătatea ta"},
+        {"android.permission.QUERY_ALL_PACKAGES", "Vede toate aplicațiile instalate", "antivirusuri, launchere", "îți poate afla aplicațiile (bancare etc.)"},
+    };
+
+    /**
+     * Plain-language list of what the app may access, what it is normally used for and what it could be misused for.
+     * A sensitive permission alone is NOT proof of malware (e.g. a health app reading SMS for two-factor codes).
+     */
+    String permissionReport(PackageInfo p, boolean installed) {
+        StringBuilder b = new StringBuilder("Permisiuni sensibile (o permisiune singură NU înseamnă că aplicația e periculoasă):");
+        int n = 0;
+        Set<String> granted = new HashSet<String>(), requested = new HashSet<String>();
+        if (p.requestedPermissions != null) for (int i = 0; i < p.requestedPermissions.length; i++) {
+            requested.add(p.requestedPermissions[i]);
+            if (p.requestedPermissionsFlags != null && i < p.requestedPermissionsFlags.length
+                && (p.requestedPermissionsFlags[i] & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0) granted.add(p.requestedPermissions[i]);
+        }
+        for (String[] x : PERMS) {
+            if (!requested.contains(x[0])) continue;
+            n++;
+            b.append("\n• ").append(x[1]).append(installed ? (granted.contains(x[0]) ? " (acordată)" : " (cerută, neacordată)") : "")
+                .append(": normal pentru ").append(x[2]).append("; risc: ").append(x[3]).append('.');
+        }
+        String a11y = null, notif = null;
+        if (installed) {
+            try {
+                a11y = android.provider.Settings.Secure.getString(context.getContentResolver(), "enabled_accessibility_services");
+                notif = android.provider.Settings.Secure.getString(context.getContentResolver(), "enabled_notification_listeners");
+            } catch (Exception ignored) {}
+        }
+        if (hasService(p, Manifest.permission.BIND_ACCESSIBILITY_SERVICE)) {
+            n++;
+            boolean on = a11y != null && a11y.contains(p.packageName + "/");
+            b.append("\n• Serviciu de accesibilitate").append(installed ? (on ? " (ACTIV)" : " (oprit)") : "")
+                .append(": normal pentru cititoare de ecran, manageri de parole, automatizări; risc: poate vedea tot ce e pe ecran și apăsa în locul tău.");
+        }
+        if (hasService(p, Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE)) {
+            n++;
+            boolean on = notif != null && notif.contains(p.packageName + "/");
+            b.append("\n• Acces la notificări").append(installed ? (on ? " (ACTIV)" : " (oprit)") : "")
+                .append(": normal pentru ceasuri inteligente, mesagerie; risc: citește codurile și mesajele din notificări.");
+        }
+        if (hasReceiver(p, Manifest.permission.BIND_DEVICE_ADMIN)) {
+            n++;
+            boolean on = false;
+            if (installed) try {
+                android.app.admin.DevicePolicyManager dpm = context.getSystemService(android.app.admin.DevicePolicyManager.class);
+                if (dpm != null && dpm.getActiveAdmins() != null) for (android.content.ComponentName cn : dpm.getActiveAdmins()) if (p.packageName.equals(cn.getPackageName())) on = true;
+            } catch (Exception ignored) {}
+            b.append("\n• Administrator dispozitiv").append(installed ? (on ? " (ACTIV)" : " (inactiv)") : "")
+                .append(": normal pentru aplicații de serviciu, „găsește-mi telefonul”; risc: poate bloca telefonul și se dezinstalează greu.");
+        }
+        if (n == 0) return "Nu cere permisiuni sensibile.";
+        return b.toString();
     }
 
     private List<ContentRules.Rule> ruleObjects(Set<String> ids) {

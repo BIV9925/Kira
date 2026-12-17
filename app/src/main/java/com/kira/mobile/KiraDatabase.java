@@ -152,6 +152,7 @@ public final class KiraDatabase extends SQLiteOpenHelper {
         if (t.contains("urlhaus")) return "URLhaus (abuse.ch)";
         if (t.contains("eicar")) return "EICAR (fișier de test standard)";
         if (t.equals("import")) return "Import manual";
+        if (t.equals("pack")) return "Pachet de cunoștințe Kira";
         if (t.equals("feed:threat")) return "HaGeZi Threat Intelligence";
         if (t.equals("feed:scam")) return "HaGeZi Fake (magazine false)";
         if (t.equals("feed:adult")) return "HaGeZi NSFW";
@@ -266,6 +267,29 @@ public final class KiraDatabase extends SQLiteOpenHelper {
         ContentValues v = new ContentValues();
         v.put("domain", domain); v.put("category", category); v.put("source", source);
         db.insertWithOnConflict("domains", null, v, SQLiteDatabase.CONFLICT_IGNORE);
+    }
+
+    public static void putPackage(SQLiteDatabase db, String pkg, String label, String source) {
+        ContentValues v = new ContentValues();
+        v.put("name", pkg); v.put("label", label); v.put("source", source);
+        db.insertWithOnConflict("packages", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    public static void putCert(SQLiteDatabase db, String sha256, String name, String source) {
+        ContentValues v = new ContentValues();
+        v.put("sha256", sha256.toLowerCase(Locale.ROOT)); v.put("name", name); v.put("source", source);
+        db.insertWithOnConflict("certs", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+    }
+
+    /** 2.4.0: removes everything one source added (used when a Knowledge Pack is replaced or rolled back). */
+    public static void deleteSource(SQLiteDatabase db, String source) {
+        for (String t : new String[]{"hashes", "certs", "packages", "domains"}) db.delete(t, "source=?", new String[]{source});
+    }
+
+    public static void putMeta(SQLiteDatabase db, String key, String value) {
+        ContentValues v = new ContentValues();
+        v.put("key", key); v.put("value", value);
+        db.insertWithOnConflict("metadata", null, v, SQLiteDatabase.CONFLICT_REPLACE);
     }
 
     public static void deleteDomainSource(SQLiteDatabase db, String source) {

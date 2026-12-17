@@ -49,6 +49,16 @@ assert db.execute('PRAGMA integrity_check').fetchone()[0]=='ok'
 print('SQLite OK: %d domenii, %d semnături de fișiere' % (db.execute('SELECT COUNT(*) FROM domains').fetchone()[0], db.execute('SELECT COUNT(*) FROM hashes').fetchone()[0]))
 PY
 
+# Cheia PUBLICĂ pentru pachetele de cunoștințe (.kpack), dacă ai creat-o cu tools/kpack/kpack.py keygen.
+# Doar cheia publică intră în aplicație; cheia privată rămâne în ~/chei. (*.pem nu ajunge niciodată pe GitHub: e în .gitignore)
+mkdir -p "$ROOT/app/src/main/assets/keys"
+if [ -f "$HOME/chei/kira-pack.pub.pem" ]; then
+  cp "$HOME/chei/kira-pack.pub.pem" "$ROOT/app/src/main/assets/keys/kira-pack.pub.pem"
+  echo "Cheia publică pentru pachete inclusă: ~/chei/kira-pack.pub.pem"
+else
+  echo "Nicio cheie pentru pachete (~/chei/kira-pack.pub.pem). Kira va accepta doar pachete cu chei confirmate de tine în aplicație."
+fi
+
 echo "[2/4] Compilez Kira"
 # Semnare release cu cheia ta. Cheia și parola NU stau niciodată în depozit.
 #  - cheia: KIRA_KEYSTORE=/cale/catre/cheie.jks, altfel ~/chei/kira-release.jks dacă există
