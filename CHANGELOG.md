@@ -2,6 +2,16 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 2.1.6
+- **EICAR „Eroare internă la citire (IOException)” reparat.** Unele aplicații care oferă fișierul (Download prin selector, manageri de fișiere, cloud) trimit tot conținutul, apoi „închid cu eroare”. Kira arunca toată citirea. Acum păstrează ce a primit și îl analizează, încearcă o a doua metodă de deschidere (descriptor de fișier), iar dacă tot nu merge arată motivul exact și ce poți face.
+- **„Află destinația” arată cu adevărat destinația.** Kira urmează lanțul de servicii de scurtare (cel mult 6 pași, fără bucle), citește și paginile cu „meta refresh” sau script de redirecționare, verifică local fiecare pas și arată lanțul complet, domeniul inițial și domeniul final. Dacă serviciul nu dă nicio destinație (link inexistent, expirat, blocat), Kira spune clar asta, în loc să repete prima analiză. Site-ul final tot nu este deschis.
+- **Analiza linkurilor:** destinații ascunse după `#`, în parametri codați de mai multe ori (până la 6 niveluri), în base64 sau lipite în cale (`/go/https://…`). Linkurile din linkuri sunt urmărite pe 3 niveluri, iar destinația cea mai adâncă este cea afișată. Un site oficial folosit ca trambulină (de ex. `google.com/url?q=…`) e semnalat cu „Linkul pare de la X, dar te duce la Y”.
+- **Mesaje: analiză după context, nu doar după cuvinte.** „Nu divulga nimănui codul” nu mai este tratat ca o cerere de cod, deci SMS-urile reale de la bănci (cod OTP, 3D Secure, tranzacții) nu mai apar ca înșelătorii. În schimb sunt detectate: furtul de cont WhatsApp/Telegram („ți-am trimis un cod din greșeală”, „votează-mă”, codul de 6 cifre), codurile de redirecționare a apelurilor (`**21*…`), cererile de cod, PIN, CVV și parolă, inclusiv când sunt ascunse după „nu spune nimănui, dar…”.
+- **Scor de risc recalibrat** pentru linkuri și mesaje: semnele independente se combină, nu se adună. Un singur cuvânt sau câteva semne slabe nu mai dau verdict „Suspect”. Lângă scor apare treapta (0–19 risc scăzut, 20–39 atenție, 40–69 suspect, 70–89 risc ridicat, 90–100 periculos) și certitudinea (confirmat de o listă sau estimare locală).
+- **Google Safe Browsing:** rezultatul spune explicit că lipsa de pe listă nu dovedește că site-ul e sigur. La fel și „nu au fost găsite semne locale”.
+- **Protecția automată:** fișierele terminate (închise după scriere sau redenumite la final) sunt verificate după 0,4 secunde, nu 2,5. Dacă un fișier descărcat este mutat la coș imediat (`.trashed-…`), Kira îl găsește și îl verifică totuși.
+- **Teste automate offline:** `bash tools/tests/run-tests.sh` (doar JDK, fără SDK Android sau internet): 72 de teste pentru linkuri, redirecționări, mesaje legitime și înșelătorii, scor și citirea EICAR.
+
 ## 2.1.5
 - **Semnată cu cheia de release a autorului**, nu cu cheia debug. Cine are 2.1.4 sau mai veche trebuie să dezinstaleze o singură dată (vezi README); actualizările următoare se instalează normal.
 - `build-termux-debian.sh` folosește automat cheia din `~/chei/kira-release.jks`, cere parola la tastatură (nu o scrie pe disc), verifică parola înainte de compilare și refuză un APK „release” semnat cu cheia debug. Fără cheie compilează debug, cu avertisment.

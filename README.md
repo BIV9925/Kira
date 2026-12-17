@@ -53,12 +53,14 @@ bash build-termux-debian.sh
 Cerințe, pași completi, compilare fără Gradle și semnare release: **[BUILD.md](BUILD.md)**.
 
 ## Istoric
-Ce s-a schimbat în fiecare versiune (2.0.0 – 2.1.5): **[CHANGELOG.md](CHANGELOG.md)**.
+Ce s-a schimbat în fiecare versiune (2.0.0 – 2.1.6): **[CHANGELOG.md](CHANGELOG.md)**.
 
 ## Limitări (oneste)
 - Fără cheie MalwareBazaar, baza conține doar semnătura de test EICAR pentru fișiere; detecția aplicațiilor se bazează pe reguli și comportament. Cu cheia (gratuită), se adaugă semnături noi la fiecare actualizare.
 - Niciun antivirus nu garantează 100%. „Curat” înseamnă că nu s-a găsit nimic cunoscut sau suspect.
 - Pe Android 11+, folderul Download și rădăcina memoriei se pot scana doar cu „Acces la toate fișierele”.
+- Analiza mesajelor și a linkurilor este o estimare locală după conținut: nu vede expeditorul real și nu deschide site-ul. Un link care nu e pe nicio listă (locală sau Google Safe Browsing) nu este automat sigur; site-urile noi de phishing apar adesea înainte să fie listate.
+- „Află destinația” întreabă doar serviciile de scurtare; dacă un serviciu ascunde destinația în spatele unei pagini cu buton sau captcha, Kira spune că n-a putut-o afla.
 
 ## Licență
 Codul Kira este publicat sub **[PolyForm Strict License 1.0.0](LICENSE.md)**.

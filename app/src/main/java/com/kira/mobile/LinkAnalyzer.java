@@ -142,42 +142,147 @@ public final class LinkAnalyzer {
 
     // =================================================================== message analysis
 
-    private static final String[][] SCAM_PHRASES = {
-        {"colet", "taxa", "taxă", "vam", "awb", "livrare", "curier", "reținut", "retinut", "adresa incompletă", "adresa incompleta"},
-        {"cont blocat", "cont suspendat", "contul dvs", "contul tău", "contul tau", "verificați", "verificati", "confirmați", "confirmati", "actualizați datele", "actualizati datele", "reactivare"},
-        {"ați câștigat", "ati castigat", "câștigător", "castigator", "premiu", "voucher", "gratuit", "cadou", "extragere", "bonus"},
-        {"urgent", "imediat", "în 24", "in 24", "ultima notificare", "ultima zi", "expiră", "expira", "altfel", "va fi anulat", "amendă", "amenda", "executare"},
-        {"codul primit", "cod de verificare", "codul sms", "otp", "pin", "cvv", "datele cardului", "numărul cardului", "numarul cardului", "parola"},
-        {"investiție", "investitie", "profit garantat", "crypto", "bitcoin", "randament", "trading"},
-        {"număr nou", "numar nou", "telefonul mi s-a stricat", "am nevoie de bani", "trimite-mi", "împrumut", "imprumut"},
-        {"anaf", "poșta română", "posta romana", "fan courier", "sameday", "dhl", "poliția", "politia", "ing", "bcr", "brd", "revolut", "banca transilvania", "cec bank"},
-    };
-    private static final String[] SCAM_GROUP_NAMES = {"livrare colet / taxe", "blocare sau verificare cont", "premii / câștiguri",
-        "presiune de timp sau amenințări", "cerere de coduri sau date de card", "investiții / crypto", "rudă cu număr nou / cerere de bani", "numele unei instituții sau bănci"};
+    // 2.1.6: contextual message engine. Words alone no longer decide: Kira looks at WHO asks WHAT
+    // (a request for a code vs. a warning not to share it), at known scam scripts, and combines independent signs.
+    // All patterns work on lower-case text without Romanian diacritics (ă→a, ș→s, ț→t, î/â→i/a).
 
-    /** Local analysis of a pasted SMS / WhatsApp / e-mail text. Returns null if the text has no warning signs. */
+    /** Verbs that ask the reader to hand something over. */
+    private static final String ASK = "(?:trimite(?:-?mi|-?ne|ti|-?l|-?mi-?l)?|trimiteti|retrimite|redirectioneaza|forward(?:eaza)?|da-?mi|dati-?mi|"
+        + "spune-?mi|spuneti-?mi|zi-?mi|comunica(?:ti|-?mi)?|dicteaza|transmite(?:ti|-?mi)?|introdu(?:ceti|ce)?|completeaza|completati|tasteaza|"
+        + "confirma(?:ti)?|scrie-?mi|raspunde(?:ti)? cu|mi-?l (?:trimiti|dai|spui|poti trimite)|il (?:trimiti|dai)|poti sa mi-?l|imi poti (?:trimite|da|spune)|"
+        + "am nevoie de|furnizeaza|furnizati|valideaza|validati|verifica(?:ti)? (?:prin|cu))";
+    /** What a scammer wants: one-time codes, PINs, passwords, card data. */
+    private static final String SECRET = "(?:cod(?:ul|urile)?(?: de (?:verificare|confirmare|activare|securitate|acces|autentificare|\\d|sase|6)| primit| sms| otp| whatsapp| din sms)?|"
+        + "otp|pin(?:-?ul)?|cvv|cvc|parola|parolei|datele (?:cardului|de card|bancare|de logare|de autentificare)|numarul (?:de )?card(?:ului)?|"
+        + "cele \\d+ cifre|cifrele (?:de pe|din)|codul de pe spatele cardului|seed|fraza de recuperare)";
+    private static final Pattern ASK_SECRET = Pattern.compile("\\b" + ASK + "\\b.{0,45}?\\b" + SECRET + "|\\b" + SECRET + "\\b.{0,30}?\\b(?:mi-?l|il|ni-?l) (?:trimiti|dai|spui|poti trimite)|\\b" + SECRET + "\\b[^.?!]{0,30}\\?");
+    /** A warning not to share: "Nu divulga nimanui codul", "Nu vă vom cere niciodată PIN-ul". */
+    private static final Pattern PROTECTIVE = Pattern.compile("\\b(?:nu|niciodata|nici ?o data)\\b.{0,25}?\\b(?:divulg|comunic|spune|spui|da\\b|dati|trimite|transmite|ofer|furniz|"
+        + "solicit|cere|cerem|vom cere|vor cere|introdu|share|impartas)|\\bnimanui\\b|\\bnu (?:il|o|le) (?:comunicati|divulgati|spuneti|dati)|\\bpastreaza(?:ti)? (?:secret|confidential)"
+        + "|\\b(?:do not|don'?t|never)\\b.{0,20}?\\b(?:share|give|send|tell|forward)|\\banyone\\b.{0,20}?\\b(?:asks?|asking)\\b");
+    /** Messages that GIVE a code (normal SMS from a bank/app): "Codul tau ... este 482913". */
+    private static final Pattern GIVES_CODE = Pattern.compile("\\b(?:cod(?:ul)?|code|otp|parola unica)\\b[^.]{0,40}?(?:este|e|is|:|=)\\s*[a-z]?-?(?:\\d{4,8}|\\d{3}[- ]\\d{3})\\b|\\b\\d{4,8}\\s+(?:este|e) (?:codul|parola)");
+
+    private static final class Sign {
+        final String text; final int points; final boolean strong;
+        Sign(String text, int points, boolean strong) { this.text = text; this.points = points; this.strong = strong; }
+    }
+
+    private static final Pattern[] TAKEOVER = {
+        // "ți-am trimis un cod din greșeală, mi-l poți da?"
+        Pattern.compile("\\b(?:din greseala|gresit|eronat|accidental)\\b.{0,60}?\\bcod|\\bcod\\w*\\b.{0,60}?\\b(?:din greseala|gresit|eronat|accidental)\\b|\\b(?:ti|v)-?am trimis\\b.{0,30}?\\bcod"),
+        // the 6-digit code of WhatsApp/Telegram/Facebook/Google asked by someone
+        Pattern.compile("\\b(?:whatsapp|telegram|facebook|instagram|gmail|google|signal|messenger|tiktok)\\b.{0,60}?\\bcod|\\bcod\\w*\\b.{0,60}?\\b(?:whatsapp|telegram|facebook|instagram|signal)\\b"),
+        // votes and contests used to steal accounts
+        Pattern.compile("\\bvot(?:eaza|eaza-?ma|ati|ul|ez|a)?\\b.{0,80}?\\bcod|\\bcod\\w*\\b.{0,80}?\\bvot"),
+    };
+    /** GSM codes that forward calls to another number (used to steal WhatsApp/Telegram voice verification). */
+    private static final Pattern CALL_FORWARD = Pattern.compile("(?:^|[^0-9*#])\\*\\*?(?:21|61|62|67|004|002)\\*\\s*\\+?\\d");
+    private static final Pattern DIAL = Pattern.compile("\\b(?:formeaza|formati|tasteaza|tastati|suna|sunati|apeleaza|apelati|compune|introdu)\\b");
+
+    /** Local analysis of a pasted SMS / WhatsApp / e-mail text. Returns null if the text has nothing worth saying. */
     public Verdict analyzeMessage(String text, int linkCount) {
         if (text == null || text.trim().length() < 12) return null;
-        String t = " " + text.toLowerCase(Locale.ROOT).replaceAll("\\s+", " ") + " ";
-        List<String> groups = new ArrayList<String>();
-        for (int g = 0; g < SCAM_PHRASES.length; g++) {
-            for (String w : SCAM_PHRASES[g]) {
-                boolean hit = w.length() <= 3 ? Pattern.compile("(?<![\\p{L}])" + Pattern.quote(w) + "(?![\\p{L}])").matcher(t).find() : t.contains(w);
-                if (hit) { groups.add(SCAM_GROUP_NAMES[g]); break; }
+        String t = " " + plain(text) + " ";
+        List<String> sentences = new ArrayList<String>();
+        for (String sn : t.split("(?<=[.!?\\n])\\s+|\\n+")) if (!sn.trim().isEmpty()) sentences.add(" " + sn.trim() + " ");
+
+        // protective sentences ("nu divulga nimanui codul") are not requests, whatever words they contain
+        boolean protective = false;
+        StringBuilder askable = new StringBuilder();
+        for (String sn : sentences) {
+            if (!PROTECTIVE.matcher(sn).find()) { askable.append(sn).append(' '); continue; }
+            // only the warning part is set aside: "nu spune nimanui, dar trimite-mi codul" still asks for the code
+            for (String clause : sn.split(",|;|:|\\s-\\s|\\b(?:dar|insa|ci|si|iar|apoi)\\b")) {
+                if (PROTECTIVE.matcher(clause).find()) protective = true;
+                else askable.append(' ').append(clause).append(' ');
             }
+            askable.append(". ");
         }
-        if (groups.isEmpty()) return null;
+        String a = askable.toString();
+        boolean givesCode = GIVES_CODE.matcher(t).find();
+
+        List<Sign> signs = new ArrayList<Sign>();
+        boolean asksSecret = ASK_SECRET.matcher(a).find();
+        boolean takeover = false;
+        for (Pattern p : TAKEOVER) if (p.matcher(a).find()) { takeover = true; break; }
+        if (takeover && (asksSecret || a.contains("cod") && a.matches("(?s).*\\b(?:trimit|da-?mi|spune|mi-?l|il poti|poti sa)\\w*.*")))
+            signs.add(new Sign("tentativă de furt de cont: ți se cere un cod de verificare „trimis din greșeală”, pentru vot sau pentru WhatsApp/Telegram. "
+                + "Codul acela este cheia contului TĂU; cine îl primește îți preia contul.", 85, true));
+        else if (asksSecret)
+            signs.add(new Sign("ți se cere un cod, PIN, parolă sau date de card. Nicio bancă, firmă sau prieten real nu are nevoie de ele.", 70, true));
+        else if (takeover && !givesCode)
+            signs.add(new Sign("vorbește despre codul unui cont (WhatsApp, vot, „din greșeală”), un scenariu folosit des pentru furt de conturi", 30, false));
+        if (CALL_FORWARD.matcher(t).find() && DIAL.matcher(t).find() || CALL_FORWARD.matcher(t).find() && asksSecret)
+            signs.add(new Sign("îți cere să formezi un cod care redirecționează apelurile tale către alt număr (ex. **21*…). "
+                + "Așa sunt furate conturile WhatsApp și codurile bancare primite prin apel.", 85, true));
+
+        if (has(a, "\\b(?:cont|contul|card|cardul|aplicatia)\\b.{0,35}?\\b(?:a fost |este |va fi |o sa fie )?(?:blocat|suspendat|restrictionat|dezactivat|inchis|anulat)")
+            || has(a, "\\b(?:va fi|o sa fie) (?:blocat|suspendat|inchis|dezactivat|anulat)"))
+            signs.add(new Sign("amenință cu blocarea contului sau a cardului", 30, false));
+        if (has(a, "\\b(?:colet|coletul|pachet|livrare|awb|curier|expedier)\\w*\\b") && has(a, "\\b(?:tax[ae]|achit|plat[aei]|plateste|platiti|suma|ron|lei|eur|vama|vamal|adresa (?:incompleta|gresita))"))
+            signs.add(new Sign("colet reținut sau taxă de livrare de plătit", 35, false));
+        if (has(a, "\\b(?:ati castigat|ai castigat|castigator|castigatoare|premiu|premiul|extragere|voucher|card cadou|iphone gratuit|bonus de)"))
+            signs.add(new Sign("premiu sau câștig neașteptat", 30, false));
+        if (has(a, "\\b(?:profit garantat|castig garantat|randament garantat|dubleaza|dublezi|investitie sigura|fara risc)"))
+            signs.add(new Sign("promite profit garantat", 40, false));
+        else if (has(a, "\\b(?:crypto|bitcoin|trading|investitie|investitii|randament)\\b"))
+            signs.add(new Sign("investiții / crypto", 10, false));
+        if (has(a, "\\b(?:numar nou|numarul nou|mi s-?a stricat telefonul|telefonul mi s-?a stricat|am schimbat numarul|scrie-?mi pe numarul)"))
+            signs.add(new Sign("„am număr nou”: escrocii se dau drept rude sau prieteni", 35, false));
+        if (has(a, "\\b(?:am nevoie (?:urgent )?de bani|imprumut(?:a|ati)?-?mi|trimite-?mi (?:niste )?bani|fa-?mi un transfer|plateste-?mi|o factura urgenta)"))
+            signs.add(new Sign("cere bani sau un transfer", 40, false));
+        if (has(a, "\\b(?:actualiz|confirm|verific|reactiv|deblocheaz)\\w* (?:datele|contul|identitatea|cardul)"))
+            signs.add(new Sign("îți cere să-ți „confirmi” sau „actualizezi” datele", linkCount > 0 ? 35 : 20, false));
+        boolean urgent = has(a, "\\b(?:urgent|imediat|in 24 (?:de )?ore|in 2 ore|in cel mai scurt timp|ultima notificare|ultima zi|ultima sansa|expira (?:azi|astazi|in)|altfel|executare silita|amenda)");
+        boolean brand = has(t, "\\b(?:anaf|posta romana|fan ?courier|sameday|cargus|dhl|politia|ing|bcr|brd|revolut|banca transilvania|bt pay|cec bank|raiffeisen|unicredit|whatsapp|netflix|emag|olx)\\b");
+
+        // weak signs only count next to a real one
+        boolean anyReal = !signs.isEmpty();
+        if (urgent) signs.add(new Sign("presiune de timp (urgent, ultima notificare, altfel…)", anyReal ? 15 : 5, false));
+        if (linkCount > 0 && anyReal) signs.add(new Sign("conține un link pe care ești împins să-l deschizi", 15, false));
+        if (brand && anyReal) signs.add(new Sign("folosește numele unei bănci, instituții sau firme", 5, false));
+
         Verdict v = new Verdict();
+        v.combinedScore = true;
         v.target = "Analiza textului mesajului";
         v.detail = "Analizat local, nu a fost salvat.";
-        int score = groups.size() * 15 + (linkCount > 0 ? 15 : 0);
-        String joined = join(groups);
-        if (groups.size() >= 3 || (groups.size() >= 2 && linkCount > 0))
-            v.add(Verdict.Level.SUSPICIOUS, score, "Mesajul are tiparul unei înșelătorii: " + joined + (linkCount > 0 ? ", plus link." : "."));
-        else
-            v.add(Verdict.Level.INFO, score, "Semne de atenție în text: " + joined + ".");
-        v.reasons.add("Băncile, ANAF și firmele de curierat nu cer niciodată prin SMS coduri, PIN sau date de card.");
+        v.certainty = "estimare locală Kira (după conținutul textului, nu după expeditor)";
+        boolean strong = false; int realCount = 0;
+        for (Sign sg : signs) { if (sg.strong) strong = true; if (sg.points >= 20) realCount++; }
+        int score = 0;
+        for (Sign sg : signs) score = Math.round(100f - (100f - score) * (100f - sg.points) / 100f);
+
+        if (signs.isEmpty() || score < 20) {
+            // nothing worrying: say so only when the text talks about codes or banks, so the user knows Kira looked
+            if (!(protective || givesCode || brand || has(t, "\\bcod|\\bcard\\b|\\bbanca\\b"))) return null;
+            v.level = Verdict.Level.CLEAN;
+            v.reasons.add("Nu am găsit semne de înșelătorie în text: nu cere coduri, bani sau date.");
+            if (protective) v.reasons.add("Conține un avertisment corect (de ex. „nu divulga nimănui codul”), tipic pentru mesajele reale ale băncilor.");
+            if (givesCode) v.reasons.add("Îți dă un cod (nu ți-l cere). Folosește-l doar dacă tu ai cerut acum acel cod și nu-l spune nimănui.");
+            v.reasons.add("Lipsa semnelor nu dovedește că mesajul e real. Dacă ai dubii, sună la numărul oficial de pe card sau din aplicație.");
+            return v;
+        }
+        StringBuilder list = new StringBuilder();
+        for (Sign sg : signs) if (sg.points >= 10 || strong) { if (list.length() > 0) list.append("; "); list.append(sg.text); }
+        // suspect = one strong sign, or independent signs that together pass 40 (a link counts as one when it is pushed)
+        Verdict.Level lvl = strong || (score >= 40 && (realCount >= 2 || (realCount >= 1 && linkCount > 0))) ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO;
+        for (Sign sg : signs) v.add(lvl == Verdict.Level.SUSPICIOUS && sg.strong ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO, sg.points, null);
+        v.level = lvl;
+        v.reasons.add((lvl == Verdict.Level.SUSPICIOUS ? "Mesajul are tiparul unei înșelătorii: " : "Semne de atenție în text: ") + list + ".");
+        if (protective && !strong) v.reasons.add("Mesajul conține și un avertisment de tipul „nu divulga codul”, ceea ce apare des în mesajele reale.");
+        if (strong || lvl == Verdict.Level.SUSPICIOUS)
+            v.reasons.add("Băncile, ANAF, firmele de curierat și WhatsApp nu cer niciodată prin mesaj coduri, PIN sau date de card. Nu răspunde și nu da codul nimănui.");
         return v;
+    }
+
+    private static boolean has(String text, String regex) { return Pattern.compile(regex).matcher(text).find(); }
+
+    /** Lower case, Romanian diacritics removed (both comma and cedilla forms), spaces collapsed. */
+    static String plain(String s) {
+        String n = Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFD).replaceAll("\\p{M}", "");
+        n = n.replace('ș', 's').replace('ş', 's').replace('ț', 't').replace('ţ', 't').replace('’', '\'').replace('‘', '\'');
+        return n.replaceAll("[ \\t\\u00a0]+", " ");
     }
 
     /** Extracts every link from a message or pasted text. */
@@ -206,6 +311,7 @@ public final class LinkAnalyzer {
 
     private Verdict analyze(String raw, boolean allowOnline, int depth) {
         Verdict v = new Verdict();
+        v.combinedScore = true;
         v.target = raw == null ? "" : raw.trim();
         ParsedUrl u = ParsedUrl.parse(v.target);
         if (u == null) {
@@ -324,26 +430,37 @@ public final class LinkAnalyzer {
             v.add(Verdict.Level.INFO, 25, "Link scurtat: destinația reală e ascunsă. Apasă „Află destinația”.");
         }
 
-        // ---- 5. redirects hidden in parameters
-        if (depth < 2) for (String nested : u.nestedUrls) {
+        // ---- 5. redirects hidden in parameters, in the path or after '#' (2.1.6: deeper, with the final destination)
+        if (depth < 3) for (int i = 0; i < u.nestedUrls.size(); i++) {
+            String nested = u.nestedUrls.get(i), where = u.nestedWhere.get(i);
             Verdict n = analyze(nested, false, depth + 1);
             String dest = n.detail == null || n.detail.isEmpty() ? nested : n.detail;
-            v.redirectTo = dest;
+            String finalDest = n.redirectTo != null ? n.redirectTo : dest;
+            if (v.redirectTo == null || n.isThreat()) v.redirectTo = finalDest;
             if ("malware".equals(n.tier)) confirmed = true;
             if (n.isThreat()) v.sources.addAll(n.sources);
             if ("phishing".equals(n.tier)) phish = true;
+            String how = "fragment".equals(where) ? " (ascuns după „#”: browserul nu îl trimite, dar pagina îl poate folosi ca să te redirecționeze)"
+                : "base64".equals(where) ? " (ascuns prin codare base64)" : "path".equals(where) ? " (lipit în calea adresei)" : "";
+            boolean destTrusted = isTrusted(hostOf(finalDest));
             if (n.isThreat()) {
-                v.add(n.level, Math.max(50, n.riskScore), "Te trimite către " + dest + ", care este " + (n.level == Verdict.Level.MALWARE ? "periculos" : "suspect")
-                    + (n.reasons.isEmpty() ? "." : ": " + n.reasons.get(0)));
-            } else if (official && isTrusted(dest)) {
-                v.reasons.add("Te trimite către: " + dest + " (site oficial).");
+                v.add(n.level, Math.max(50, n.riskScore), "Te trimite către " + finalDest + how + ", care este " + (n.level == Verdict.Level.MALWARE ? "periculos" : "suspect")
+                    + (n.reasons.isEmpty() ? "." : ": " + stripLabel(n.reasons.get(0))));
+            } else if (official && destTrusted) {
+                v.reasons.add("Te trimite către: " + finalDest + how + " (site oficial).");
+            } else if (official) {
+                // a well-known site used as a springboard ("open redirect"): the address looks trusted, the destination is not
+                v.add(Verdict.Level.INFO, 20, "Linkul pare de la " + reg + ", dar te duce la " + finalDest + how + ". Judecă după destinație, nu după începutul linkului.");
             } else {
-                v.add(Verdict.Level.INFO, official ? 5 : 15, "Te trimite către: " + dest + (isTrusted(dest) ? " (site oficial)." : "."));
+                v.add(Verdict.Level.INFO, "base64".equals(where) || "fragment".equals(where) ? 25 : 15,
+                    "Te trimite către: " + finalDest + how + (destTrusted ? " (site oficial)." : "."));
             }
+            if (depth == 0 && i == 0 && !registrable(hostOf(finalDest)).equals(reg))
+                v.reasons.add("Domeniul afișat: " + reg + "  →  destinația finală: " + registrable(hostOf(finalDest)) + ".");
         }
 
         if (official && v.riskScore < 20) v.reasons.add(0, "Domeniu oficial: " + reg + ".");
-        if (v.reasons.isEmpty()) v.reasons.add("Nu au fost găsite semne locale de pericol.");
+        if (v.reasons.isEmpty()) v.reasons.add("Nu au fost găsite semne locale de pericol. Asta nu garantează că site-ul este sigur: verifică adresa înainte să introduci date.");
 
         // ---- 6. optional online prefix check (never for nested calls)
         if (depth == 0 && allowOnline && context != null && Prefs.onlineLinkCheck(context) && v.level != Verdict.Level.MALWARE) {
@@ -351,8 +468,9 @@ public final class LinkAnalyzer {
                 SafeBrowsing.Result r = SafeBrowsing.checkWithDeadline(Prefs.safeBrowsingKey(context), u.normalized, ONLINE_DEADLINE_MS);
                 if (r.listed) confirmed = true;
                 if (r.listed) { v.add(Verdict.Level.MALWARE, 100, "Google Safe Browsing: site " + SafeBrowsing.threatText(r.threat) + "."); v.src("Google Safe Browsing"); }
-                else if (r.prefixesSent == 0) v.reasons.add("Google Safe Browsing: nu este pe lista neagră (rezultat recent din memoria locală).");
-                else v.reasons.add("Google Safe Browsing: nu este pe lista neagră (s-au trimis doar " + r.prefixesSent + " prefixe de hash, nu linkul).");
+                else v.reasons.add("Google Safe Browsing: nu este pe lista de site-uri periculoase" + (r.prefixesSent == 0 ? " (rezultat recent din memoria locală)"
+                    : " (s-au trimis doar " + r.prefixesSent + " prefixe de hash, nu linkul)") + ". Atenție: lipsa de pe listă NU dovedește că site-ul e sigur; "
+                    + "site-urile noi de phishing apar adesea înainte să fie listate.");
             } catch (java.util.concurrent.TimeoutException e) {
                 v.reasons.add("Verificarea online n-a răspuns în " + (ONLINE_DEADLINE_MS / 1000) + " secunde. Rezultatul de mai sus este doar local.");
             } catch (SafeBrowsing.ApiException e) {
@@ -364,6 +482,7 @@ public final class LinkAnalyzer {
         if (v.level == Verdict.Level.INFO && v.riskScore >= 50) v.level = Verdict.Level.SUSPICIOUS;
 
         if (v.level != Verdict.Level.CLEAN && !confirmed) v.src(Verdict.SRC_HEURISTIC);
+        v.certainty = confirmed ? "confirmat de o listă de amenințări" : "estimare locală Kira (semne de risc, nu o dovadă)";
 
         // ---- 7. risk tier: confirmed malware > phishing > suspicious address > only unencrypted
         String label = null;
@@ -374,6 +493,9 @@ public final class LinkAnalyzer {
         if (label != null && depth == 0 && !v.reasons.isEmpty()) v.reasons.set(0, label + ". " + v.reasons.get(0));
         return v;
     }
+
+    /** Removes the "Phishing probabil. " style label a nested verdict puts in front of its first reason. */
+    private static String stripLabel(String r) { return r.replaceFirst("^(Amenințare confirmată|Phishing probabil|Adresă suspectă)\\. ", ""); }
 
     private static void addIpFindings(Verdict v, ParsedUrl u) {
         String ip = u.ipv4 != null ? u.ipv4 : u.host;
@@ -399,28 +521,163 @@ public final class LinkAnalyzer {
         }
     }
 
+    /** Result of "Află destinația": every address on the way, where it stopped and why. */
+    public static final class Resolution {
+        public final List<String> hops = new ArrayList<String>();   // hops.get(0) = the link the user gave
+        public String finalUrl;
+        /** null when a real destination was found; otherwise a Romanian sentence explaining why not. */
+        public String problem;
+        public boolean reachedLimit;
+    }
+
+    static final int MAX_HOPS = 6;
+    private static final String RESOLVER_UA = "Kira-LinkCheck/2.1.6 (Android; +https://github.com/BIV9925/Kira)";
+
     /**
-     * "Află destinația": only after the user taps the button. Asks ONLY the shortening service where the link
-     * points (HEAD request, redirects not followed), hop by hop while the next hop is also a shortener.
-     * The final website is never contacted.
+     * "Află destinația": only after the user taps the button. Asks ONLY link-shortening services where the link
+     * points (redirects not followed automatically), hop by hop while the next address is also a shortener,
+     * at most {@link #MAX_HOPS} hops, never twice the same address. The final website is never contacted:
+     * Kira analyses its address locally (and with Safe Browsing prefixes if the user turned that on).
+     * 2.1.6: before, a service that answered without a redirect made Kira silently repeat the first analysis.
      */
-    public String resolveShortLink(String url) throws Exception {
-        String current = url.matches("(?i)^https?://.*") ? url : "https://" + url;
-        for (int hop = 0; hop < 5; hop++) {
+    public Resolution resolveRedirects(String url) {
+        Resolution r = new Resolution();
+        String current = url.trim().matches("(?i)^https?://.*") ? url.trim() : "https://" + url.trim();
+        r.hops.add(current);
+        Set<String> seen = new HashSet<String>();
+        for (int hop = 0; ; hop++) {
             ParsedUrl u = ParsedUrl.parse(current);
-            if (u == null || !isShortener(u.host)) return current;
-            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(current).openConnection();
-            c.setInstanceFollowRedirects(false);
-            c.setRequestMethod("HEAD");
-            c.setConnectTimeout(8000); c.setReadTimeout(8000);
-            c.setRequestProperty("User-Agent", "Mozilla/5.0");
-            int code = c.getResponseCode();
-            String loc = c.getHeaderField("Location");
-            c.disconnect();
-            if (code < 300 || code >= 400 || loc == null) return current;
-            current = new java.net.URL(new java.net.URL(current), loc).toString();
+            if (u == null) { r.problem = "Adresa primită nu este validă: " + abbreviate(current, 80) + "."; break; }
+            if (!isShortener(u.host)) break;                          // reached a real site: do not contact it
+            if (hop >= MAX_HOPS) { r.reachedLimit = true; r.problem = "Linkul trece prin prea multe servicii de scurtare (peste " + MAX_HOPS + "), semn de ascundere intenționată. Kira s-a oprit aici."; break; }
+            if (!seen.add(current.toLowerCase(Locale.ROOT))) { r.problem = "Linkul se învârte în cerc (redirecționare în buclă)."; break; }
+            String next;
+            try { next = askShortener(current); }
+            catch (java.net.UnknownHostException e) { r.problem = "Serviciul " + u.host + " nu a putut fi găsit (fără internet sau DNS blocat, de ex. de VPN)."; break; }
+            catch (java.net.SocketTimeoutException e) { r.problem = "Serviciul " + u.host + " nu a răspuns la timp."; break; }
+            catch (Exception e) { r.problem = "Nu am putut întreba serviciul " + u.host + " (" + TolerantInputStream.describe(e) + ")."; break; }
+            if (next == null || next.startsWith("!")) {
+                String code = next == null ? "" : next.substring(1);
+                r.problem = "Serviciul " + u.host + " nu a dat nicio destinație" + (code.isEmpty() ? "" : " (răspuns HTTP " + code + ")")
+                    + ". Linkul poate fi inexistent, expirat, șters pentru abuz, sau ascuns în spatele unei pagini de avertizare. "
+                    + "Kira NU a putut vedea unde duce, deci nu îl considera sigur.";
+                break;
+            }
+            current = next;
+            r.hops.add(current);
         }
-        return current;
+        r.finalUrl = current;
+        return r;
+    }
+
+    /** One question to a shortener. Returns the next address, or "!code" when it gave none. */
+    private String askShortener(String current) throws Exception {
+        String loc = null; int code;
+        java.net.HttpURLConnection c = open(current, "HEAD");
+        try { code = c.getResponseCode(); loc = c.getHeaderField("Location"); } finally { c.disconnect(); }
+        if (code >= 300 && code < 400 && loc != null) return absolute(current, loc);
+        // some services refuse HEAD or answer with a small HTML page ("meta refresh" / script) instead of a redirect
+        c = open(current, "GET");
+        try {
+            code = c.getResponseCode();
+            loc = c.getHeaderField("Location");
+            if (code >= 300 && code < 400 && loc != null) return absolute(current, loc);
+            if (code == 200) {
+                java.io.InputStream in = c.getInputStream();
+                byte[] buf = new byte[32 * 1024]; int got = 0, n;
+                while (got < buf.length && (n = in.read(buf, got, buf.length - got)) > 0) got += n;
+                String html = new String(buf, 0, got, StandardCharsets.ISO_8859_1);
+                String found = findHtmlRedirect(html);
+                if (found != null) return absolute(current, found);
+            }
+        } finally { c.disconnect(); }
+        return "!" + code;
+    }
+
+    private static java.net.HttpURLConnection open(String url, String method) throws Exception {
+        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        c.setInstanceFollowRedirects(false);
+        c.setRequestMethod(method);
+        c.setConnectTimeout(6000); c.setReadTimeout(6000);
+        c.setUseCaches(false);
+        // not a browser: shorteners then answer with a plain redirect instead of a page with scripts
+        c.setRequestProperty("User-Agent", RESOLVER_UA);
+        c.setRequestProperty("Accept", "text/html;q=0.5, */*;q=0.1");
+        return c;
+    }
+
+    private static String absolute(String base, String loc) throws Exception {
+        return new java.net.URL(new java.net.URL(base), loc.trim()).toString();
+    }
+
+    private static final Pattern META_REFRESH = Pattern.compile("(?is)<meta[^>]+http-equiv\\s*=\\s*[\"']?refresh[^>]*content\\s*=\\s*[\"']?\\s*\\d*\\s*;?\\s*url\\s*=\\s*['\"]?([^\"'>\\s]+)");
+    private static final Pattern META_REFRESH2 = Pattern.compile("(?is)<meta[^>]+content\\s*=\\s*[\"']?\\s*\\d*\\s*;\\s*url\\s*=\\s*['\"]?([^\"'>\\s]+)[^>]*http-equiv\\s*=\\s*[\"']?refresh");
+    private static final Pattern JS_LOCATION = Pattern.compile("(?is)(?:window\\.|document\\.|top\\.)?location(?:\\.href)?\\s*(?:=|\\.replace\\(|\\.assign\\()\\s*[\"']((?:https?:)?//[^\"']+)[\"']");
+    private static final Pattern CANONICAL = Pattern.compile("(?is)<(?:link[^>]+rel\\s*=\\s*[\"']?canonical[^>]*href|a[^>]+id\\s*=\\s*[\"']?(?:redirect|continue|link)[^>]*href)\\s*=\\s*[\"']((?:https?:)?//[^\"']+)[\"']");
+
+    /** Finds the destination in a shortener's HTML answer (meta refresh, location script, canonical link). Never runs scripts. */
+    static String findHtmlRedirect(String html) {
+        if (html == null) return null;
+        for (Pattern p : new Pattern[]{META_REFRESH, META_REFRESH2, JS_LOCATION, CANONICAL}) {
+            Matcher m = p.matcher(html);
+            if (m.find()) {
+                String u = m.group(1).replace("&amp;", "&").replace("\\/", "/").trim();
+                if (!u.isEmpty()) return u.startsWith("//") ? "https:" + u : u;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Builds the result shown after "Află destinația": the whole chain, the initial and the final domain,
+     * every intermediate address checked locally, and a clear message when no destination was found
+     * (instead of repeating the first analysis).
+     */
+    public Verdict analyzeResolution(String original, Resolution r, boolean allowOnline) {
+        if (r.hops.size() < 2) {
+            Verdict v = new Verdict();
+            v.combinedScore = true;
+            v.target = original;
+            ParsedUrl p0 = ParsedUrl.parse(original);
+            v.detail = p0 == null ? "" : p0.host;
+            v.add(Verdict.Level.INFO, 30, r.problem != null ? r.problem : "Serviciul nu a dat nicio destinație.");
+            v.reasons.add("Destinația a rămas necunoscută. Nu deschide linkul dacă nu știi sigur de la cine vine.");
+            v.certainty = "destinație necunoscută";
+            return v;
+        }
+        Verdict v = analyze(r.finalUrl, allowOnline);
+        v.target = r.finalUrl;
+        StringBuilder chain = new StringBuilder();
+        for (int i = 0; i < r.hops.size(); i++) {
+            ParsedUrl p = ParsedUrl.parse(r.hops.get(i));
+            if (i > 0) chain.append("  →  ");
+            chain.append(p == null ? abbreviate(r.hops.get(i), 40) : p.host);
+        }
+        // every intermediate address is checked too: a dangerous hop makes the whole link dangerous
+        for (int i = 1; i < r.hops.size() - 1; i++) {
+            Verdict h = analyze(r.hops.get(i), false);
+            if (h.isThreat()) {
+                v.add(h.level, Math.max(50, h.riskScore), "Pasul " + (i + 1) + " din lanț (" + h.detail + ") este suspect: " + stripLabel(h.reasons.isEmpty() ? "" : h.reasons.get(0)));
+                v.sources.addAll(h.sources);
+            }
+        }
+        ParsedUrl first = ParsedUrl.parse(original), last = ParsedUrl.parse(r.finalUrl);
+        String firstHost = first == null ? original : first.host, lastHost = last == null ? r.finalUrl : last.host;
+        if (r.hops.size() > 3) v.add(Verdict.Level.INFO, 15, "Linkul trece prin " + (r.hops.size() - 1) + " redirecționări, mai mult decât e normal.");
+        if (r.problem != null) v.add(Verdict.Level.INFO, 20, r.problem);
+        v.reasons.add("Lanțul de redirecționare: " + chain + ".");
+        v.reasons.add("Domeniul inițial: " + firstHost + "  ·  domeniul final: " + lastHost + ". Site-ul final nu a fost deschis, doar adresa lui a fost analizată.");
+        if (v.level == Verdict.Level.INFO && v.riskScore >= 50) v.level = Verdict.Level.SUSPICIOUS;
+        v.shortened = false;
+        return v;
+    }
+
+    /** Kept for older callers: only the final address. */
+    public String resolveShortLink(String url) { return resolveRedirects(url).finalUrl; }
+
+    private static String hostOf(String urlOrHost) {
+        ParsedUrl p = ParsedUrl.parse(urlOrHost);
+        return p == null ? String.valueOf(urlOrHost) : p.host;
     }
 
     public boolean isShortener(String host) { return host != null && matchesSet(host, shorteners) && !matchesSet(host, trusted); }
@@ -558,6 +815,50 @@ public final class LinkAnalyzer {
         String mappedIpv4;   // IPv4 hidden inside an IPv6 address (::ffff:a.b.c.d, NAT64, IPv4-compatible)
         int port = -1;
         final List<String> nestedUrls = new ArrayList<String>();
+        /** 2.1.6: text after '#' (decoded). Browsers never send it, but the page's script can read it and redirect. */
+        String fragment = "";
+        /** Where each nested URL was found: "param", "fragment", "path" or "base64" (same order as nestedUrls). */
+        final List<String> nestedWhere = new ArrayList<String>();
+        static final int MAX_NESTED = 5;
+
+        private void addNested(String url, String where) {
+            if (url == null || nestedUrls.size() >= MAX_NESTED) return;
+            String low = url.toLowerCase(Locale.ROOT);
+            if (low.startsWith("//")) url = "https:" + url;
+            for (String n : nestedUrls) if (n.equalsIgnoreCase(url)) return;
+            nestedUrls.add(url); nestedWhere.add(where);
+        }
+
+        /** Looks at key=value pairs (query or fragment) for a destination, also when it is base64-encoded. */
+        private void scanPairs(String text, String where) {
+            for (String pair : text.split("[&;]")) {
+                int eq = pair.indexOf('=');
+                if (eq <= 0) continue;
+                String key = pct(pair.substring(0, eq)).toLowerCase(Locale.ROOT).replaceAll("^.*[/?]", "");
+                String val = pctAll(pair.substring(eq + 1)).trim();
+                String vl = val.toLowerCase(Locale.ROOT);
+                boolean urlish = vl.startsWith("http://") || vl.startsWith("https://") || vl.startsWith("//") || vl.startsWith("www.")
+                    || (REDIRECT_KEYS.contains(key) && vl.matches("^[a-z0-9.-]+\\.[a-z]{2,}(/.*)?$"));
+                if (urlish) { addNested(val, where); continue; }
+                if (REDIRECT_KEYS.contains(key) || key.endsWith("url") || key.endsWith("uri")) {
+                    String b = base64Url(pct(pair.substring(eq + 1), false).trim());
+                    if (b != null) addNested(b, "base64");
+                }
+            }
+        }
+
+        /** A value like "aHR0cHM6Ly9ldmlsLmV4YW1wbGU=" that decodes to a web address, or null. */
+        static String base64Url(String val) {
+            if (val == null || val.length() < 12 || val.length() > 4000 || !val.matches("[A-Za-z0-9+/_-]+={0,2}")) return null;
+            try {
+                String norm = val.replace('-', '+').replace('_', '/');
+                while (norm.length() % 4 != 0) norm += "=";
+                String d = new String(java.util.Base64.getDecoder().decode(norm), StandardCharsets.UTF_8).trim();
+                String dl = d.toLowerCase(Locale.ROOT);
+                if ((dl.startsWith("http://") || dl.startsWith("https://")) && !d.matches(".*[\\x00-\\x1f].*")) return d;
+            } catch (Exception ignored) {}
+            return null;
+        }
 
         static ParsedUrl parse(String raw) {
             if (raw == null) return null;
@@ -572,7 +873,8 @@ public final class LinkAnalyzer {
             int se = s.indexOf("://");
             if (se > 0 && s.substring(0, se).matches("(?i)[a-z][a-z0-9+.-]*")) { u.scheme = s.substring(0, se).toLowerCase(Locale.ROOT); s = s.substring(se + 3); }
             else { u.scheme = "https"; if (s.startsWith("//")) s = s.substring(2); }
-            int hash = s.indexOf('#'); if (hash >= 0) s = s.substring(0, hash);
+            String frag = "";
+            int hash = s.indexOf('#'); if (hash >= 0) { frag = s.substring(hash + 1); s = s.substring(0, hash); }
             int end = s.length();
             for (int i = 0; i < s.length(); i++) if ("/?".indexOf(s.charAt(i)) >= 0) { end = i; break; }
             String authority = s.substring(0, end), rest = s.substring(end);
@@ -624,15 +926,21 @@ public final class LinkAnalyzer {
             String once = path.replaceAll("(?i)%25", "%");
             u.encodedPathLetters = once.matches("(?i).*%(4[1-9a-f]|5[0-9a]|6[1-9a-f]|7[0-9a]|3[0-9]|2[de]).*") || once.matches("(?i).*%u00[2-7][0-9a-f].*");
             u.normalized = u.scheme + "://" + (u.ipv6 ? "[" + u.host + "]" : u.host) + (u.port > 0 ? ":" + u.port : "") + (path.isEmpty() ? "/" : path) + (query.isEmpty() ? "" : "?" + query);
-            for (String pair : query.split("[&;]")) {
-                int eq = pair.indexOf('=');
-                if (eq <= 0) continue;
-                String key = pct(pair.substring(0, eq)).toLowerCase(Locale.ROOT);
-                String val = pctAll(pair.substring(eq + 1)).trim();
-                String vl = val.toLowerCase(Locale.ROOT);
-                boolean urlish = vl.startsWith("http://") || vl.startsWith("https://") || vl.startsWith("//") || vl.startsWith("www.")
-                    || (REDIRECT_KEYS.contains(key) && vl.matches("^[a-z0-9.-]+\\.[a-z]{2,}(/.*)?$"));
-                if (urlish && u.nestedUrls.size() < 3) u.nestedUrls.add(vl.startsWith("//") ? "https:" + val : val);
+            u.scanPairs(query, "param");
+            // 2.1.6: destinations glued to the path (example.com/out/https://other.site) and hidden after '#'
+            String dp = u.decodedPath;
+            int hp = dp.toLowerCase(Locale.ROOT).indexOf("http", 1);
+            if (hp > 0 && dp.substring(hp).toLowerCase(Locale.ROOT).matches("^https?:/{1,2}[^/].*")) u.addNested(dp.substring(hp).replaceFirst("(?i)^(https?):/(?!/)", "$1://"), "path");
+            if (!frag.isEmpty()) {
+                u.fragment = pctAll(frag);
+                String fl = u.fragment.toLowerCase(Locale.ROOT);
+                if (fl.startsWith("http://") || fl.startsWith("https://") || fl.startsWith("//")) u.addNested(u.fragment, "fragment");
+                else {
+                    int fq = u.fragment.indexOf('?');
+                    u.scanPairs(fq >= 0 ? frag.substring(Math.min(frag.length(), frag.indexOf('?') + 1)) : frag, "fragment");
+                    int fh = fl.indexOf("http");
+                    if (u.nestedUrls.isEmpty() && fh >= 0 && fl.substring(fh).matches("^https?://.+")) u.addNested(u.fragment.substring(fh), "fragment");
+                }
             }
             return u;
         }
@@ -771,7 +1079,7 @@ public final class LinkAnalyzer {
         }
 
         static String pctAll(String s) {
-            for (int i = 0; i < 4; i++) { String d = pct(s); if (d.equals(s)) break; s = d; }
+            for (int i = 0; i < 6; i++) { String d = pct(s); if (d.equals(s)) break; s = d; }
             return s;
         }
 

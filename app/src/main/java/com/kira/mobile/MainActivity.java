@@ -817,7 +817,8 @@ public final class MainActivity extends Activity {
     private void resolveShort(final Verdict v) {
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Află destinația")
-            .setMessage("Kira va întreba DOAR serviciul de scurtare (" + v.detail + ") unde duce linkul, fără să deschidă site-ul final. "
+            .setMessage("Kira va întreba DOAR serviciile de scurtare (" + v.detail + " și, dacă e cazul, următoarele, cel mult " + LinkAnalyzer.MAX_HOPS
+                + ") unde duce linkul, fără să deschidă site-ul final. Fiecare pas din lanț este verificat. "
                 + "Serviciul vede că linkul a fost verificat de la adresa ta IP. Continui?")
             .setNegativeButton("Nu", null)
             .setPositiveButton("Da", new DialogInterface.OnClickListener() {
@@ -828,12 +829,11 @@ public final class MainActivity extends Activity {
                             Verdict r;
                             try {
                                 final LinkAnalyzer a = new LinkAnalyzer(MainActivity.this);
-                                java.util.concurrent.Future<String> f = Workers.NET.submit(new java.util.concurrent.Callable<String>() {
-                                    @Override public String call() throws Exception { return a.resolveShortLink(v.target); }
+                                java.util.concurrent.Future<LinkAnalyzer.Resolution> f = Workers.NET.submit(new java.util.concurrent.Callable<LinkAnalyzer.Resolution>() {
+                                    @Override public LinkAnalyzer.Resolution call() { return a.resolveRedirects(v.target); }
                                 });
-                                String dest = f.get(12, java.util.concurrent.TimeUnit.SECONDS);
-                                r = a.analyze(dest, true);
-                                r.reasons.add("Destinația reală a linkului scurtat " + v.target + ".");
+                                LinkAnalyzer.Resolution res0 = f.get(25, java.util.concurrent.TimeUnit.SECONDS);
+                                r = a.analyzeResolution(v.target, res0, true);
                             } catch (java.util.concurrent.TimeoutException e) {
                                 r = new Verdict(); r.target = v.target; r.level = Verdict.Level.ERROR;
                                 r.reasons.add("Serviciul de scurtare n-a răspuns la timp. Încearcă din nou.");

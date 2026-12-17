@@ -36,6 +36,7 @@ public final class Verdict {
             o.put("t", target); o.put("d", detail); o.put("l", level.name()); o.put("s", riskScore);
             o.put("r", new org.json.JSONArray(reasons)); o.put("c", capabilities); o.put("h", sha256);
             o.put("k", kind); o.put("src", new org.json.JSONArray(sources)); o.put("tier", tier); o.put("u", uri); o.put("lim", limited);
+            o.put("cs", combinedScore); if (certainty != null) o.put("cert", certainty);
         } catch (Exception ignored) {}
         return o;
     }
@@ -45,6 +46,7 @@ public final class Verdict {
         v.target = o.optString("t"); v.detail = o.optString("d");
         try { v.level = Level.valueOf(o.optString("l", "CLEAN")); } catch (Exception e) { v.level = Level.INFO; }
         v.riskScore = o.optInt("s"); v.kind = o.optString("k"); v.tier = o.optString("tier", ""); v.limited = o.optBoolean("lim");
+        v.combinedScore = o.optBoolean("cs"); v.certainty = o.isNull("cert") ? null : o.optString("cert", null);
         v.capabilities = o.isNull("c") ? null : o.optString("c", null);
         v.sha256 = o.isNull("h") ? null : o.optString("h", null);
         v.uri = o.isNull("u") ? null : o.optString("u", null);
@@ -59,14 +61,34 @@ public final class Verdict {
 
     private final List<Integer> weights = new ArrayList<Integer>();
 
+    /**
+     * 2.1.6, links and messages: independent signs are combined instead of simply added
+     * (100 - (100-a)(100-b)/100). One strong sign keeps its weight, several weak signs no longer pile up
+     * to a "suspect" verdict, and the score never jumps to 100 without a confirmed source.
+     * Apps and files keep the old additive score (their thresholds were tuned for it).
+     */
+    public boolean combinedScore;
+    /** "confirmat" (a list/database said so) or "estimare" (Kira's own signs). Set for links and messages. */
+    public String certainty;
+
     /** Reasons are kept strongest first, so the list and notifications always show the real cause. */
     public void add(Level l, int points, String reason) {
         raise(l);
-        riskScore = Math.min(100, riskScore + points);
+        if (combinedScore) riskScore = Math.min(100, Math.round(100f - (100f - riskScore) * (100f - Math.max(0, Math.min(100, points))) / 100f));
+        else riskScore = Math.min(100, riskScore + points);
         if (reason == null || reasons.contains(reason)) return;
         int w = l.ordinal() * 1000 + points, i = 0;
         while (i < weights.size() && weights.get(i) >= w) i++;
         reasons.add(i, reason); weights.add(i, w);
+    }
+
+    /** Risk bands shown next to the score (links and messages). */
+    static String band(int score) {
+        if (score >= 90) return "periculos";
+        if (score >= 70) return "risc ridicat";
+        if (score >= 40) return "suspect";
+        if (score >= 20) return "atenție";
+        return "risc scăzut";
     }
 
     public boolean isThreat() { return level == Level.MALWARE || level == Level.SUSPICIOUS; }
@@ -85,7 +107,9 @@ public final class Verdict {
         StringBuilder b = new StringBuilder();
         b.append(target);
         if (detail != null && !detail.isEmpty()) b.append("\n").append(detail);
-        b.append("\n\nVerdict: ").append(levelText()).append("  (risc ").append(riskScore).append("/100)");
+        b.append("\n\nVerdict: ").append(levelText()).append("  (risc ").append(riskScore).append("/100")
+            .append(combinedScore && level != Level.ERROR ? " · " + band(riskScore) : "").append(")");
+        if (certainty != null && level != Level.CLEAN && level != Level.ERROR) b.append("\nCertitudine: ").append(certainty);
         if (sha256 != null) b.append("\nSHA-256: ").append(sha256);
         if (!reasons.isEmpty()) {
             b.append("\n");

@@ -134,28 +134,61 @@ public final class FileScanner {
         byte[] head = new byte[64];
         ContentRules.Matcher m = rules.newMatcher();
         boolean feedRules = size <= MAX_RULE_BYTES || SCRIPT_EXT.matcher(name).matches();
-        try (InputStream raw = resolver.openInputStream(uri)) {
-            if (raw == null) { lastError = "missing"; return null; }
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            DigestInputStream in = new DigestInputStream(raw, md);
-            int h = 0, n;
-            while (h < head.length && (n = in.read(head, h, head.length - h)) > 0) h += n;
-            if (feedRules) StreamFeeder.feed(m, new java.io.SequenceInputStream(
-                new java.io.ByteArrayInputStream(head, 0, h), in), MAX_RULE_BYTES, cancelCheck);
-            else m.feed(head, h);
-            byte[] sink = SINK.get();
-            while (!cancelled && in.read(sink) != -1) { /* finish hashing */ }
-            if (cancelled) { lastError = "cancelled"; return null; }
-            v.sha256 = Hashing.hex(md.digest());
-        } catch (java.io.FileNotFoundException e) {
-            lastError = "missing"; return null;
-        } catch (SecurityException e) {
-            lastError = "denied"; return null;
-        } catch (Throwable e) {
-            String m0 = String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT);
-            lastError = m0.contains("enoent") || m0.contains("no such file") ? "missing"
-                : m0.contains("eacces") || m0.contains("permission") ? "denied" : "internal:" + e.getClass().getSimpleName();
-            return null;
+        TolerantInputStream tin = null;
+        String firstFailure = null;
+        // 2.1.6: two ways to open the file. Some providers fail with openInputStream but work through a file descriptor.
+        for (int attempt = 0; attempt < 2 && tin == null; attempt++) {
+            if (attempt == 1 && "file".equals(uri.getScheme())) break;
+            InputStream raw = null;
+            try {
+                if (attempt == 0) raw = resolver.openInputStream(uri);
+                else {
+                    android.os.ParcelFileDescriptor pfd = resolver.openFileDescriptor(uri, "r");
+                    if (pfd != null) raw = new android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd);
+                }
+                if (raw == null) { if (attempt == 0) { lastError = "missing"; return null; } break; }
+                TolerantInputStream t = new TolerantInputStream(raw);
+                java.util.Arrays.fill(head, (byte) 0);
+                m = rules.newMatcher();
+                MessageDigest md = MessageDigest.getInstance("SHA-256");
+                DigestInputStream in = new DigestInputStream(t, md);
+                int h = 0, n;
+                while (h < head.length && (n = in.read(head, h, head.length - h)) > 0) h += n;
+                if (feedRules) StreamFeeder.feed(m, new java.io.SequenceInputStream(
+                    new java.io.ByteArrayInputStream(head, 0, h), in), MAX_RULE_BYTES, cancelCheck);
+                else m.feed(head, h);
+                byte[] sink = SINK.get();
+                while (!cancelled && in.read(sink) != -1) { /* finish hashing */ }
+                t.close();
+                if (cancelled) { lastError = "cancelled"; return null; }
+                v.sha256 = Hashing.hex(md.digest());
+                tin = t;
+            } catch (java.io.FileNotFoundException e) {
+                closeQuietly(raw);
+                // content:// links: providers use this exception for many failures, so the second way is tried too
+                String code = isPermissionText(e) ? "denied" : "missing";
+                if (attempt == 0 && !"file".equals(uri.getScheme())) { firstFailure = code; continue; }
+                lastError = firstFailure != null && !"missing".equals(firstFailure) ? firstFailure : code; return null;
+            } catch (SecurityException e) {
+                closeQuietly(raw);
+                lastError = "denied"; return null;
+            } catch (Throwable e) {
+                closeQuietly(raw);
+                String m0 = String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT);
+                String code = m0.contains("enoent") || m0.contains("no such file") ? "missing"
+                    : m0.contains("eacces") || m0.contains("permission") ? "denied" : "internal:" + TolerantInputStream.describe(e);
+                if ("missing".equals(code)) { lastError = code; return null; }
+                if (firstFailure == null || !firstFailure.startsWith("internal:")) firstFailure = code;
+            }
+        }
+        if (tin == null) { lastError = firstFailure == null ? "missing" : firstFailure; return null; }
+        if (tin.error() != null && !(size > 0 && tin.count() >= size)) {
+            // the provider reported an error after sending data: analyse what arrived, say that it may be partial
+            v.limited = true;
+            v.add(Verdict.Level.INFO, 0, "Aplicația care oferă fișierul a raportat o eroare după " + humanSize(tin.count())
+                + (size > 0 ? " din " + humanSize(size) : "") + " (" + TolerantInputStream.describe(tin.error())
+                + "). Kira a analizat ce s-a putut citi.");
+            if (size > 0 && tin.count() < size) v.sha256 = null;   // the fingerprint of a partial file means nothing
         }
         try { analyzeContent(uri, name, size, head, m, v); }
         catch (Throwable e) {
@@ -163,6 +196,13 @@ public final class FileScanner {
             v.add(Verdict.Level.ERROR, 0, "Analiza nu s-a terminat (eroare internă: " + e.getClass().getSimpleName() + "). Amprenta SHA-256 a fost totuși verificată.");
         }
         return v;
+    }
+
+    private static void closeQuietly(InputStream in) { if (in != null) try { in.close(); } catch (Throwable ignored) {} }
+
+    private static boolean isPermissionText(Throwable e) {
+        String m = String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT);
+        return m.contains("permission") || m.contains("eacces") || m.contains("denied");
     }
 
     private static final ThreadLocal<byte[]> SINK = new ThreadLocal<byte[]>() {
@@ -176,7 +216,9 @@ public final class FileScanner {
         if ("denied".equals(code)) return "Android a refuzat accesul la fișier. Deschide-l din nou din „Scanează un fișier” sau permite „Acces la toate fișierele”.";
         if ("too_big".equals(code)) return "Fișierul este mai mare de 150 MB; Kira nu îl verifică întreg.";
         if ("cancelled".equals(code)) return "Scanarea a fost oprită.";
-        return "Eroare internă la citire (" + code.replace("internal:", "") + "). Trimite-mi o captură, te rog.";
+        return "Android nu a dat fișierul la citit (" + code.replace("internal:", "") + "). Se întâmplă când aplicația din care l-ai ales "
+            + "(Download, Fișiere, Drive, o aplicație de securitate) blochează sau întrerupe citirea. Încearcă: 1) alege fișierul din alt loc "
+            + "(ex. „Fișiere” › Download); 2) permite „Acces la toate fișierele” din ecranul Fișiere, ca Kira să-l citească direct de pe disc.";
     }
 
     /**
@@ -225,7 +267,7 @@ public final class FileScanner {
 
     private void analyzeContent(Uri uri, String name, long size, byte[] head, ContentRules.Matcher m, Verdict v) throws Exception {
 
-        String known = db.findHash(v.sha256);
+        String known = v.sha256 == null ? null : db.findHash(v.sha256);
         if (known != null) { v.add(Verdict.Level.MALWARE, 100, "Fișier identic cu un malware cunoscut: " + known); v.src(KiraDatabase.sourceName(db.hashSource(v.sha256))); }
 
         boolean isZip = head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4;

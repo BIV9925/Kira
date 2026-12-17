@@ -154,8 +154,13 @@ final class FileWatcher {
                     h.postDelayed(new Runnable() { @Override public void run() { if (f.isDirectory() && !f.getName().startsWith(".")) watchTree(f); } }, 1000);
                     return;
                 }
-                if (ignored(name)) return;
-                schedule(f, -1, 0);
+                if (ignored(name)) {
+                    // 2.1.6: a new download moved to the trash (".trashed-…") still exists: check it anyway
+                    if (ev == FileObserver.MOVED_TO && trashedCopy(name)) schedule(f, -1, 0, true);
+                    return;
+                }
+                // CLOSE_WRITE / MOVED_TO mean the file is complete: check it at once, before another app can move it
+                schedule(f, -1, 0, true);
             }
         };
         o.startWatching();
@@ -169,8 +174,25 @@ final class FileWatcher {
             || n.endsWith(".partial") || n.contains(".pending-") || n.contains(".trashed-") || n.endsWith(".nomedia");
     }
 
-    /** Waits until the file stops growing (downloads arrive in pieces), then scans it once. */
-    private void schedule(final File f, final long lastSize, final int attempt) {
+    /** A file Android moved to the trash: ".trashed-<time>-name" (it still exists until the trash is emptied). */
+    static boolean trashedCopy(String name) { return name.startsWith(".trashed-"); }
+
+    /** "Kira_EICAR_test.txt" from ".trashed-1734567890-Kira_EICAR_test.txt". */
+    static String originalName(String name) {
+        if (!trashedCopy(name)) return name;
+        String rest = name.substring(name.indexOf('-') + 1);
+        int dash = rest.indexOf('-');
+        return dash > 0 && rest.substring(0, dash).matches("\\d+") ? rest.substring(dash + 1) : rest;
+    }
+
+    private void schedule(final File f, final long lastSize, final int attempt) { schedule(f, lastSize, attempt, false); }
+
+    /**
+     * Waits until the file stops growing (downloads arrive in pieces), then scans it once.
+     * fast: the folder said the file is complete (closed after writing, or renamed into place), so the first
+     * check happens after 0.4 s instead of 2.5 s: a security app or a cleaner cannot remove it first as easily.
+     */
+    private void schedule(final File f, final long lastSize, final int attempt, final boolean fast) {
         Handler h = handler;
         if (h == null) return;
         if (attempt == 0) synchronized (this) { if (!inFlight.add(f.getAbsolutePath())) return; }
@@ -182,7 +204,8 @@ final class FileWatcher {
                     return;
                 }
                 long size = f.length();
-                if (size != lastSize && attempt < 20) { schedule(f, size, attempt + 1); return; }
+                boolean complete = fast && attempt == 0 && size > 0;
+                if (!complete && size != lastSize && attempt < 20) { schedule(f, size, attempt + 1, false); return; }
                 synchronized (FileWatcher.this) { inFlight.remove(f.getAbsolutePath()); }
                 final String key = f.getAbsolutePath() + "|" + size + "|" + f.lastModified();
                 synchronized (FileWatcher.this) {
@@ -193,11 +216,17 @@ final class FileWatcher {
                 }
                 Workers.WATCH.execute(new Runnable() { @Override public void run() { scan(f); } });
             }
-        }, attempt == 0 ? 2500 : 1500);
+        }, attempt == 0 ? (fast ? 400 : 2500) : 1500);
     }
 
     /** A new file disappeared before Kira could read it (deleted by another app, moved or renamed). */
     private void vanished(File f) {
+        // 2.1.6: moved to the trash or renamed by the system? Then the content still exists: check that copy.
+        final File copy = survivor(f);
+        if (copy != null) {
+            Workers.WATCH.execute(new Runnable() { @Override public void run() { scan(copy); } });
+            return;
+        }
         String p = f.getAbsolutePath();
         // Only for real downloads: messaging apps create and rename temporary files all the time.
         if (!(p.contains("/Download") || p.contains("/Bluetooth") || p.contains("/Documents"))) return;
@@ -208,27 +237,46 @@ final class FileWatcher {
         ScanEngine.changed();
     }
 
+    /** Finds the trashed copy of a file that just disappeared (same folder, same original name). */
+    static File survivor(File gone) {
+        File dir = gone.getParentFile();
+        if (dir == null) return null;
+        final String name = gone.getName();
+        File[] kids = dir.listFiles();
+        if (kids == null) return null;
+        File best = null;
+        for (File k : kids) {
+            String n = k.getName();
+            if (k.isFile() && trashedCopy(n) && originalName(n).equals(name) && System.currentTimeMillis() - k.lastModified() < 30 * 60 * 1000L
+                && (best == null || k.lastModified() > best.lastModified())) best = k;
+        }
+        return best;
+    }
+
     private void scan(File f) {
-        if (!f.isFile()) { vanished(f); return; }
+        if (!f.isFile()) { if (!trashedCopy(f.getName())) vanished(f); return; }
         try {
             FileScanner fs;
             synchronized (this) { if (scanner == null) scanner = new FileScanner(c); fs = scanner; }
-            Verdict v = fs.scanDocument(Uri.fromFile(f), f.getName(), f.length());
+            boolean trashed = trashedCopy(f.getName());
+            String shown = originalName(f.getName());
+            Verdict v = fs.scanDocument(Uri.fromFile(f), shown, f.length());
             if (v == null) {
-                if ("missing".equals(fs.lastError)) vanished(f);
+                if ("missing".equals(fs.lastError) && !trashed) vanished(f);
                 return;
             }
+            if (trashed) v.reasons.add("Fișierul fusese mutat la coș (" + f.getName() + ") imediat după descărcare; Kira l-a verificat totuși.");
             Prefs.of(c).edit().putInt("watch_count", Prefs.of(c).getInt("watch_count", 0) + 1)
-                .putString("watch_last", f.getName() + " · " + v.levelText()).apply();
+                .putString("watch_last", shown + " · " + v.levelText()).apply();
             if (v.level == Verdict.Level.CLEAN || v.level == Verdict.Level.ERROR) return;
             v.kind = "file";
             v.uri = Uri.fromFile(f).toString();
             v.detail = f.getParent() + "  ·  " + v.detail;
             FindingsStore.addFile(c, v);
-            History.add(c, History.AUTO, "Verificare automată: " + v.levelText() + " · " + f.getName(), ScanEngine.firstReason(v), ScanEngine.sourcesOf(v));
+            History.add(c, History.AUTO, "Verificare automată: " + v.levelText() + " · " + shown, ScanEngine.firstReason(v), ScanEngine.sourcesOf(v));
             ScanEngine.changed();
             if (v.isThreat()) Notifier.threat(c, f.getAbsolutePath().hashCode(),
-                (v.level == Verdict.Level.MALWARE ? "Fișier periculos: " : "Fișier suspect: ") + f.getName(),
+                (v.level == Verdict.Level.MALWARE ? "Fișier periculos: " : "Fișier suspect: ") + shown,
                 (v.reasons.isEmpty() ? "" : v.reasons.get(0) + " ") + "Atinge pentru carantină.", "files");
         } catch (Throwable ignored) {}
     }
