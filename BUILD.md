@@ -14,6 +14,11 @@ Pentru liste proaspete: `KIRA_REBUILD_DB=1 bash build-termux-debian.sh`.
 Pentru a include și semnăturile complete MalwareBazaar (sute de mii de hash-uri): `MB_AUTH_KEY=cheia_ta KIRA_REBUILD_DB=1 bash build-termux-debian.sh`.
 Poți adăuga semnături proprii în `tools/extra_hashes.txt` (`sha256 nume`) și `tools/extra_domains.txt`.
 
+Teste automate (doar JDK, fără SDK Android, fără internet, durează câteva secunde):
+```bash
+bash tools/tests/run-tests.sh
+```
+
 Alternativ, fără Gradle (aapt2 + javac + d8/dx + apksigner): `ANDROID_JAR=.../android-34/android.jar bash tools/build-without-gradle.sh`.
 
 

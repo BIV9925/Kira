@@ -148,6 +148,12 @@ public final class ContentRules {
         version = Integer.toHexString(literals.hashCode() * 31 + h);
     }
 
+    /** Test constructor: rules from a stream, no Android context. */
+    ContentRules(InputStream rulesFile) {
+        try { load(rulesFile); } catch (Exception ignored) {}
+        build();
+    }
+
     private void load(InputStream in) throws Exception {
         BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
         String line;

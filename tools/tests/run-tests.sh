@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Kira offline tests: link engine, message engine, risk score, file reading (EICAR).
+# Needs only a JDK (javac/java). No Android SDK, no internet, no libraries.
+# Usage, from the Kira folder:  bash tools/tests/run-tests.sh
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+SRC="$ROOT/app/src/main/java/com/kira/mobile"
+OUT="$(mktemp -d)"
+trap 'rm -rf "$OUT"' EXIT
+javac -encoding UTF-8 -nowarn -d "$OUT" \
+  $(find "$ROOT/tools/tests/stubs" -name '*.java') \
+  "$SRC/LinkAnalyzer.java" "$SRC/Verdict.java" "$SRC/TolerantInputStream.java" "$SRC/StreamFeeder.java" "$SRC/ContentRules.java" \
+  "$ROOT/tools/tests/src/com/kira/mobile/KiraTests.java"
+java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$OUT" com.kira.mobile.KiraTests "$ROOT/app/src/main/assets"
