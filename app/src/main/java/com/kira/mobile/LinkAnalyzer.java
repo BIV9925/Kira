@@ -492,7 +492,7 @@ public final class LinkAnalyzer {
     }
 
     private static java.net.HttpURLConnection open(String url, String method) throws Exception {
-        java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+        java.net.HttpURLConnection c = NetLog.open(url, "Află destinația unui link scurt (pas cu pas)", "doar adresa linkului, ca un browser");
         c.setInstanceFollowRedirects(false);
         c.setRequestMethod(method);
         c.setConnectTimeout(6000); c.setReadTimeout(6000);

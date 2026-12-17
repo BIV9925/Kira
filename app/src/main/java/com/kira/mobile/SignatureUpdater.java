@@ -224,7 +224,7 @@ public final class SignatureUpdater {
     }
 
     private static HttpURLConnection open(String url) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        HttpURLConnection c = NetLog.open(url, "Actualizare liste de semnături / site-uri periculoase", "nimic despre tine: se descarcă lista întreagă" + (url.contains("abuse.ch") ? " (cu cheia ta abuse.ch)" : ""));
         c.setConnectTimeout(20000); c.setReadTimeout(60000);
         c.setRequestProperty("User-Agent", "Kira-Updater");
         c.setUseCaches(false);

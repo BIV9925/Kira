@@ -47,7 +47,7 @@ final class VirusTotal {
     }
 
     private static Result query(String key, String sha) throws Exception {
-        HttpURLConnection c = (HttpURLConnection) new URL("https://www.virustotal.com/api/v3/files/" + sha).openConnection();
+        HttpURLConnection c = NetLog.open("https://www.virustotal.com/api/v3/files/" + sha, "VirusTotal (la cererea ta)", "doar amprenta SHA-256 a fișierului + cheia ta; NU fișierul");
         c.setConnectTimeout(8000); c.setReadTimeout(8000);
         c.setRequestProperty("x-apikey", key);
         c.setRequestProperty("Accept", "application/json");
