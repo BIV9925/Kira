@@ -26,4 +26,8 @@ public final class Prefs {
     public static boolean dailyScan(Context c) { return of(c).getBoolean("daily_scan", true); }
     public static boolean filterAdult(Context c) { return of(c).getBoolean("filter_adult", false); }
     public static boolean filterGambling(Context c) { return of(c).getBoolean("filter_gambling", false); }
+    /** 2.6.0 Kira Pro: complete reports (all permissions, trackers, network, AI score, hashes, export). Free, off by default. */
+    public static boolean pro(Context c) { return of(c).getBoolean("pro_mode", false); }
+    /** 2.6.0 Pro: the web filter also notes which app looked up which domain (kept only on the phone). Needs explicit consent. */
+    public static boolean dnsPerApp(Context c) { return of(c).getBoolean("dns_per_app", false); }
 }

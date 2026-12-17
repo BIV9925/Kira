@@ -250,6 +250,13 @@ public final class MessageEngine {
             else if (mr.probability >= model.attention || (shortText && mr.probability >= model.suspect))
                 signs.add(new Sign("modelul AI offline găsește asemănări cu mesajele de fraudă (" + pct + "%)", 25, false, null));
         }
+        // 2.6.0: one plain line that shows what the AI model contributed (also when it found nothing)
+        if (mr != null && mr.used) {
+            int pct = Math.round(mr.probability * 100);
+            v.aiNote = mr.probability >= model.suspect ? "🤖 Analiza AI: seamănă puternic cu mesajele de fraudă și spam (" + pct + "%)"
+                : mr.probability >= model.attention ? "🤖 Analiza AI: are asemănări cu mesajele de fraudă (" + pct + "%)"
+                : "🤖 Analiza AI: nu seamănă cu fraudele cunoscute (" + pct + "% asemănare)";
+        } else if (mr != null) v.aiNote = "🤖 Analiza AI: modelul știe doar română și engleză; aici au lucrat doar regulile.";
         boolean anyReal = !signs.isEmpty();
         for (Rule r : rules.values()) if (r.weak) evaluate(r, t, a, linkCount, groups, signs, anyReal);
 
@@ -290,6 +297,8 @@ public final class MessageEngine {
         v.level = lvl;
         v.reasons.add((lvl == Verdict.Level.SUSPICIOUS ? "Mesajul are tiparul unei înșelătorii: " : "Semne de atenție în text: ") + list + ".");
         if (!cats.isEmpty()) v.category = join(cats);
+        if (!cats.isEmpty() && mr != null && mr.used && mr.probability >= model.attention)
+            v.aiNote = "🤖 Analiza AI: seamănă cu fraudele de tip „" + join(cats) + "” (" + Math.round(mr.probability * 100) + "%)";
         if (protective && !strong) v.reasons.add("Mesajul conține și un avertisment de tipul „nu divulga codul”, ceea ce apare des în mesajele reale.");
         if (strong || lvl == Verdict.Level.SUSPICIOUS)
             v.reasons.add("Băncile, poliția, firmele de curierat, Apple, Microsoft și WhatsApp nu cer niciodată prin mesaj coduri, PIN, date de card, "

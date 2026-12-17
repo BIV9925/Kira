@@ -73,4 +73,19 @@ final class Notifier {
             .build();
         try { nm.notify(id, n); } catch (SecurityException ignored) { /* notifications not allowed */ }
     }
+
+    /** 2.6.0: urgent notification on the threats channel that runs the given intent (e.g. uninstall a malware app). */
+    static void threatAction(Context c, int id, String title, String text, Intent action) {
+        ensureChannels(c);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        PendingIntent pi = PendingIntent.getActivity(c, id, action, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(c, CH_THREATS)
+            .setSmallIcon(R.drawable.ic_stat_shield).setContentTitle(title).setContentText(text)
+            .setStyle(new Notification.BigTextStyle().bigText(text))
+            .setContentIntent(pi).setAutoCancel(true).setCategory(Notification.CATEGORY_ERROR)
+            .addAction(new Notification.Action.Builder(null, "Dezinstalează", pi).build())
+            .build();
+        try { nm.notify(id, n); } catch (SecurityException ignored) {}
+    }
 }

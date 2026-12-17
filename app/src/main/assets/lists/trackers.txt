@@ -1,0 +1,111 @@
+# Kira – lista urmăritorilor (SDK-uri de reclame, analiză, profilare) găsiți în codul aplicațiilor.
+# Lista este scrisă de Kira (nume publice de pachete Java și domenii ale firmelor), nu este copiată din altă bază de date.
+# Ideea (căutarea după numele pachetelor din classes.dex) e cea a proiectului Exodus Privacy (exodus-privacy.eu.org).
+# Format:  Nume | categorie | prefixe de pachet (separate prin virgulă) | domenii (separate prin virgulă)
+# Categorii: reclame, profilare, analiză, înregistrare ecran, raportare erori, locație, social, identificare
+# Un prefix se potrivește doar pe segmente întregi: com.facebook.ads prinde com.facebook.ads.X, nu com.facebook.adsmanager.
+
+Google AdMob | reclame | com.google.android.gms.ads, com.google.ads | googleads.g.doubleclick.net, pagead2.googlesyndication.com, admob.com, googleadservices.com, googlesyndication.com
+Google DoubleClick | reclame | com.google.android.gms.ads.doubleclick | doubleclick.net, adservice.google.com
+Google IMA (reclame video) | reclame | com.google.ads.interactivemedia | imasdk.googleapis.com
+Facebook Audience Network | reclame | com.facebook.ads | an.facebook.com
+AppLovin | reclame | com.applovin | applovin.com, applvn.com
+Unity Ads | reclame | com.unity3d.ads, com.unity3d.services | unityads.unity3d.com
+ironSource | reclame | com.ironsource, com.supersonicads | ironsrc.com, ironsrc.mobi, supersonicads.com
+Vungle / Liftoff | reclame | com.vungle, io.liftoff | vungle.com, liftoff.io
+AdColony | reclame | com.adcolony | adcolony.com
+Chartboost | reclame | com.chartboost | chartboost.com
+InMobi | reclame | com.inmobi | inmobi.com
+Mintegral | reclame | com.mbridge.msdk, com.mintegral.msdk, com.mobvista | mintegral.com, rayjump.com, mtgglobals.com
+Pangle (ByteDance) | reclame | com.bytedance.sdk.openadsdk | pangle.io, pangleglobal.com
+Yandex Mobile Ads | reclame | com.yandex.mobile.ads | an.yandex.ru, adfox.ru
+Amazon Ads | reclame | com.amazon.device.ads | amazon-adsystem.com
+Smaato | reclame | com.smaato | smaato.net
+Start.io (StartApp) | reclame | com.startapp | startappservice.com, start.io
+Digital Turbine (Fyber) | reclame | com.fyber, com.inneractive | fyber.com, inner-active.mobi
+Tapjoy | reclame | com.tapjoy | tapjoy.com
+MoPub | reclame | com.mopub | mopub.com
+Ogury | reclame | io.presage, co.ogury | ogury.co, presage.io
+Criteo | reclame | com.criteo | criteo.com, criteo.net
+Taboola | reclame | com.taboola | taboola.com
+Outbrain | reclame | com.outbrain | outbrain.com
+PubMatic | reclame | com.pubmatic | pubmatic.com
+Xandr (AppNexus) | reclame | com.appnexus | adnxs.com
+Moloco | reclame | com.moloco | moloco.com
+BidMachine | reclame | io.bidmachine | bidmachine.io
+HyprMX | reclame | com.hyprmx | hyprmx.com
+Verve (PubNative) | reclame | net.pubnative | pubnative.net
+Appodeal | reclame | com.appodeal | appodeal.com
+Kidoz | reclame | com.kidoz | kidoz.net
+adjoe | reclame | io.adjoe | adjoe.io
+Huawei Ads | reclame | com.huawei.hms.ads | 
+Heyzap | reclame | com.heyzap | heyzap.com
+Millennial Media | reclame | com.millennialmedia | 
+Google Firebase Analytics | analiză | com.google.firebase.analytics, com.google.android.gms.measurement | app-measurement.com, firebase-analytics.com
+Google Analytics | analiză | com.google.android.gms.analytics, com.google.analytics | google-analytics.com, ssl.google-analytics.com
+Google Tag Manager | analiză | com.google.android.gms.tagmanager | googletagmanager.com
+Facebook Analytics (App Events) | profilare | com.facebook.appevents | graph.facebook.com
+Facebook Login | social | com.facebook.login | 
+Facebook Share | social | com.facebook.share | 
+AppsFlyer | profilare | com.appsflyer | appsflyer.com, appsflyersdk.com
+Adjust | profilare | com.adjust.sdk | adjust.com, adjust.net.in, adjust.world
+Branch | profilare | io.branch | branch.io, app.link
+Kochava | profilare | com.kochava | kochava.com
+Singular | profilare | com.singular.sdk | singular.net, sng.link
+Tenjin | profilare | com.tenjin | tenjin.io, tenjin.com
+Airbridge | profilare | io.airbridge | airbridge.io
+Braze (Appboy) | profilare | com.appboy, com.braze | braze.com, appboy.com, braze.eu
+CleverTap | profilare | com.clevertap | clevertap.com, wzrkt.com
+OneSignal | profilare | com.onesignal | onesignal.com
+Batch | profilare | com.batch.android | batch.com
+Leanplum | profilare | com.leanplum | leanplum.com
+MoEngage | profilare | com.moengage | moengage.com
+Airship | profilare | com.urbanairship | urbanairship.com, airship.com
+Pushwoosh | profilare | com.pushwoosh | pushwoosh.com
+Iterable | profilare | com.iterable | iterable.com
+Insider | profilare | com.useinsider | useinsider.com
+OneAudience | profilare | com.oneaudience | oneaudience.com
+JPush | profilare | cn.jpush | jpush.cn
+Getui | profilare | com.igexin | getui.com, igexin.com
+Amplitude | analiză | com.amplitude | amplitude.com
+Mixpanel | analiză | com.mixpanel | mixpanel.com
+Segment | analiză | com.segment.analytics | segment.io, segment.com
+Localytics | analiză | com.localytics | localytics.com
+Yandex AppMetrica | analiză | com.yandex.metrica, io.appmetrica | appmetrica.yandex.net, appmetrica.yandex.com, mc.yandex.ru
+Microsoft App Center | analiză | com.microsoft.appcenter | appcenter.ms
+Flurry | analiză | com.flurry | flurry.com
+Heap | analiză | com.heapanalytics, io.heap | heapanalytics.com
+New Relic | analiză | com.newrelic.agent | newrelic.com, nr-data.net
+Dynatrace | analiză | com.dynatrace | dynatrace.com
+AppDynamics | analiză | com.appdynamics | appdynamics.com
+Datadog | analiză | com.datadog | datadoghq.com, datadoghq.eu
+Countly | analiză | ly.count.android | count.ly
+Matomo | analiză | org.matomo.sdk | 
+Huawei Analytics | analiză | com.huawei.hms.analytics | 
+comScore | analiză | com.comscore | scorecardresearch.com
+Nielsen | analiză | com.nielsen | imrworldwide.com
+Adobe Analytics | analiză | com.adobe.marketing.mobile, com.adobe.mobile | omtrdc.net, demdex.net
+Pendo | analiză | sdk.pendo.io | pendo.io
+Optimizely | analiză | com.optimizely | optimizely.com
+Umeng | analiză | com.umeng | umeng.com, umengcloud.com
+Baidu Mobile Stat | analiză | com.baidu.mobstat | 
+Microsoft Clarity | înregistrare ecran | com.microsoft.clarity | clarity.ms
+Smartlook | înregistrare ecran | com.smartlook | smartlook.com
+UXCam | înregistrare ecran | com.uxcam | uxcam.com
+FullStory | înregistrare ecran | com.fullstory | fullstory.com
+Google Firebase Crashlytics | raportare erori | com.google.firebase.crashlytics, com.crashlytics | crashlytics.com
+Sentry | raportare erori | io.sentry | sentry.io
+Bugsnag | raportare erori | com.bugsnag | bugsnag.com
+Instabug | raportare erori | com.instabug | instabug.com
+Embrace | raportare erori | io.embrace | embrace.io
+Tencent Bugly | raportare erori | com.tencent.bugly | bugly.qq.com
+ACRA | raportare erori | org.acra | 
+Foursquare (locație) | locație | com.foursquare | foursquare.com
+Radar | locație | io.radar | radar.io
+Huq | locație | io.huq | huq.io
+Cuebiq | locație | com.cuebiq | cuebiq.com
+X-Mode | locație | io.xmode | xmode.io
+Teemo (Databerries) | locație | com.databerries, com.geolocsdk | 
+Twitter Kit | social | com.twitter.sdk | 
+VK SDK | social | com.vk.sdk, com.vk.api.sdk | 
+Google ID de publicitate | identificare | com.google.android.gms.ads.identifier | 

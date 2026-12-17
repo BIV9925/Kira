@@ -16,6 +16,8 @@ public final class Verdict {
     public boolean limited;          // scan could not read everything
     public String capabilities;
     public String redirectTo;        // links: destination hidden in a parameter
+    /** 2.6.0 links: domain that may be blocked in the web filter (dangerous, not shared hosting / official). Not stored. */
+    public String blockHost;
     public boolean shortened;        // links: known URL shortener      // informational only, never counted as risk
 
     /** Links: "malware" (confirmed by a list), "phishing", "suspect", "http" (only unencrypted) or "". */
@@ -42,6 +44,42 @@ public final class Verdict {
     public String kind = "";         // "app" | "file" | "link"
     public String uri;               // file findings: where the file is
 
+    // ---- 2.6.0: simple view (plain verdict, compact rows, details on tap) and Kira Pro
+
+    /** One compact row: icon + title + short state on the right; {@link #detail} opens when tapped. */
+    public static final class Item {
+        public String icon = "•", title = "", state = "", detail;
+        /** 0 = ok/neutral, 1 = info, 2 = warning, 3 = danger. */
+        public int tone;
+        /** The permission is granted / the service is active (shown first, in normal text colour). */
+        public boolean on;
+        public Item() {}
+        public Item(String icon, String title, String state, String detail, int tone, boolean on) {
+            this.icon = icon; this.title = title; this.state = state; this.detail = detail; this.tone = tone; this.on = on;
+        }
+        org.json.JSONObject json() {
+            org.json.JSONObject o = new org.json.JSONObject();
+            try { o.put("i", icon); o.put("t", title); o.put("s", state); if (detail != null) o.put("d", detail); o.put("o", tone); o.put("on", on); } catch (Exception ignored) {}
+            return o;
+        }
+        static Item of(org.json.JSONObject o) {
+            return new Item(o.optString("i", "•"), o.optString("t"), o.optString("s"), o.isNull("d") ? null : o.optString("d", null), o.optInt("o"), o.optBoolean("on"));
+        }
+    }
+    /** Apps: one row per sensitive permission (granted first). */
+    public final List<Item> items = new ArrayList<Item>();
+    /** Short plain lines shown under the verdict (privacy: trackers, unusual permissions). */
+    public final List<Item> notes = new ArrayList<Item>();
+    /** Plain verdict written by the engine (else {@link #plainHeadline()} builds one). */
+    public String headline;
+    /** Messages: what the offline AI model said, e.g. "🤖 Analiza AI: seamănă cu mesajele de fraudă (87%)". */
+    public String aiNote;
+    /** Apps: guessed type ("o lanternă"), tracker names ("AppsFlyer|profilare"). */
+    public String appType;
+    public final List<String> trackers = new ArrayList<String>();
+    /** Kira Pro: extra technical sections ("## Titlu" lines start a section). Shown in the Pro report and exported. */
+    public String pro;
+
     public org.json.JSONObject toJson() {
         org.json.JSONObject o = new org.json.JSONObject();
         try {
@@ -50,6 +88,13 @@ public final class Verdict {
             o.put("k", kind); o.put("src", new org.json.JSONArray(sources)); o.put("tier", tier); o.put("u", uri); o.put("lim", limited);
             o.put("cs", combinedScore); if (certainty != null) o.put("cert", certainty);
             o.put("st", status.name()); o.put("conf", confirmed); if (category != null) o.put("cat", category);
+            if (!items.isEmpty()) { org.json.JSONArray a = new org.json.JSONArray(); for (Item i : items) a.put(i.json()); o.put("it", a); }
+            if (!notes.isEmpty()) { org.json.JSONArray a = new org.json.JSONArray(); for (Item i : notes) a.put(i.json()); o.put("nt", a); }
+            if (headline != null) o.put("hl", headline);
+            if (aiNote != null) o.put("ai", aiNote);
+            if (appType != null) o.put("ty", appType);
+            if (!trackers.isEmpty()) o.put("tr", new org.json.JSONArray(trackers));
+            if (pro != null) o.put("pro", pro);
         } catch (Exception ignored) {}
         return o;
     }
@@ -69,6 +114,16 @@ public final class Verdict {
         if (sa != null) for (int i = 0; i < sa.length(); i++) v.sources.add(sa.optString(i));
         org.json.JSONArray r = o.optJSONArray("r");
         if (r != null) for (int i = 0; i < r.length(); i++) v.reasons.add(r.optString(i));
+        org.json.JSONArray it = o.optJSONArray("it");
+        if (it != null) for (int i = 0; i < it.length(); i++) { org.json.JSONObject x = it.optJSONObject(i); if (x != null) v.items.add(Item.of(x)); }
+        org.json.JSONArray nt = o.optJSONArray("nt");
+        if (nt != null) for (int i = 0; i < nt.length(); i++) { org.json.JSONObject x = nt.optJSONObject(i); if (x != null) v.notes.add(Item.of(x)); }
+        v.headline = o.isNull("hl") ? null : o.optString("hl", null);
+        v.aiNote = o.isNull("ai") ? null : o.optString("ai", null);
+        v.appType = o.isNull("ty") ? null : o.optString("ty", null);
+        org.json.JSONArray tr = o.optJSONArray("tr");
+        if (tr != null) for (int i = 0; i < tr.length(); i++) v.trackers.add(tr.optString(i));
+        v.pro = o.isNull("pro") ? null : o.optString("pro", null);
         return v;
     }
 
@@ -145,6 +200,7 @@ public final class Verdict {
         b.append("\n\nVerdict: ").append(levelText()).append("  (risc ").append(riskScore).append("/100")
             .append(combinedScore && level != Level.ERROR ? " · " + band(riskScore) : "").append(")");
         if (certainty != null && level != Level.CLEAN && level != Level.ERROR) b.append("\nCertitudine: ").append(certainty);
+        if (aiNote != null) b.append("\n").append(aiNote);
         if (sha256 != null) b.append("\nSHA-256: ").append(sha256);
         if (!reasons.isEmpty()) {
             b.append("\n");
@@ -162,5 +218,56 @@ public final class Verdict {
         else if (status == Status.UNSCANNABLE) b.append("\n\n(Nu a putut fi analizat. Lipsa unei detecții NU înseamnă că e curat.)");
         else if (limited || status == Status.PARTIAL) b.append("\n\n(Analiză parțială: o parte din conținut nu a putut fi citită sau verificată. Ce nu s-a verificat nu este declarat curat.)");
         return b.toString();
+    }
+
+    // ------------------------------------------------------------------ 2.6.0 plain language
+
+    /** The verdict in plain words, for people who do not want details ("Pare în regulă", "Link periculos – nu-l deschide"). */
+    public String plainHeadline() {
+        if (headline != null) return headline;
+        String lt = levelText();
+        boolean app = "app".equals(kind), link = "link".equals(kind), msg = "message".equals(kind);
+        switch (level) {
+            case MALWARE:
+                if (link) return "Link periculos – nu-l deschide";
+                return confirmed ? "Periculos: malware confirmat" : "Periculos: pare malware";
+            case SUSPICIOUS:
+                if (link) return "Link suspect – nu-l deschide";
+                if (msg) return "Pare o înșelătorie";
+                return app ? "Suspectă – verifică dacă ai nevoie de ea" : "Suspect – nu-l deschide";
+            case ERROR: return "Nu am putut verifica";
+            default: break;
+        }
+        if (!"Curat".equals(lt) && !"Atenție".equals(lt) && !"Nu am găsit semne clare".equals(lt)) return lt;   // partial, corrupt…
+        if (level == Level.INFO) return link ? "Atenție la acest link" : msg ? "Atenție la acest mesaj" : app ? "Atenție" : "Atenție la acest fișier";
+        return link ? "Linkul pare în regulă" : msg ? "Nu am găsit semne de înșelătorie" : app ? "Pare în regulă" : "Fișierul pare curat";
+    }
+
+    /**
+     * 2.6.0: Kira isolates a file on its own only when the malware is CONFIRMED by an exact signature (known malware hash,
+     * malware certificate/package, the EICAR test file): never for "Suspect" or for Kira's own estimates, which can be wrong.
+     */
+    public boolean autoIsolate() {
+        return level == Level.MALWARE && confirmed;
+    }
+
+    /** One short sentence that says why (the first sentence of the strongest reason). */
+    public String plainSummary() {
+        if (reasons.isEmpty()) return level == Level.CLEAN ? "Nu s-a găsit nicio semnătură sau comportament periculos cunoscut." : "";
+        return firstSentence(reasons.get(0), 170);
+    }
+
+    /** First sentence of a text, cut at a word boundary when longer than max. */
+    public static String firstSentence(String s, int max) {
+        if (s == null) return "";
+        int end = -1;
+        for (int i = 0; i < s.length() - 1; i++) {
+            char c = s.charAt(i);
+            if ((c == '.' || c == '!' || c == '?') && s.charAt(i + 1) == ' ' && i > 25) { end = i + 1; break; }
+        }
+        String f = end > 0 ? s.substring(0, end) : s;
+        if (f.length() <= max) return f;
+        int sp = f.lastIndexOf(' ', max - 1);
+        return f.substring(0, sp > max / 2 ? sp : max - 1) + "…";
     }
 }

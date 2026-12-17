@@ -491,6 +491,11 @@ public final class LinkAnalyzer {
         else if (v.isThreat()) { v.tier = "suspect"; label = "Adresă suspectă"; }
         else if ("http".equals(u.scheme) && v.riskScore <= 5) v.tier = "http";
         if (label != null && depth == 0 && !v.reasons.isEmpty()) v.reasons.set(0, label + ". " + v.reasons.get(0));
+        v.kind = "link";
+        // 2.6.0: a dangerous or suspect site can be blocked in Kira's web filter. Never a shared host (Google Cloud, GitHub…),
+        // an official domain, a link shortener or a bare IP: blocking those would break good sites too.
+        if (!noDomain && cloud == null && !official && !isShortener(host)
+            && v.isThreat()) v.blockHost = host;   // automatic only for MALWARE (AutoQuarantine.linkFound); "Suspect" gets a button
         return v;
     }
 

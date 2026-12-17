@@ -272,10 +272,11 @@ final class FileWatcher {
             v.kind = "file";
             v.uri = Uri.fromFile(f).toString();
             v.detail = f.getParent() + "  ·  " + v.detail;
+            int iso = AutoQuarantine.fileFound(c, v, Uri.fromFile(f), true);   // 2.6.0: confirmed malware is isolated at once
             FindingsStore.addFile(c, v);
             History.add(c, History.AUTO, "Verificare automată: " + v.levelText() + " · " + shown, ScanEngine.firstReason(v), ScanEngine.sourcesOf(v));
             ScanEngine.changed();
-            if (v.isThreat()) Notifier.threat(c, f.getAbsolutePath().hashCode(),
+            if (v.isThreat() && iso == AutoQuarantine.NONE) Notifier.threat(c, f.getAbsolutePath().hashCode(),
                 (v.level == Verdict.Level.MALWARE ? "Fișier periculos: " : "Fișier suspect: ") + shown,
                 (v.reasons.isEmpty() ? "" : v.reasons.get(0) + " ") + "Atinge pentru carantină.", "files");
         } catch (Throwable ignored) {}

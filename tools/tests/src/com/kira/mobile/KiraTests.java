@@ -42,6 +42,7 @@ public final class KiraTests {
         ownCode(assets, new File(args[1]));
         textModel(assets, new File(args[1]));
         cases250();
+        cases260(assets, new File(args[1]));
 
         System.out.println();
         System.out.println(passed + " teste trecute, " + failed + " picate.");
@@ -865,6 +866,163 @@ public final class KiraTests {
         YaraLite.Scanner ys = yara.newScanner(); ys.feed(all, all.length);
         for (YaraLite.Rule r : ys.matches(all.length, new byte[0], 0)) hits.add("Y:" + r.name);
         check(hits.isEmpty(), "codul Kira (textele din classes.dex) nu declanșează nicio regulă" + (hits.isEmpty() ? "" : ": " + hits));
+    }
+
+    // ------------------------------------------------------------------ 2.6.0: trackers, unjustified permissions, simple view, auto-protection
+
+    /** Minimal dex file: header + string table + type table (all that TrackerDetector reads). */
+    static byte[] fakeDex(String... descriptors) {
+        int n = descriptors.length;
+        int stringsOff = 0x70, typesOff = stringsOff + 4 * n, dataOff = typesOff + 4 * n;
+        java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
+        int[] offs = new int[n];
+        for (int i = 0; i < n; i++) {
+            offs[i] = dataOff + data.size();
+            byte[] b = descriptors[i].getBytes(StandardCharsets.US_ASCII);
+            int len = b.length;                       // uleb128 length (1-2 bytes is enough here)
+            if (len < 128) data.write(len); else { data.write((len & 0x7f) | 0x80); data.write(len >> 7); }
+            data.write(b, 0, b.length); data.write(0);
+        }
+        byte[] out = new byte[dataOff + data.size()];
+        byte[] magic = "dex\n035\0".getBytes(StandardCharsets.US_ASCII);
+        System.arraycopy(magic, 0, out, 0, 8);
+        putInt(out, 0x38, n); putInt(out, 0x3C, stringsOff); putInt(out, 0x40, n); putInt(out, 0x44, typesOff);
+        for (int i = 0; i < n; i++) { putInt(out, stringsOff + 4 * i, offs[i]); putInt(out, typesOff + 4 * i, i); }
+        System.arraycopy(data.toByteArray(), 0, out, dataOff, data.size());
+        return out;
+    }
+
+    static void putInt(byte[] b, int o, int v) { b[o] = (byte) v; b[o + 1] = (byte) (v >> 8); b[o + 2] = (byte) (v >> 16); b[o + 3] = (byte) (v >> 24); }
+
+    static boolean hasTracker(TrackerDetector.Result r, String name) { for (TrackerDetector.Tracker t : r.found) if (t.name.equals(name)) return true; return false; }
+
+    static PermissionAudit.Input app(String pkg, String label, String... perms) {
+        PermissionAudit.Input in = new PermissionAudit.Input();
+        in.packageName = pkg; in.label = label;
+        for (String p : perms) in.requested.add(p.contains(".") ? p : "android.permission." + p);
+        return in;
+    }
+
+    static void cases260(File assets, File root) throws Exception {
+        // ---- trackers
+        TrackerDetector td;
+        try (InputStream in = new FileInputStream(new File(assets, "lists/trackers.txt"))) { td = new TrackerDetector(in); }
+        check(td.size() >= 80, "2.6.0: lista de urmăritori are " + td.size() + " firme");
+        byte[] dex = fakeDex("Lcom/appsflyer/AppsFlyerLib;", "Lcom/google/android/gms/ads/AdView;", "Lcom/facebook/appevents/AppEventsLogger;",
+            "Lcom/google/firebase/analytics/FirebaseAnalytics;", "Lcom/facebook/react/ReactActivity;", "Lcom/appsflyerx/Foo;",
+            "Lcom/google/android/gms/common/api/Api;", "[Lcom/applovin/Foo;", "I", "Lorg/example/MainActivity;");
+        TrackerDetector.Result r = td.scanDex(dex);
+        check(r.classes == 8, "2.6.0: dex citit: 8 clase (fără tablouri și tipuri primitive), primit " + r.classes);
+        check(hasTracker(r, "AppsFlyer") && hasTracker(r, "Google AdMob") && hasTracker(r, "Facebook Analytics (App Events)")
+            && hasTracker(r, "Google Firebase Analytics"), "2.6.0: urmăritori găsiți: AppsFlyer, AdMob, Facebook, Firebase " + r.found);
+        check(r.found.size() == 4, "2.6.0: React Native (com.facebook.react), com.appsflyerx, Google Play Services și tablourile nu sunt urmăritori " + r.found);
+        check(r.has("reclame") && r.has("profilare"), "2.6.0: categoriile reclame + profilare");
+        check("com.appsflyer.AppsFlyerLib".equals(r.evidence.get("AppsFlyer")), "2.6.0: dovada (clasa găsită) e păstrată pentru Raportul Pro");
+        TrackerDetector.Result id = td.scanDex(fakeDex("Lcom/google/android/gms/ads/identifier/AdvertisingIdClient;"));
+        check(id.found.size() == 1 && hasTracker(id, "Google ID de publicitate"), "2.6.0: prefixul cel mai lung câștigă (ID de publicitate, nu AdMob)");
+        check(TrackerDetector.dexClassNames("nu e dex".getBytes(StandardCharsets.US_ASCII)) == null, "2.6.0: un fișier care nu e dex e refuzat");
+        byte[] broken = fakeDex("Lcom/appsflyer/A;"); putInt(broken, 0x44, 1 << 30);
+        check(TrackerDetector.dexClassNames(broken) == null, "2.6.0: dex stricat (tabel în afara fișierului) e refuzat fără excepții");
+        check(td.forDomain("t.appsflyer.com") != null && "AppsFlyer".equals(td.forDomain("t.appsflyer.com").name), "2.6.0: domeniu → firmă (t.appsflyer.com → AppsFlyer)");
+        check(td.forDomain("appsflyer.com.evil.ro") == null && td.forDomain("example.com") == null, "2.6.0: domenii care doar conțin numele nu sunt atribuite");
+        // an APK with two dex files
+        File apk = File.createTempFile("kira-trk", ".apk");
+        try (java.util.zip.ZipOutputStream z = new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(apk))) {
+            z.putNextEntry(new java.util.zip.ZipEntry("classes.dex")); z.write(fakeDex("Lcom/example/Main;")); z.closeEntry();
+            z.putNextEntry(new java.util.zip.ZipEntry("classes2.dex")); z.write(fakeDex("Lcom/applovin/sdk/AppLovinSdk;")); z.closeEntry();
+            z.putNextEntry(new java.util.zip.ZipEntry("assets/classes.dex")); z.write(fakeDex("Lcom/unity3d/ads/UnityAds;")); z.closeEntry();
+        }
+        TrackerDetector.Result ar = td.scanApk(apk);
+        check(ar.dexFiles == 2 && hasTracker(ar, "AppLovin") && !hasTracker(ar, "Unity Ads"), "2.6.0: APK: se citesc classes*.dex din rădăcină (nu fișiere din assets) " + ar.found);
+        apk.delete();
+        File real = new File(root, "apk");
+        File[] apks = real.listFiles();
+        if (apks != null) for (File f : apks) if (f.getName().endsWith(".apk")) {
+            TrackerDetector.Result kr = td.scanApk(f);
+            check(kr.dexFiles >= 1 && kr.classes > 100 && kr.found.isEmpty() && !kr.limited,
+                "2.6.0: dex real (" + f.getName() + "): " + kr.classes + " clase citite, niciun urmăritor în Kira");
+            break;
+        }
+
+        // ---- unjustified permissions (type of app + AI model)
+        PermissionAudit pa;
+        try (InputStream t = new FileInputStream(new File(assets, "rules/app_types.txt")); InputStream m = new FileInputStream(new File(assets, "ml/kira_perm.txt"))) {
+            pa = new PermissionAudit(t, m);
+        }
+        check(pa.hasModel() && pa.accuracy > 0.9f && pa.attention > 0 && pa.high > pa.attention, "2.6.0: modelul de permisiuni se încarcă (acuratețe măsurată " + pa.accuracy + ")");
+        check(pa.typeCount() >= 30, "2.6.0: " + pa.typeCount() + " tipuri de aplicații");
+        PermissionAudit.Report lamp = pa.audit(app("com.super.flashlight", "Super Lanternă", "CAMERA", "READ_SMS", "SEND_SMS", "READ_CONTACTS", "INTERNET"));
+        check(lamp.type != null && "flashlight".equals(lamp.type.id) && lamp.level == 2 && lamp.unusualGroups().contains("SMS") && lamp.unusualGroups().contains("contacte"),
+            "2.6.0: lanternă care cere SMS și contacte → neobișnuit (nivel 2) " + lamp.unusualGroups());
+        boolean camOk = true; for (PermissionAudit.Row row : lamp.unusual) if ("camera".equals(row.perm.group)) camOk = false;
+        check(camOk, "2.6.0: camera e normală pentru o lanternă (blițul)");
+        PermissionAudit.Report fmk = pa.audit(app("org.findmykids.app", "Findmykids", "READ_CONTACTS", "RECORD_AUDIO", "CAMERA", "ACCESS_FINE_LOCATION",
+            "ACCESS_BACKGROUND_LOCATION", "SYSTEM_ALERT_WINDOW", "READ_PHONE_STATE", "QUERY_ALL_PACKAGES"));
+        check(fmk.type != null && "parental".equals(fmk.type.id) && fmk.level == 0, "2.6.0: Findmykids = control parental, permisiunile se potrivesc");
+        check(fmk.rows.size() == 8, "2.6.0: Findmykids: 8 rânduri scurte, câte unul pe permisiune sensibilă");
+        PermissionAudit.Report wa = pa.audit(app("com.whatsapp", "WhatsApp", "READ_CONTACTS", "RECORD_AUDIO", "CAMERA", "READ_SMS", "RECEIVE_SMS", "ACCESS_FINE_LOCATION"));
+        check(wa.type != null && "messaging".equals(wa.type.id) && wa.level == 0, "2.6.0: WhatsApp cu contacte, microfon, SMS → normal pentru mesagerie");
+        PermissionAudit.Report hh = pa.audit(app("com.huawei.health", "Sănătate", "READ_SMS", "READ_CALL_LOG", "READ_CONTACTS", "ACCESS_FINE_LOCATION", "BODY_SENSORS"));
+        check(hh.type != null && "fitness".equals(hh.type.id) && hh.level == 0, "2.6.0: Huawei Health (SMS și apeluri pentru ceas) nu e semnalat (fals pozitiv vechi)");
+        PermissionAudit.Input vp = app("com.xyz.player", "Video Player HD", "READ_SMS", "RECEIVE_SMS", "SEND_SMS", "READ_PHONE_STATE");
+        check(pa.audit(vp).level == 1, "2.6.0: player video cu SMS cerute dar nepermise → doar notă (nivel 1)");
+        vp.granted.add("android.permission.READ_SMS");
+        check(pa.audit(vp).level == 2, "2.6.0: același player, cu SMS permise și model AI peste prag → nivel 2");
+        PermissionAudit.Report unk = pa.audit(app("com.abc.qwerty", "Qwerty", "READ_SMS", "RECORD_AUDIO"));
+        check(unk.type == null && unk.unusual.isEmpty() && unk.level == 0, "2.6.0: tip necunoscut → Kira nu inventează „neobișnuit”");
+        PermissionAudit.Input ime = app("com.abc.qwerty", "Qwerty", "RECORD_AUDIO", "READ_CONTACTS"); ime.ime = true;
+        PermissionAudit.Report ir = pa.audit(ime);
+        check(ir.type != null && "keyboard".equals(ir.type.id) && ir.level == 0, "2.6.0: o tastatură recunoscută după componentă (IME)");
+        PermissionAudit.Input sms = app("com.abc.qwerty", "Qwerty", "READ_SMS", "SEND_SMS"); sms.defaultSms = true;
+        check(pa.audit(sms).unusual.isEmpty(), "2.6.0: aplicația de SMS implicită poate citi SMS-uri");
+        PermissionAudit.Report calc = pa.audit(app("com.example.calc", "Calculator", "INTERNET"));
+        check(calc.rows.isEmpty() && calc.level == 0, "2.6.0: calculator fără permisiuni sensibile → listă goală");
+        check(pa.modelScore(lamp == null ? null : new java.util.HashSet<String>(java.util.Arrays.asList("android.permission.READ_SMS", "android.permission.SEND_SMS", "android.permission.READ_PHONE_STATE")))
+            > pa.modelScore(new java.util.HashSet<String>(java.util.Arrays.asList("android.permission.INTERNET"))), "2.6.0: modelul AI dă mai mult pentru SMS + starea telefonului decât pentru doar internet");
+        PermissionAudit.Input gr = app("org.findmykids.app", "Findmykids", "CAMERA", "RECORD_AUDIO", "READ_CONTACTS");
+        gr.granted.add("android.permission.RECORD_AUDIO");
+        PermissionAudit.Report grr = pa.audit(gr);
+        check(grr.rows.get(0).perm.key.endsWith("RECORD_AUDIO") && "permisă".equals(grr.rows.get(0).state), "2.6.0: permisiunile permise apar primele");
+        check(lamp.unusual.get(0).explanation().contains("Neobișnuit pentru o lanternă"), "2.6.0: la apăsare: la ce folosește, riscul și de ce e neobișnuit");
+        PermissionAudit.Input apkIn = app("com.super.flashlight", "Lanternă", "READ_SMS"); apkIn.installed = false;
+        check("cerută".equals(pa.audit(apkIn).rows.get(0).state), "2.6.0: APK neinstalat: starea e „cerută”");
+        check(pa.audit(app("ro.x.y", "Lanternă super", "CAMERA")).type != null, "2.6.0: diacriticele din nume nu încurcă (Lanternă)");
+        List<PermissionAudit.Line> lines = PermissionAudit.privacyLines(lamp, r);
+        boolean adLine = false, unusualLine = false;
+        for (PermissionAudit.Line l : lines) { if (l.text.contains("firme de reclame") && l.tone == 2) adLine = true; if (l.text.contains("neobișnuite pentru o lanternă")) unusualLine = true; }
+        check(adLine && unusualLine, "2.6.0: rezumatul simplu: „Trimite date la firme de reclame…” și „Cere lucruri neobișnuite…”");
+        check(pa.modelText(lamp).contains("NU dovedește"), "2.6.0: textul modelului AI spune cinstit că singur nu dovedește nimic");
+
+        // ---- simple view texts
+        Verdict v = new Verdict(); v.kind = "app";
+        check("Pare în regulă".equals(v.plainHeadline()), "2.6.0: aplicație curată → „Pare în regulă”");
+        v.add(Verdict.Level.INFO, 20, "Ceva.");
+        check("Atenție".equals(v.plainHeadline()), "2.6.0: aplicație cu atenționare → „Atenție”");
+        Verdict lk = la.analyze("https://paypal-secure-login.com/verify", false);
+        check(lk.plainHeadline().startsWith("Link") && lk.plainHeadline().contains("nu-l deschide"), "2.6.0: link periculos → „… nu-l deschide” (" + lk.plainHeadline() + ")");
+        check(Verdict.firstSentence("Prima propoziție este destul de lungă aici. A doua propoziție.", 200).equals("Prima propoziție este destul de lungă aici."), "2.6.0: rezumatul ia prima propoziție");
+        check(Verdict.firstSentence("cuvânt ".repeat(60), 50).length() <= 51, "2.6.0: rezumatul lung e tăiat la un cuvânt");
+        Verdict partial = new Verdict(); partial.kind = "file"; partial.incomplete(Verdict.Status.PARTIAL, "x");
+        check("Analiză parțială".equals(partial.plainHeadline()), "2.6.0: analiza parțială nu devine „Fișierul pare curat”");
+
+        // ---- automatic protection: only CONFIRMED malware is isolated automatically
+        Verdict conf = new Verdict(); conf.add(Verdict.Level.MALWARE, 100, "hash"); conf.confirmed = true;
+        Verdict rules = new Verdict(); rules.add(Verdict.Level.MALWARE, 90, "regulă");
+        Verdict susp = new Verdict(); susp.add(Verdict.Level.SUSPICIOUS, 60, "suspect"); susp.confirmed = true;
+        check(conf.autoIsolate() && !rules.autoIsolate() && !susp.autoIsolate(), "2.6.0: carantină automată doar pentru malware confirmat (nu pentru reguli Kira sau „Suspect”)");
+        ContentRules cr;
+        try (InputStream in = new FileInputStream(new File(assets, "rules/kira_rules.txt"))) { cr = new ContentRules(in); }
+        check(lk.blockHost != null && lk.blockHost.equals("paypal-secure-login.com"), "2.6.0: site fals PayPal: buton „Blochează în filtru” (" + lk.blockHost + ")");
+        Verdict cloud = la.analyze("http://storage.googleapis.com/abcxyz123/qwe987.html#/aHR0cHM6Ly9ldmlsLmV4YW1wbGUvbG9naW4=", false);
+        check(cloud.blockHost == null, "2.6.0: storage.googleapis.com nu se blochează niciodată (ar strica Google)");
+        check(la.analyze("https://www.paypal.com/signin", false).blockHost == null, "2.6.0: site oficial nu se blochează");
+        check(la.analyze("https://bit.ly/3abcd", false).blockHost == null, "2.6.0: scurtătorul de linkuri nu se blochează");
+
+        // ---- AI line in message results
+        Verdict m1 = la.analyzeMessage("Felicitări! Ați câștigat un iPhone 15 la tombola noastră. Pentru a-l primi, plătiți taxa de livrare de 9,99 lei aici: https://premiu-castig.top/ro", 1);
+        check(m1.aiNote != null && m1.aiNote.startsWith("🤖 Analiza AI:") && m1.aiNote.contains("%"), "2.6.0: linia „🤖 Analiza AI” apare la mesaje (" + m1.aiNote + ")");
+        Verdict m2 = la.analyzeMessage("Bună, ajung acasă pe la 7, iau eu pâine și lapte de la magazin.", 0);
+        check(m2.aiNote != null && m2.aiNote.contains("nu seamănă"), "2.6.0: mesaj normal: „nu seamănă cu fraudele cunoscute” (" + m2.aiNote + ")");
     }
 
     static void check(boolean ok, String name) {

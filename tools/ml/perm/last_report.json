@@ -1,0 +1,22 @@
+{
+ "data": "NATICUSdroid (UCI, CC BY 4.0), 29332 apps",
+ "cv": "5-fold",
+ "at_0.5": {
+  "threshold": 0.5,
+  "accuracy": 0.9595,
+  "malware_found": 0.9655,
+  "benign_flagged": 0.0466
+ },
+ "attention": {
+  "threshold": 0.4311,
+  "accuracy": 0.9586,
+  "malware_found": 0.9673,
+  "benign_flagged": 0.05
+ },
+ "high": {
+  "threshold": 0.8941,
+  "accuracy": 0.922,
+  "malware_found": 0.8544,
+  "benign_flagged": 0.01
+ }
+}

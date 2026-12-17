@@ -118,7 +118,18 @@ public final class AppScanner {
         return v;
     }
 
+    /** 2.6.0: also reads the app's code for tracker SDKs (single-app analysis, APK files). Off for the full phone scan (speed). */
+    public boolean withTrackers;
+
     private Verdict analyze(PackageInfo p, String apkPath, boolean installed) {
+        boolean[] heuristics = new boolean[1];
+        Verdict v = analyzeCore(p, apkPath, installed, heuristics);
+        v.kind = "app";
+        try { addPrivacy(p, apkPath, installed, v, heuristics[0]); } catch (Throwable ignored) {}
+        return v;
+    }
+
+    private Verdict analyzeCore(PackageInfo p, String apkPath, boolean installed, boolean[] heuristics) {
         Verdict v = new Verdict();
         ApplicationInfo ai = p.applicationInfo;
         String label = p.packageName;
@@ -249,6 +260,7 @@ public final class AppScanner {
             finish(v);
             return v;
         }
+        heuristics[0] = true;
         Set<String> perms = new HashSet<String>();
         if (p.requestedPermissions != null) perms.addAll(Arrays.asList(p.requestedPermissions));
         boolean accessibility = hasService(p, Manifest.permission.BIND_ACCESSIBILITY_SERVICE);
@@ -603,6 +615,219 @@ public final class AppScanner {
     private static String join(List<String> parts) {
         StringBuilder b = new StringBuilder();
         for (String s : parts) { if (b.length() > 0) b.append("; "); b.append(s); }
+        return b.toString();
+    }
+
+    // ------------------------------------------------------------------ 2.6.0: privacy (simple rows, trackers, unjustified permissions, Pro)
+
+    private static TrackerDetector trackerDetector;
+    private static PermissionAudit permissionAudit;
+
+    static synchronized TrackerDetector trackerDetector(Context c) {
+        if (trackerDetector == null) {
+            try (InputStream in = c.getAssets().open("lists/trackers.txt")) { trackerDetector = new TrackerDetector(in); }
+            catch (Exception e) { try { trackerDetector = new TrackerDetector(new ByteArrayInputStream(new byte[0])); } catch (Exception ignored) {} }
+        }
+        return trackerDetector;
+    }
+
+    static synchronized PermissionAudit permissionAudit(Context c) {
+        if (permissionAudit == null) {
+            InputStream t = null, m = null;
+            try {
+                t = c.getAssets().open("rules/app_types.txt");
+                m = c.getAssets().open("ml/kira_perm.txt");
+                permissionAudit = new PermissionAudit(t, m);
+            } catch (Exception e) {
+                try { permissionAudit = new PermissionAudit(null, null); } catch (Exception ignored) {}
+            } finally {
+                try { if (t != null) t.close(); } catch (Exception ignored) {}
+                try { if (m != null) m.close(); } catch (Exception ignored) {}
+            }
+        }
+        return permissionAudit;
+    }
+
+    /** What the app is and what it may access, Android-free, for PermissionAudit. */
+    PermissionAudit.Input auditInput(PackageInfo p, boolean installed) {
+        PermissionAudit.Input in = new PermissionAudit.Input();
+        in.packageName = p.packageName;
+        in.installed = installed;
+        ApplicationInfo ai = p.applicationInfo;
+        try { if (ai != null) in.label = String.valueOf(ai.loadLabel(pm)); } catch (Exception ignored) {}
+        if (ai != null) in.category = ai.category;
+        if (p.requestedPermissions != null) for (int i = 0; i < p.requestedPermissions.length; i++) {
+            String perm = p.requestedPermissions[i];
+            in.requested.add(perm);
+            boolean g = p.requestedPermissionsFlags != null && i < p.requestedPermissionsFlags.length
+                && (p.requestedPermissionsFlags[i] & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0;
+            String op = APP_OPS.get(perm);
+            if (installed && op != null && ai != null) g = appOpAllowed(op, ai.uid, p.packageName, g);
+            if (g) in.granted.add(perm);
+        }
+        in.hasA11y = hasService(p, Manifest.permission.BIND_ACCESSIBILITY_SERVICE);
+        in.hasNotif = hasService(p, Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE);
+        in.hasAdmin = hasReceiver(p, Manifest.permission.BIND_DEVICE_ADMIN);
+        in.ime = hasService(p, Manifest.permission.BIND_INPUT_METHOD);
+        in.vpn = hasService(p, Manifest.permission.BIND_VPN_SERVICE);
+        in.wallpaper = hasService(p, Manifest.permission.BIND_WALLPAPER);
+        if (installed) {
+            try {
+                String a11y = android.provider.Settings.Secure.getString(context.getContentResolver(), "enabled_accessibility_services");
+                String notif = android.provider.Settings.Secure.getString(context.getContentResolver(), "enabled_notification_listeners");
+                in.a11yOn = a11y != null && a11y.contains(p.packageName + "/");
+                in.notifOn = notif != null && notif.contains(p.packageName + "/");
+            } catch (Exception ignored) {}
+            try {
+                android.app.admin.DevicePolicyManager dpm = context.getSystemService(android.app.admin.DevicePolicyManager.class);
+                if (dpm != null && dpm.getActiveAdmins() != null) for (android.content.ComponentName cn : dpm.getActiveAdmins()) if (p.packageName.equals(cn.getPackageName())) in.adminOn = true;
+            } catch (Exception ignored) {}
+            try { in.defaultSms = p.packageName.equals(Telephony.Sms.getDefaultSmsPackage(context)); } catch (Exception ignored) {}
+        }
+        return in;
+    }
+
+    /** Permissions that Android grants in Settings ("special access"), not by the usual dialog: their real state is an app-op. */
+    private static final java.util.Map<String, String> APP_OPS = new java.util.HashMap<String, String>();
+    static {
+        APP_OPS.put(Manifest.permission.SYSTEM_ALERT_WINDOW, "android:system_alert_window");
+        APP_OPS.put(Manifest.permission.REQUEST_INSTALL_PACKAGES, "android:request_install_packages");
+        APP_OPS.put(Manifest.permission.WRITE_SETTINGS, "android:write_settings");
+        APP_OPS.put("android.permission.PACKAGE_USAGE_STATS", "android:get_usage_stats");
+        APP_OPS.put("android.permission.MANAGE_EXTERNAL_STORAGE", "android:manage_external_storage");
+    }
+
+    @SuppressWarnings("deprecation")
+    private boolean appOpAllowed(String op, int uid, String pkg, boolean fallback) {
+        try {
+            android.app.AppOpsManager ops = context.getSystemService(android.app.AppOpsManager.class);
+            if (ops == null) return fallback;
+            int mode = Build.VERSION.SDK_INT >= 29 ? ops.unsafeCheckOpNoThrow(op, uid, pkg) : ops.checkOpNoThrow(op, uid, pkg);
+            if (mode == android.app.AppOpsManager.MODE_ALLOWED) return true;
+            if (mode == android.app.AppOpsManager.MODE_DEFAULT) return fallback;
+            return false;
+        } catch (Exception e) { return fallback; }
+    }
+
+    /** Trackers in the app's code; cached per app version (reading the code of a big app takes a few seconds). */
+    TrackerDetector.Result trackers(PackageInfo p, String apkPath, boolean installed) {
+        TrackerDetector td = trackerDetector(context);
+        String key = installed ? "trk1:" + p.packageName + "@" + p.lastUpdateTime + "/" + td.size() : null;
+        String cached = key == null ? null : cache.get(key);
+        if (cached != null) {
+            TrackerDetector.Result r = new TrackerDetector.Result();
+            String[] parts = cached.split("\\|", -1);
+            r.limited = "1".equals(parts[0]);
+            if (parts.length > 2) { try { r.dexFiles = Integer.parseInt(parts[1]); r.classes = Integer.parseInt(parts[2]); } catch (Exception ignored) {} }
+            for (int i = 3; i < parts.length; i++) {
+                String[] ne = parts[i].split("=", 2);
+                for (TrackerDetector.Tracker t : td.all()) if (t.name.equals(ne[0])) { r.found.add(t); r.evidence.put(t.name, ne.length > 1 ? ne[1] : ""); }
+            }
+            return r;
+        }
+        if (apkPath == null) return null;
+        TrackerDetector.Result r = td.scanApk(new File(apkPath));
+        if (key != null && !cancelled) {
+            StringBuilder b = new StringBuilder();
+            b.append(r.limited ? "1" : "0").append('|').append(r.dexFiles).append('|').append(r.classes);
+            for (TrackerDetector.Tracker t : r.found) b.append('|').append(t.name).append('=').append(r.evidence.get(t.name));
+            cache.put(key, b.toString());
+            cache.flush();
+        }
+        return r;
+    }
+
+    private void addPrivacy(PackageInfo p, String apkPath, boolean installed, Verdict v, boolean heuristicPath) {
+        PermissionAudit pa = permissionAudit(context);
+        PermissionAudit.Input in = auditInput(p, installed);
+        PermissionAudit.Report rep = pa.audit(in);
+        TrackerDetector.Result tr = withTrackers ? trackers(p, apkPath, installed) : null;
+        v.items.clear(); v.notes.clear(); v.trackers.clear();
+        for (PermissionAudit.Row r : rep.rows) {
+            boolean on = r.granted || r.active;
+            int tone = r.unusual != null ? 2 : on && r.perm.sensitivity >= 3 ? 1 : 0;
+            v.items.add(new Verdict.Item(r.perm.icon, r.perm.name, (r.unusual != null ? "⚠ " : "") + r.state, r.explanation(), tone, on));
+        }
+        for (PermissionAudit.Line l : PermissionAudit.privacyLines(rep, tr)) v.notes.add(new Verdict.Item(l.icon, l.text, "", null, l.tone, false));
+        if (tr != null) for (TrackerDetector.Tracker t : tr.found) v.trackers.add(t.name + "|" + t.category);
+        v.appType = rep.type == null ? null : rep.type.name;
+
+        // security verdict: unjustified permissions count only as "Atenție", only outside official stores, never as malware alone
+        if (heuristicPath && !rep.unusual.isEmpty()) {
+            String groups = PermissionAudit.names(rep.unusualGroups(), 4);
+            if (rep.level >= 2)
+                v.add(Verdict.Level.INFO, 20, "Permisiuni nejustificate: e " + rep.type.name + ", dar cere " + groups
+                    + ". Nu dovedește că e malware, dar întreabă-te de ce ar avea nevoie de ele.");
+            else if (rep.model >= pa.high)
+                v.add(Verdict.Level.INFO, 10, "Cere " + groups + ", neobișnuit pentru " + rep.type.name
+                    + ", iar modelul AI găsește setul de permisiuni asemănător cu al aplicațiilor malware.");
+        }
+        v.pro = proSections(p, installed, in, rep, tr, pa, v);
+    }
+
+    private String proSections(PackageInfo p, boolean installed, PermissionAudit.Input in, PermissionAudit.Report rep,
+                               TrackerDetector.Result tr, PermissionAudit pa, Verdict v) {
+        StringBuilder b = new StringBuilder();
+        ApplicationInfo ai = p.applicationInfo;
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.ROOT);
+        b.append("## Identitate\n");
+        b.append("Pachet: ").append(p.packageName).append('\n');
+        long code = Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode;
+        b.append("Versiune: ").append(p.versionName).append(" (cod ").append(code).append(")\n");
+        if (installed) {
+            String inst = installerOf(p.packageName);
+            String instName = inst;
+            try { if (inst != null) instName = pm.getApplicationLabel(pm.getApplicationInfo(inst, 0)) + " (" + inst + ")"; } catch (Exception ignored) {}
+            b.append("Instalată din: ").append(inst == null ? "necunoscut (fișier APK / ADB)" : instName)
+                .append(STORES.contains(inst == null ? "" : inst) ? " — magazin oficial" : "").append('\n');
+            if (p.firstInstallTime > 0) b.append("Prima instalare: ").append(df.format(new java.util.Date(p.firstInstallTime))).append('\n');
+            if (p.lastUpdateTime > 0) b.append("Ultima actualizare: ").append(df.format(new java.util.Date(p.lastUpdateTime))).append('\n');
+        }
+        if (ai != null) {
+            b.append("Construită pentru Android API ").append(ai.targetSdkVersion);
+            if (Build.VERSION.SDK_INT >= 24) b.append(" (minim ").append(ai.minSdkVersion).append(")");
+            b.append('\n');
+            if (ai.sourceDir != null) { File f = new File(ai.sourceDir); if (f.isFile()) b.append("Mărime APK: ").append(f.length() / 1024 / 1024).append(" MB\n"); }
+        }
+        if (v.sha256 != null) b.append("SHA-256 APK: ").append(v.sha256).append('\n');
+        for (String c : certHashes(p)) b.append("Certificat SHA-256: ").append(c).append('\n');
+        try {
+            for (Signature s : signatures(p)) {
+                X509Certificate c = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(s.toByteArray()));
+                b.append("Semnat de: ").append(c.getSubjectX500Principal().getName()).append('\n');
+                break;
+            }
+        } catch (Exception ignored) {}
+
+        b.append("\n## Permisiuni (").append(in.requested.size()).append(" cerute)\n");
+        b.append("Tipul aplicației: ").append(rep.type == null ? "necunoscut (nu pot spune ce e neobișnuit)"
+            : rep.type.name + " (după " + rep.typeSource + ")").append('\n');
+        for (String perm : in.requested) {
+            PermissionAudit.Perm cp = PermissionAudit.perm(perm);
+            String flag = "";
+            if (cp != null && rep.type != null && !rep.type.expects(cp.group) && cp.sensitivity >= 2) flag = "  ⚠ neobișnuită pentru tip";
+            else if (cp != null && cp.sensitivity >= 3) flag = "  (sensibilă)";
+            b.append(in.installed ? (in.granted.contains(perm) ? "✓ " : "– ") : "• ")
+                .append(cp != null ? cp.name + " — " : "").append(PermissionAudit.shortName(perm)).append(flag).append('\n');
+        }
+        if (in.hasA11y) b.append(in.a11yOn ? "✓ " : "– ").append("Serviciu de accesibilitate\n");
+        if (in.hasNotif) b.append(in.notifOn ? "✓ " : "– ").append("Acces la notificări\n");
+        if (in.hasAdmin) b.append(in.adminOn ? "✓ " : "– ").append("Administrator dispozitiv\n");
+        b.append("(✓ = permisă acum, – = cerută dar nepermisă)\n");
+
+        b.append("\n## Urmăritori în cod (reclame, analiză)\n");
+        if (tr == null) b.append("Nu s-a verificat în scanarea completă. Deschide aplicația din „Analizează o aplicație anume” sau apasă Raport Pro.\n");
+        else {
+            if (tr.found.isEmpty()) b.append("Nu am găsit niciunul din cei ").append(trackerDetector(context).size()).append(" urmăritori cunoscuți de Kira.\n");
+            for (TrackerDetector.Tracker t : tr.found)
+                b.append("• ").append(t.name).append(" — ").append(t.category).append(": ").append(TrackerDetector.explain(t.category))
+                    .append("\n   găsit în cod: ").append(tr.evidence.get(t.name)).append('\n');
+            b.append("Cod citit: ").append(tr.dexFiles).append(" fișiere dex, ").append(tr.classes).append(" clase")
+                .append(tr.limited ? " (o parte nu s-a putut citi)" : "").append(".\n");
+            b.append("Urmăritorii din cod arată cu cine e construită aplicația să vorbească; nu toți sunt folosiți de fiecare dată.\n");
+        }
+
+        b.append("\n## Model AI (permisiuni)\n").append(pa.modelText(rep)).append('\n');
         return b.toString();
     }
 }

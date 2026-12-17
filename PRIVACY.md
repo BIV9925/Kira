@@ -12,7 +12,9 @@ un server propriu. Autorul Kira nu primește nicio dată de la aplicație.
 - mesajele sau textul pe care îl lipești pentru verificare;
 - linkurile complete pe care le verifici;
 - istoricul scanărilor (este doar local și îl poți șterge din aplicație);
-- site-urile pe care le vizitezi când e pornit filtrul web.
+- site-urile pe care le vizitezi când e pornit filtrul web;
+- (2.6.0, Kira Pro) statisticile de date per aplicație și jurnalul de domenii per aplicație: se calculează și se păstrează doar pe telefon
+  (jurnalul de domenii doar dacă îl pornești, 7 zile, se poate șterge din Setări › Kira Pro); rapoartele Pro se salvează doar unde alegi tu.
 
 ## Ce poate pleca, doar dacă pornești funcția respectivă
 Toate funcțiile de mai jos sunt **oprite implicit** și folosesc **cheile tale** (gratuite), introduse de tine în Setări.
@@ -39,7 +41,8 @@ Fiecare are propria politică de confidențialitate: Google, VirusTotal (Google)
 
 ## Permisiuni
 Kira **nu** cere acces la SMS, la notificări sau la Accesibilitate. „Acces la toate fișierele” este opțional și e folosit
-doar pentru scanarea memoriei și verificarea automată a descărcărilor. Codul este public în acest depozit, deci oricine
+doar pentru scanarea memoriei și verificarea automată a descărcărilor. „Acces la datele de utilizare” (2.6.0) este opțional,
+pentru Kira Pro: Kira citește doar câți octeți a trimis și a primit fiecare aplicație, din statisticile Android. Codul este public în acest depozit, deci oricine
 poate verifica ce face aplicația.
 
 ---

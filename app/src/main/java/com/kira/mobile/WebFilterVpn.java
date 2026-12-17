@@ -47,6 +47,8 @@ public final class WebFilterVpn extends VpnService {
     private volatile Network upstreamNet;
     private volatile long upstreamCheckedAt;
     private KiraDatabase db;
+    /** 2.6.0: sites Kira found dangerous while checking links (Setări can clear the list). */
+    private volatile Set<String> userBlocked = new java.util.HashSet<String>();
     private final Map<String, Boolean> cache = new LinkedHashMap<String, Boolean>(512, 0.75f, true) {
         @Override protected boolean removeEldestEntry(Map.Entry<String, Boolean> e) { return size() > 3000; }
     };
@@ -65,6 +67,8 @@ public final class WebFilterVpn extends VpnService {
         }
         if (intent != null && "com.kira.mobile.VPN_REFRESH".equals(intent.getAction())) {
             synchronized (cache) { cache.clear(); }
+            userBlocked = AutoQuarantine.blocked(this);
+            logApps = Prefs.dnsPerApp(this);
             if (tun != null) return START_STICKY;
         }
         if (tun == null) {
@@ -76,6 +80,8 @@ public final class WebFilterVpn extends VpnService {
 
     private void establish() throws Exception {
         db = KiraDatabase.get(this);
+        userBlocked = AutoQuarantine.blocked(this);
+        logApps = Prefs.dnsPerApp(this);
         refreshUpstream(true);
         Builder b = new Builder()
             .setSession("Kira – filtru web")
@@ -121,7 +127,9 @@ public final class WebFilterVpn extends VpnService {
         final int dnsLen = Math.min(udpLen - 8, pkt.length - dnsOff);
         if (dnsLen < 12) return;
         final String qname = qname(pkt, dnsOff, dnsLen);
-        if (qname != null && blocked(qname)) {
+        final boolean isBlocked = qname != null && blocked(qname);
+        if (logApps && qname != null) logOwner(pkt, ihl, qname, isBlocked);   // 2.6.0 Pro, before the answer closes the app's socket
+        if (isBlocked) {
             byte[] dns = new byte[dnsLen];
             System.arraycopy(pkt, dnsOff, dns, 0, dnsLen);
             dns[2] = (byte) (0x80 | (dns[2] & 0x79));   // QR=1, keep opcode + RD
@@ -181,9 +189,27 @@ public final class WebFilterVpn extends VpnService {
         try { synchronized (this) { if (out != null) out.write(p); } } catch (Exception ignored) {}
     }
 
+    /** 2.6.0 Pro: which app asked (Android 10+ tells the VPN app the owner of a connection). Only the domain and a counter are kept. */
+    private volatile boolean logApps;
+    private ConnectivityManager cmForUid;
+
+    private void logOwner(byte[] pkt, int ihl, String qname, boolean wasBlocked) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return;
+        try {
+            if (cmForUid == null) cmForUid = getSystemService(ConnectivityManager.class);
+            InetAddress src = InetAddress.getByAddress(new byte[]{pkt[12], pkt[13], pkt[14], pkt[15]});
+            InetAddress dst = InetAddress.getByAddress(new byte[]{pkt[16], pkt[17], pkt[18], pkt[19]});
+            int sport = ((pkt[ihl] & 0xff) << 8) | (pkt[ihl + 1] & 0xff);
+            int uid = cmForUid.getConnectionOwnerUid(android.system.OsConstants.IPPROTO_UDP,
+                new java.net.InetSocketAddress(src, sport), new java.net.InetSocketAddress(dst, 53));
+            DnsLog.get(this).record(uid, qname, wasBlocked);
+        } catch (Exception ignored) {}
+    }
+
     private boolean blocked(String host) {
         synchronized (cache) { Boolean b = cache.get(host); if (b != null) return b; }
         boolean res = false;
+        if (AutoQuarantine.isBlocked(userBlocked, host)) { synchronized (cache) { cache.put(host, true); } return true; }   // 2.6.0
         try {
             Set<String> cats = KnowledgePacks.allowedDomain(this, host) ? new java.util.HashSet<String>() : db.domainCategories(host);
             res = (Prefs.of(this).getBoolean("filter_threats", true) && (cats.contains("threat") || cats.contains("scam")))
@@ -242,6 +268,7 @@ public final class WebFilterVpn extends VpnService {
 
     private void shutdown() {
         running = false;
+        if (logApps) try { DnsLog.get(this).save(); } catch (Exception ignored) {}
         try { if (tun != null) tun.close(); } catch (Exception ignored) {}
         tun = null;
         synchronized (this) { out = null; }
