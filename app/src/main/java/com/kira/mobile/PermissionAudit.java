@@ -347,20 +347,29 @@ public final class PermissionAudit {
     /** One line about privacy for the simple view: tone 0 = ok, 1 = info, 2 = warning; plus the text. */
     public static final class Line {
         public final int tone; public final String icon, text;
+        /** 2.6.1: the complete list, shown when the line is tapped (null = nothing more to show). */
+        public String detail;
         Line(int tone, String icon, String text) { this.tone = tone; this.icon = icon; this.text = text; }
+        Line(int tone, String icon, String text, String detail) { this(tone, icon, text); this.detail = detail; }
     }
 
     /** Short privacy lines: trackers that send data to ad companies, permissions unusual for the type of app. */
     public static List<Line> privacyLines(Report rep, TrackerDetector.Result tr) {
         List<Line> out = new ArrayList<Line>();
         if (tr != null) {
-            List<String> ads = new ArrayList<String>(), other = new ArrayList<String>();
-            for (TrackerDetector.Tracker t : tr.found) (TrackerDetector.adLike(t.category) ? ads : other).add(t.name);
+            // 2.6.1: three groups, each with the COMPLETE list one tap away (Kyoto: "vreau să arate toți urmăritorii")
+            List<TrackerDetector.Tracker> ads = new ArrayList<TrackerDetector.Tracker>(), stats = new ArrayList<TrackerDetector.Tracker>(),
+                crash = new ArrayList<TrackerDetector.Tracker>();
+            for (TrackerDetector.Tracker t : tr.found)
+                (TrackerDetector.adLike(t.category) ? ads : "rapoarte de blocare".equals(t.category) ? crash : stats).add(t);
             if (!ads.isEmpty())
-                out.add(new Line(2, "🎯", "Trimite date la firme de reclame sau profilare: " + names(ads, 3) + "."));
-            if (!other.isEmpty())
-                out.add(new Line(1, "📈", (ads.isEmpty() ? "Conține " : "Plus ") + other.size() + (other.size() == 1 ? " urmăritor" : " urmăritori")
-                    + " de statistici sau erori: " + names(other, 3) + "."));
+                out.add(new Line(2, "🎯", "Trimite date la " + count(ads.size(), "firmă", "firme") + " de reclame sau profilare: " + shortList(ads) + ".", fullList(ads)));
+            if (!stats.isEmpty())
+                out.add(new Line(1, "📈", (ads.isEmpty() ? "Trimite" : "Plus") + " statistici despre cum o folosești la " + count(stats.size(), "firmă", "firme")
+                    + ": " + shortList(stats) + ".", fullList(stats)));
+            if (!crash.isEmpty())
+                out.add(new Line(1, "🛠", "Rapoarte de blocare la " + count(crash.size(), "firmă", "firme") + ": " + shortList(crash)
+                    + ". Când aplicația se blochează, trimite producătorului ce s-a întâmplat, ca să repare problema; de obicei inofensiv.", fullList(crash)));
             if (tr.found.isEmpty())
                 out.add(new Line(0, "✓", tr.limited ? "Nu am găsit urmăritori cunoscuți în partea de cod citită." : "Nu am găsit urmăritori cunoscuți în cod."));
         }
@@ -372,6 +381,32 @@ public final class PermissionAudit {
                 out.add(new Line(0, "✓", "Permisiunile se potrivesc cu " + rep.type.name + "."));
         }
         return out;
+    }
+
+    private static String count(int n, String one, String many) { return n == 1 ? "o " + one : n + " " + many; }
+
+    /** First three names; with more, "… și încă N (apasă pentru toate)". */
+    static String shortList(List<TrackerDetector.Tracker> l) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < l.size() && i < 3; i++) { if (i > 0) b.append(", "); b.append(l.get(i).name); }
+        if (l.size() > 3) b.append(" și încă ").append(l.size() - 3).append(" (apasă pentru toate)");
+        return b.toString();
+    }
+
+    /** Every tracker of the group, one per line, with what it does. */
+    static String fullList(List<TrackerDetector.Tracker> l) {
+        StringBuilder b = new StringBuilder();
+        String lastCat = null;
+        for (TrackerDetector.Tracker t : l) {
+            if (!t.category.equals(lastCat)) {
+                if (b.length() > 0) b.append('\n');
+                b.append(Character.toUpperCase(t.category.charAt(0))).append(t.category.substring(1)).append(": ")
+                    .append(TrackerDetector.explain(t.category)).append('\n');
+                lastCat = t.category;
+            }
+            b.append("• ").append(t.name).append('\n');
+        }
+        return b.toString().trim();
     }
 
     static String names(List<String> l, int max) {

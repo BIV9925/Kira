@@ -210,7 +210,7 @@ public final class TrackerDetector {
             case "profilare": return "urmărește de unde ai venit și ce faci în aplicație, ca să-ți facă un profil de marketing";
             case "analiză": return "trimite statistici despre cum folosești aplicația";
             case "înregistrare ecran": return "poate înregistra ce faci pe ecran (atingeri, ecrane) pentru dezvoltatori";
-            case "raportare erori": return "trimite rapoarte când aplicația se blochează (de obicei inofensiv)";
+            case "rapoarte de blocare": return "când aplicația se blochează, trimite producătorului ce s-a întâmplat, ca să repare problema (de obicei inofensiv)";
             case "locație": return "colectează locația ta pentru firme de date și reclame";
             case "social": return "conectare sau distribuire prin rețele sociale (rețeaua află că folosești aplicația)";
             case "identificare": return "citește ID-ul de reclame al telefonului (te recunoaște între aplicații)";

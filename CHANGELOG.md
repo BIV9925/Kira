@@ -2,6 +2,13 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 2.6.1
+**Ce a găsit Kyoto la primul test pe telefon**
+- **Toți urmăritorii se văd**: în loc de „și încă 16”, rândul se deschide cu săgeata ▸ și arată lista completă, grupată pe tipuri, cu ce face fiecare tip.
+- Trei rânduri clare: 🎯 reclame și profilare, 📈 statistici despre cum folosești aplicația, 🛠 **rapoarte de blocare** (înainte „erori”, care părea că are Kira erori): când aplicația se blochează, trimite producătorului ce s-a întâmplat; de obicei inofensiv.
+- **Butonul Înapoi**: din detaliile unei aplicații deschise din „Raport de confidențialitate” sau din „Analizează o aplicație anume”, Înapoi te întoarce la listă, nu mai închide tot raportul.
+- 264 de teste offline.
+
 ## 2.6.0
 **Interfață simplă, Kira Pro (gratuit), urmăritori, permisiuni nejustificate, rețea per aplicație, carantină automată**
 - **Rezultate pe înțelesul tuturor**, peste tot (aplicații, fișiere, linkuri, mesaje): mai întâi verdictul în cuvinte simple („Pare în regulă”, „Atenție”, „Link periculos – nu-l deschide”), apoi o singură propoziție de ce. Detaliile tehnice (SHA-256, surse, raportul complet) sunt la o atingere, în „Detalii tehnice”.
