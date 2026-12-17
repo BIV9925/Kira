@@ -1,5 +1,9 @@
 package com.kira.mobile;
 
+import java.io.BufferedInputStream;
+import java.io.BufferedReader;
+import java.io.FileInputStream;
+import java.io.InputStreamReader;
 import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
@@ -36,6 +40,8 @@ public final class KiraTests {
         knowledgePacks(assets);
         usbGuard();
         ownCode(assets, new File(args[1]));
+        textModel(assets, new File(args[1]));
+        cases250();
 
         System.out.println();
         System.out.println(passed + " teste trecute, " + failed + " picate.");
@@ -727,6 +733,95 @@ public final class KiraTests {
     static boolean hasReason(Verdict v, String part) { for (String r : v.reasons) if (r.contains(part)) return true; return false; }
 
     // ------------------------------------------------------------------ USB Guard: root-name tricks
+
+    // ------------------------------------------------------------------ 2.5.0: offline text model (AI)
+
+    static void textModel(File assets, File root) throws Exception {
+        TextModel m;
+        try (InputStream in = new BufferedInputStream(new FileInputStream(new File(assets, "ml/kira_text.bin")))) { m = new TextModel(in); }
+        check(m.attention > 0.3f && m.suspect >= m.attention && m.suspect < 1f, "model AI: praguri valide (" + m.attention + " / " + m.suspect + ")");
+        // the phone must prepare text exactly like the training script (tools/ml/kiraml.py)
+        int n = 0, tokBad = 0, featBad = 0, langBad = 0, probBad = 0;
+        String firstBad = null;
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(new File(root, "tools/tests/ml_vectors.tsv")), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (line.startsWith("#")) continue;
+                String[] p = line.split("\t", -1);
+                String text = p[0].replace("\\n", "\n").replace("\\\\", "\\");
+                List<String> toks = TextModel.normalize(text, 3000);
+                int[] f = TextModel.features(toks, 22);
+                long sum = 0; for (int x : f) sum += x;
+                n++;
+                if (!String.join(" ", toks).equals(p[1])) { tokBad++; if (firstBad == null) firstBad = p[0] + " → java: " + String.join(" ", toks) + " / python: " + p[1]; }
+                else if (f.length != Integer.parseInt(p[2]) || sum != Long.parseLong(p[3])) featBad++;
+                if (!TextModel.language(toks).equals(p[4])) langBad++;
+                TextModel.Result res = m.score(text);
+                if (res.used && Math.abs(res.probability - Float.parseFloat(p[5])) > 0.01f) probBad++;
+            }
+        }
+        check(n >= 300, "model AI: vectori de test (" + n + ")");
+        check(tokBad == 0, "model AI: Java pregătește textul identic cu Python (" + tokBad + " diferențe; " + firstBad + ")");
+        check(featBad == 0 && langBad == 0, "model AI: aceleași trăsături și limbă (" + featBad + " / " + langBad + " diferențe)");
+        check(probBad == 0, "model AI: aceeași probabilitate ca la antrenare (" + probBad + " diferențe)");
+        long t0 = System.nanoTime();
+        for (int i = 0; i < 200; i++) m.score("Dear friend, the Buffett Foundation donated $4,750,500 to you, reply to confirm your email " + i);
+        double ms = (System.nanoTime() - t0) / 1e6 / 200;
+        check(ms < 20, "model AI: rapid (" + String.format("%.2f", ms) + " ms/mesaj)");
+        TextModel.Result ru = m.score("Привет, как дела? Давно не виделись, напиши мне когда сможешь");
+        check(!ru.used, "model AI: nu judecă limbi pe care nu le știe (rusă)");
+        check(m.score("Congratulations! You have been selected to receive $2,500,000 from the Gates Foundation. Reply with your full name and address to claim.").probability >= m.suspect,
+            "model AI: recunoaște o donație falsă în engleză");
+        check(m.score("Salut, ne vedem mâine la 10 la cafeneaua din centru? Aduc și cărțile pe care ți le-am promis.").probability < m.attention,
+            "model AI: mesaj personal normal sub prag");
+    }
+
+    /** 2.5.0: the cases Kyoto found on the phone with 2.4.0, and their look-alikes. */
+    static void cases250() {
+        // issue 4: English advance-fee "donation" e-mail (was Curat 0/100)
+        scam("Dear Friend, I am pleased to inform you that the Buffett Foundation has donated the sum of $4,750,500.00 USD to you as part of our charity project. "
+            + "Kindly reply to this email to confirm your email address so we can proceed.", 0, 70, "2.5.0: e-mail Buffett „donație” (era Curat 0)");
+        scam("Fundația Buffett v-a donat suma de 4.750.500 USD. Vă rugăm să răspundeți la acest e-mail pentru confirmare.", 0, 70, "2.5.0: donație falsă, română");
+        scam("Congratulations! Your email address has won £850,000 in the UK National Lottery. Contact our claims agent with your name and phone number.", 0, 50, "2.5.0: loterie falsă, engleză");
+        scam("I am a lawyer to a late client who left $8.5 million with no next of kin. I want to present you as the beneficiary. Reply urgently.", 0, 50, "2.5.0: moștenire falsă, engleză");
+        scam("Hey! Sorry, I accidentally sent my WhatsApp verification code to your number. Can you forward it to me?", 0, 70, "2.5.0: cod WhatsApp „din greșeală”, engleză");
+        scam("Hello, my boss needs 5 Apple gift cards of $100 each for clients. Can you buy them and send me pictures of the codes?", 0, 60, "2.5.0: carduri cadou, engleză");
+        scam("This is your bank's fraud team. Someone is trying to take money from your account. Transfer your savings to a safe account now.", 0, 70, "2.5.0: cont sigur, engleză");
+        scam("Royal Mail: your parcel is on hold due to an unpaid customs fee of £1.99. Pay now: https://royalmail-redelivery.top/pay", 1, 40, "2.5.0: colet fals, engleză");
+        notScam("Thanks for donating to the Red Cross! Your receipt for $25 is attached. You can manage your donations in your account.", 0, "2.5.0: chitanță de donație reală", true);
+        notScam("Your one-time code to sign in to Revolut is 391-026. Revolut will never call you asking for this code.", 0, "2.5.0: OTP real, engleză");
+        notScam("Your bank will never move your money to a safe account. Report suspicious calls to 159.", 0, "2.5.0: avertisment al băncii, engleză", true);
+        notScam("Bună mamă! îmi trimiți și mie codul de la wifi? nu-l mai știu.", 0, "2.5.0: codul de la wifi nu e cod de cont");
+        notScam("DPD: Coletul din afara UE are taxa logistică de 25 lei, plătită curierului la livrare. Detalii: https://www.dpd.com/ro", 1, "2.5.0: taxă reală plătită la curier", true);
+        notScam("Mulțumim pentru donație! Asociația Salvați Copiii vă trimite chitanța pentru suma de 50 lei.", 0, "2.5.0: mulțumire pentru donație");
+        notScam("BCR: Ați primit 1.750 lei în contul *6729. Info: https://www.bcr.ro/app", 1, "2.5.0: notificare bancară cu link oficial", true);
+        notScam("ING: Ai primit 500,00 RON de la ION POPESCU în contul RO49INGB0000999900001234. Sold disponibil: 2.340,15 RON.", 0, "2.5.0: ING cu IBAN");
+
+        // issue 3: a message with no clear signs is never called "Curat"
+        Verdict ok = la.analyzeMessage("Salut! Ajung pe la 7 diseară, iau eu pâine. Ne vedem la cină.", 0);
+        check(ok.level == Verdict.Level.CLEAN && "Nu am găsit semne clare".equals(ok.levelText()) && !hasReason(ok, "Curat"),
+            "2.5.0: mesaj fără semne → „Nu am găsit semne clare”, nu „Curat” (primit: " + ok.levelText() + ")");
+        check(hasReason(ok, "Modelul AI offline"), "2.5.0: arată și rezultatul modelului AI");
+
+        // issue 5: casino spam on Google Cloud Storage with a hidden, encoded destination
+        String b64 = java.util.Base64.getEncoder().encodeToString("https://casino-bonus.top/win?id=123".getBytes(StandardCharsets.UTF_8));
+        Verdict c1 = la.analyze("http://storage.googleapis.com/kqzpmxvbt/tqwhrzlp.html#/?c=" + b64 + "&s=eyJ1IjoiMTIzIn0=", false);
+        check(c1.level == Verdict.Level.SUSPICIOUS && c1.riskScore >= 40, "2.5.0: cazino pe storage.googleapis.com → Suspect (primit: " + c1.levelText() + " " + c1.riskScore + ")");
+        check("casino-bonus.top".equals(c1.redirectTo), "2.5.0: destinația ascunsă după # este decodată (primit: " + c1.redirectTo + ")");
+        check(!hasReason(c1, "nu este oficial") && hasReason(c1, "într-adevăr a Google"), "2.5.0: nu mai spune că googleapis.com nu e Google " + c1.reasons);
+        check(hasReason(c1, "înșiruire de litere"), "2.5.0: explică numele aleatoriu");
+        Verdict c2 = la.analyze("https://storage.googleapis.com/jonsnow/sun.html#/redirect.html?od=1sa621_8k5vzz7ul&lid=x9", false);
+        check(c2.level == Verdict.Level.SUSPICIOUS, "2.5.0: redirect ascuns după # pe Google Cloud → Suspect (primit: " + c2.levelText() + " " + c2.riskScore + " " + c2.reasons + ")");
+        String twice = java.util.Base64.getEncoder().encodeToString(java.util.Base64.getEncoder().encode("https://win-casino.top/?ref=9".getBytes(StandardCharsets.UTF_8)));
+        Verdict c3 = la.analyze("https://storage.googleapis.com/xk29fjq/index.html#/?d=" + twice, false);
+        check("win-casino.top".equals(c3.redirectTo), "2.5.0: decodează și base64 dublu (primit: " + c3.redirectTo + ")");
+        threat("https://mybucket.s3.amazonaws.com/xqzvbnmt/index.html#/redirect?go=aHR0cHM6Ly9ldmlsLmV4YW1wbGUv", "2.5.0: același truc pe Amazon S3");
+        threat("https://firebasestorage.googleapis.com/v0/b/app.appspot.com/o/login.html", "2.5.0: pagină de login pe Firebase Storage");
+        notThreat("https://fonts.googleapis.com/css2?family=Roboto", "2.5.0: fonts.googleapis.com (Google, oficial)");
+        notThreat("https://storage.googleapis.com/my-company-docs/report-2026.pdf", "2.5.0: un PDF pe Google Cloud");
+        notThreat("https://raw.githubusercontent.com/BIV9925/Kira/main/README.md", "2.5.0: fișier pe GitHub");
+        notThreat("https://www.amazon.de/gp/your-account/order-history", "2.5.0: amazon.de");
+    }
 
     static void usbGuard() {
         java.util.List<String> d = java.util.Arrays.asList("Poze", "Documente", "System Volume Information");

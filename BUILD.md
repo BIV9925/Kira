@@ -85,8 +85,12 @@ Ca să creezi pachete `.kpack` pe care Kira să le accepte fără întrebări:
 Cheia privată și parola ei nu se trimit nimănui.
 
 ## Teste automate
-`bash tools/tests/run-tests.sh` (doar JDK, fără internet): mesaje, linkuri, arhive, YARA-lite, pachete, USB.
+`bash tools/tests/run-tests.sh` (doar JDK, fără internet): mesaje, linkuri, arhive, YARA-lite, pachete, USB, modelul AI.
+
+Modelul AI offline (`app/src/main/assets/ml/kira_text.bin`) e deja antrenat și intră în APK automat: compilarea nu se schimbă.
+Re-antrenarea (opțională, pe calculator): [tools/ml/README.md](tools/ml/README.md).
 
 ## Test rapid
 1. Creează un fișier text care conține exact șirul EICAR (vezi eicar.org) și scanează-l din „Fișiere” → trebuie să apară MALWARE.
 2. În „Linkuri”, verifică `http://paypa1.com/login` → Suspect.
+3. Lipește un mesaj de tipul „The Buffett Foundation has donated $4,750,500.00 to you. Kindly reply to confirm your email.” → Suspect.

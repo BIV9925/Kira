@@ -123,6 +123,7 @@ public final class Verdict {
         if (status == Status.CORRUPT) return "Corupt";
         boolean partial = limited || status == Status.PARTIAL;
         if (level == Level.INFO) return partial && riskScore == 0 ? "Analiză parțială" : "Atenție";
+        if (!partial && "message".equals(kind)) return "Nu am găsit semne clare";   // 2.5.0: a text is never proven safe
         return partial ? "Analiză parțială" : "Curat";
     }
 

@@ -50,3 +50,23 @@ gov.ro
 wikipedia.org
 binance.com
 coinbase.com
+# 2.5.0: curieri, bănci și instituții frecvente în mesajele în engleză / olandeză
+royalmail.com
+usps.com
+evri.com
+gov.uk
+postnl.nl
+dpd.com
+dpd.ro
+gls-group.com
+gls-romania.ro
+chase.com
+barclays.co.uk
+hsbc.com
+monzo.com
+wise.com
+lloydsbank.com
+n26.com
+rabobank.nl
+abnamro.nl
+belastingdienst.nl

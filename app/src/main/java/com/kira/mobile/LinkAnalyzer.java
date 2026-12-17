@@ -40,6 +40,79 @@ public final class LinkAnalyzer {
     private static final Set<String> FREE_HOSTING = set("github.io", "gitlab.io", "blogspot.com", "firebaseapp.com", "web.app", "netlify.app",
         "vercel.app", "pages.dev", "workers.dev", "herokuapp.com", "glitch.me", "repl.co", "weebly.com", "wixsite.com", "000webhostapp.com",
         "azurewebsites.net", "appspot.com", "ngrok.io", "ngrok-free.app", "trycloudflare.com", "duckdns.org", "r2.dev");
+    /**
+     * 2.5.0: cloud storage / hosting that belongs to a big company, but where ANYONE can upload a page in minutes
+     * (storage.googleapis.com, Firebase, Amazon S3, Azure Blob, IPFS…). The address is genuinely Google's or Amazon's,
+     * the page is not: never "official", and never "fake Google" either. Value = name shown to the user.
+     */
+    private static final String[][] USER_CONTENT = {
+        {"storage.googleapis.com", "Google Cloud Storage"}, {"storage.cloud.google.com", "Google Cloud Storage"},
+        {"firebasestorage.googleapis.com", "Firebase Storage (Google)"}, {"firebasestorage.app", "Firebase Storage (Google)"},
+        {"sites.google.com", "Google Sites"}, {"script.google.com", "Google Apps Script"}, {"script.googleusercontent.com", "Google Apps Script"},
+        {"googleusercontent.com", "Google (conținut urcat de utilizatori)"},
+        {"s3.amazonaws.com", "Amazon S3"}, {"amazonaws.com", "Amazon Web Services"}, {"cloudfront.net", "Amazon CloudFront"},
+        {"blob.core.windows.net", "Azure Blob Storage (Microsoft)"}, {"web.core.windows.net", "Azure Storage (Microsoft)"},
+        {"azurewebsites.net", "Azure App Service (Microsoft)"}, {"azureedge.net", "Azure CDN (Microsoft)"},
+        {"digitaloceanspaces.com", "DigitalOcean Spaces"}, {"backblazeb2.com", "Backblaze B2"}, {"r2.dev", "Cloudflare R2"},
+        {"pages.dev", "Cloudflare Pages"}, {"workers.dev", "Cloudflare Workers"}, {"objectstorage.oraclecloud.com", "Oracle Cloud Storage"},
+        {"storage.yandexcloud.net", "Yandex Cloud Storage"}, {"myqcloud.com", "Tencent Cloud"}, {"aliyuncs.com", "Alibaba Cloud"},
+        {"ipfs.io", "IPFS"}, {"dweb.link", "IPFS"}, {"w3s.link", "IPFS"}, {"ipfs.dweb.link", "IPFS"}, {"cf-ipfs.com", "IPFS"}, {"fleek.co", "IPFS (Fleek)"},
+        {"raw.githubusercontent.com", "GitHub (fișiere urcate de utilizatori)"}, {"gist.githubusercontent.com", "GitHub Gist"},
+        {"firebaseapp.com", "Firebase Hosting (Google)"}, {"web.app", "Firebase Hosting (Google)"}, {"appspot.com", "Google App Engine"},
+        {"1drv.ms", "OneDrive (link de partajare)"}, {"dropboxusercontent.com", "Dropbox (fișier partajat)"},
+    };
+
+    /** Name of the cloud service when the host is user-uploaded content, else null. */
+    static String cloudHost(String host) {
+        if (host == null) return null;
+        String h = host.toLowerCase(Locale.ROOT);
+        for (String[] c : USER_CONTENT) if (h.equals(c[0]) || h.endsWith("." + c[0])) return c[1];
+        if (h.matches("(?:[a-z0-9.-]+\\.)?s3[.-][a-z0-9-]+\\.amazonaws\\.com")) return "Amazon S3";
+        if (h.contains(".ipfs.")) return "IPFS";
+        return null;
+    }
+
+    /** A path part that looks machine-generated ("kqzpmxvbt", "x7Hq2mK9", "tqwhrzlp.html"), as in throw-away spam pages. */
+    static boolean randomLooking(String seg) {
+        String s = seg.replaceAll("(?i)\\.(html?|php|aspx?)$", "");
+        if (s.length() < 6 || s.length() > 64 || !s.matches("[A-Za-z0-9_-]+")) return false;
+        String l = s.toLowerCase(Locale.ROOT);
+        int vowels = 0, letters = 0, digits = 0, run = 0, maxRun = 0, caseSwitch = 0;
+        for (int i = 0; i < s.length(); i++) {
+            char c = l.charAt(i);
+            if (c >= 'a' && c <= 'z') {
+                letters++;
+                boolean v = "aeiouy".indexOf(c) >= 0;
+                if (v) { vowels++; run = 0; } else { run++; maxRun = Math.max(maxRun, run); }
+            } else { run = 0; if (c >= '0' && c <= '9') digits++; }
+            if (i > 0 && Character.isUpperCase(s.charAt(i)) != Character.isUpperCase(s.charAt(i - 1)) && Character.isLetter(s.charAt(i))) caseSwitch++;
+        }
+        if (letters >= 6 && vowels * 5 < letters) return true;                       // almost no vowels
+        if (maxRun >= 5) return true;                                                // 5+ consonants in a row
+        if (digits >= 2 && letters >= 3 && s.length() >= 8 && caseSwitch >= 3) return true;  // x7Hq2mK9-style token
+        return false;
+    }
+
+    /**
+     * 2.5.0: parameters hidden after '#' that a page script reads to send you elsewhere: redirect words, or long
+     * encoded values (base64 / hex / percent-encoded). Returns a short description, or null.
+     */
+    static String hiddenFragmentParams(String fragment) {
+        if (fragment == null || fragment.length() < 8) return null;
+        String f = fragment.toLowerCase(Locale.ROOT);
+        boolean redirectWord = f.matches(".*(redirect|redir|goto|forward|target|dest|destination|landing|offer|track|click|out\\b|lander).*");
+        int encoded = 0;
+        for (String pair : fragment.split("[&;?/]")) {
+            int eq = pair.indexOf('=');
+            String val = eq >= 0 ? pair.substring(eq + 1) : pair;
+            if (val.length() >= 12 && val.matches("[A-Za-z0-9+/_%-]+={0,2}") && val.matches(".*[0-9].*") && val.matches(".*[A-Za-z].*")) encoded++;
+        }
+        if (redirectWord && encoded > 0) return "o redirecționare cu parametri codificați";
+        if (redirectWord && f.contains("=")) return "o redirecționare";
+        if (encoded > 0) return encoded == 1 ? "un parametru codificat" : encoded + " parametri codificați";
+        return null;
+    }
+
     private static final String[] CREDENTIAL_WORDS = {"login", "logon", "signin", "sign-in", "verify", "verificare", "validare", "update", "actualizare",
         "secure", "security", "securitate", "account", "confirm", "confirmare", "unlock", "deblocare", "suspend", "suspendat", "invoice", "factura",
         "wallet", "password", "parola", "auth", "plata", "payment", "pay", "colet", "livrare", "awb", "refund", "rambursare", "taxa", "vamal", "card", "otp", "pin", "anulare", "cont"};
@@ -73,10 +146,12 @@ public final class LinkAnalyzer {
         brand("vodafone", "vodafone.ro", "vodafone.com", "vodafone.de");
         brand("digimobil", "digi.ro", "digimobil.ro");
         brand("telekom", "telekom.ro", "telekom.com", "telekom.de");
-        brand("google,gmail", "google.com", "google.ro", "gmail.com", "youtube.com", "goo.gl", "g.co", "googleusercontent.com");
+        brand("google,gmail", "google.com", "google.ro", "gmail.com", "youtube.com", "goo.gl", "g.co", "googleusercontent.com", "googleapis.com",
+            "gstatic.com", "withgoogle.com", "googlevideo.com", "ggpht.com", "google.nl", "google.de", "google.co.uk");
         brand("apple,icloud,itunes", "apple.com", "icloud.com");
-        brand("microsoft,outlook,office365,hotmail", "microsoft.com", "outlook.com", "live.com", "office.com", "hotmail.com", "microsoftonline.com");
-        brand("amazon", "amazon.com", "amazon.de", "amazon.co.uk", "amazon.fr", "amazon.it", "amazon.es");
+        brand("microsoft,outlook,office365,hotmail", "microsoft.com", "outlook.com", "live.com", "office.com", "hotmail.com", "microsoftonline.com",
+            "windows.net", "azure.com", "office.net", "sharepoint.com", "onedrive.live.com");
+        brand("amazon", "amazonaws.com", "cloudfront.net", "amazon.nl", "amazon.com", "amazon.de", "amazon.co.uk", "amazon.fr", "amazon.it", "amazon.es");
         brand("netflix", "netflix.com");
         brand("facebook", "facebook.com", "fb.com", "meta.com", "messenger.com");
         brand("instagram", "instagram.com");
@@ -116,7 +191,9 @@ public final class LinkAnalyzer {
     }
 
     /** Test constructor: no Android context, no database. */
-    LinkAnalyzer(java.io.File assetsDir) {
+    LinkAnalyzer(java.io.File assetsDir) { this(assetsDir, true); }
+
+    LinkAnalyzer(java.io.File assetsDir, boolean withModel) {
         context = null; db = null;
         loadFile(new java.io.File(assetsDir, "lists/trusted_domains.txt"), trusted);
         loadFile(new java.io.File(assetsDir, "lists/shorteners.txt"), shorteners);
@@ -124,6 +201,9 @@ public final class LinkAnalyzer {
         try (java.io.InputStream in = new java.io.FileInputStream(new java.io.File(assetsDir, "rules/message_rules.txt"))) {
             testEngine = new MessageEngine(in);
         } catch (Exception e) { testEngine = new MessageEngine(); }
+        java.io.File mf = new java.io.File(assetsDir, "ml/kira_text.bin");
+        if (withModel && mf.isFile()) try (java.io.InputStream in = new java.io.BufferedInputStream(new java.io.FileInputStream(mf))) { testEngine.withModel(new TextModel(in)); }
+        catch (Exception e) { throw new IllegalStateException("modelul AI nu se încarcă: " + e.getMessage(), e); }
     }
 
     private static void loadFile(java.io.File f, Set<String> out) {
@@ -159,7 +239,7 @@ public final class LinkAnalyzer {
                 base = c.getAssets().open("rules/message_rules.txt");
                 java.io.File f = KnowledgePacks.activeFile(c, "rules/message_rules.txt");
                 if (f != null) pack = new java.io.FileInputStream(f);
-                sharedEngine = new MessageEngine(base, pack);
+                sharedEngine = new MessageEngine(base, pack).withModel(textModel(c));
             } catch (Exception e) {
                 sharedEngine = new MessageEngine();
             } finally {
@@ -172,10 +252,30 @@ public final class LinkAnalyzer {
 
     static synchronized void reloadRules() { sharedEngine = null; }
 
+    private static TextModel sharedModel;
+    private static boolean modelTried;
+
+    /** 2.5.0: the offline text model, loaded once (about 1-4 MB); null if the asset is missing or damaged. */
+    static synchronized TextModel textModel(Context c) {
+        if (!modelTried) {
+            modelTried = true;
+            try (java.io.InputStream in = new java.io.BufferedInputStream(c.getAssets().open("ml/kira_text.bin"), 1 << 16)) { sharedModel = new TextModel(in); }
+            catch (Throwable e) { sharedModel = null; }
+        }
+        return sharedModel;
+    }
+
     /** Local analysis of a pasted SMS / WhatsApp / e-mail text. Never null (2.4.0). */
     public Verdict analyzeMessage(String text, int linkCount) {
         MessageEngine e = testEngine != null ? testEngine : engine(context);
-        return e.analyze(text, linkCount);
+        // 2.5.0: links to official sites (bcr.ro, fancourier.ro…) are not counted as "pushed" links
+        List<String> official = new ArrayList<String>();
+        if (linkCount > 0) for (String raw : extractUrls(text)) {
+            ParsedUrl u = ParsedUrl.parse(raw);
+            if (u != null && u.ipv4 == null && !u.ipv6 && u.userinfo == null && !u.encodedHost && u.nestedUrls.isEmpty() && cloudHost(u.host) == null
+                && isTrusted(u.host) && u.unicodeHost.equals(u.host)) official.add(raw);
+        }
+        return e.analyze(text, linkCount, official);
     }
 
     static String plain(String s) { return MessageEngine.plain(s); }
@@ -222,7 +322,8 @@ public final class LinkAnalyzer {
         String reg = registrable(host);
         String sub = host.length() > reg.length() ? host.substring(0, host.length() - reg.length() - 1) : "";
         boolean noDomain = u.ipv4 != null || u.ipv6 || u.localName;
-        boolean official = !noDomain && isTrusted(host);
+        String cloud = noDomain ? null : cloudHost(host);
+        boolean official = !noDomain && cloud == null && isTrusted(host);
         boolean confirmed = false, phish = false;
 
         // ---- 1. local threat database
@@ -273,10 +374,11 @@ public final class LinkAnalyzer {
             String regLabel = reg.contains(".") ? reg.substring(0, reg.indexOf('.')) : reg;
             List<String> credWords = credentialWords(host + " " + u.decodedPath + (u.nestedUrls.isEmpty() ? " " + u.decodedQuery : ""));
             String inSub = null, inReg = null, looksLike = null;
-            for (String tok : tokens(sub)) if (BRANDS.containsKey(tok)) { inSub = tok; break; }
-            for (String tok : tokens(regLabel)) if (BRANDS.containsKey(tok)) { inReg = tok; break; }
-            if (inReg == null) inReg = brandInside(regLabel.replace("-", ""));
-            for (String tok : tokens(host)) {
+            // 2.5.0: on cloud storage the domain itself is genuine (storage.googleapis.com IS Google): judge the page, not the domain
+            if (cloud == null) for (String tok : tokens(sub)) if (BRANDS.containsKey(tok)) { inSub = tok; break; }
+            if (cloud == null) for (String tok : tokens(regLabel)) if (BRANDS.containsKey(tok)) { inReg = tok; break; }
+            if (inReg == null && cloud == null) inReg = brandInside(regLabel.replace("-", ""));
+            if (cloud == null) for (String tok : tokens(host)) {
                 if (tok.length() < 4 || BRANDS.containsKey(tok)) continue;
                 String b = lookalike(tok);
                 if (b != null) { looksLike = b + "|" + tok; break; }
@@ -306,7 +408,8 @@ public final class LinkAnalyzer {
             if (credWords.size() >= 2 && v.riskScore < 40)
                 v.add(Verdict.Level.INFO, 15, "Adresa conține cuvinte folosite în phishing („" + credWords.get(0) + "”, „" + credWords.get(1) + "”).");
             String suffix = suffixOf(host);
-            if (FREE_HOSTING.contains(suffix))
+            if (cloud != null && addCloudFindings(v, u, cloud, credWords)) phish = true;
+            else if (FREE_HOSTING.contains(suffix))
                 v.add(v.riskScore >= 20 ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO, 20, "Găzduit gratuit pe " + suffix + ": oricine poate crea un astfel de site în câteva minute.");
             String tld = host.substring(host.lastIndexOf('.') + 1);
             if (RISKY_TLDS.contains(tld)) v.add(Verdict.Level.INFO, 15, "Extensia „." + tld + "” este ieftină și folosită des pentru site-uri de unică folosință.");
@@ -389,6 +492,44 @@ public final class LinkAnalyzer {
         else if ("http".equals(u.scheme) && v.riskScore <= 5) v.tier = "http";
         if (label != null && depth == 0 && !v.reasons.isEmpty()) v.reasons.set(0, label + ". " + v.reasons.get(0));
         return v;
+    }
+
+    /**
+     * 2.5.0: page on cloud storage / free hosting (anyone can upload), with a random name and a destination hidden after '#'
+     * (typical casino / dating / "you won" spam: storage.googleapis.com/kqzpmx/tqwhrz.html#/redirect.html?od=…).
+     */
+    private boolean addCloudFindings(Verdict v, ParsedUrl u, String cloud, List<String> credWords) {
+        String owner = cloud.contains("Google") || cloud.contains("Firebase") ? "Google" : cloud.contains("Amazon") ? "Amazon"
+            : cloud.contains("Microsoft") ? "Microsoft" : cloud.contains("GitHub") ? "GitHub" : null;
+        boolean page = u.decodedPath.toLowerCase(Locale.ROOT).matches(".*\\.(html?|php|aspx?)$") || u.decodedPath.endsWith("/") || u.decodedPath.isEmpty();
+        boolean pageLike = page || !u.fragment.isEmpty();
+        v.add(pageLike ? Verdict.Level.INFO : Verdict.Level.CLEAN, pageLike ? 25 : 0, (pageLike ? "Pagină urcată pe " : "Fișier găzduit pe ") + cloud + (owner != null
+            ? ": adresa este într-adevăr a " + owner + ", dar " + (pageLike ? "pagina a pus-o" : "fișierul l-a pus") + " acolo cineva oarecare, nu " + owner + "."
+            : ": spațiu în cloud unde oricine poate urca o pagină.") + " Escrocii folosesc astfel de spații ca să pară de încredere și să treacă de filtre.");
+        List<String> random = new ArrayList<String>();
+        for (String seg : u.decodedPath.split("/")) if (randomLooking(seg)) random.add(seg);
+        if (!random.isEmpty())
+            v.add(Verdict.Level.INFO, 15, "Numele " + (random.size() > 1 ? "folderului și al paginii sunt" : "paginii este") + " o înșiruire de litere la întâmplare („"
+                + abbreviate(join(random, "/"), 40) + "”), tipic pentru pagini de spam de unică folosință.");
+        String hidden = hiddenFragmentParams(u.fragment);
+        boolean decoded = !u.nestedUrls.isEmpty();
+        if (hidden != null)
+            v.add(Verdict.Level.INFO, 30, "După „#” se ascunde " + hidden + " („" + abbreviate(u.fragment, 45) + "”): browserul nu le trimite serverului, "
+                + "dar scriptul paginii le citește și te duce în altă parte." + (decoded ? "" : " Destinația reală nu se poate afla fără să deschizi pagina, deci nu o deschide."));
+        if (page && (hidden != null || decoded) && (!random.isEmpty() || hidden != null))
+            v.add(Verdict.Level.SUSPICIOUS, 50, "Tiparul paginilor-capcană din spam (cazinouri, „ai câștigat”, întâlniri): găzduire gratuită în cloud + destinație ascunsă"
+                + (random.isEmpty() ? "" : " + nume aleatoriu") + ". Nu deschide linkul și nu introduce date.");
+        if (page && !credWords.isEmpty()) {
+            v.add(Verdict.Level.SUSPICIOUS, 55, "Pagină de „" + credWords.get(0) + "” urcată pe un spațiu de stocare: băncile și firmele reale nu îți cer datele pe astfel de adrese.");
+            return true;
+        }
+        return false;
+    }
+
+    private static String join(List<String> l, String sep) {
+        StringBuilder b = new StringBuilder();
+        for (String s : l) { if (b.length() > 0) b.append(sep); b.append(s); }
+        return b.toString();
     }
 
     /** Removes the "Phishing probabil. " style label a nested verdict puts in front of its first reason. */
@@ -737,7 +878,7 @@ public final class LinkAnalyzer {
                 boolean urlish = vl.startsWith("http://") || vl.startsWith("https://") || vl.startsWith("//") || vl.startsWith("www.")
                     || (REDIRECT_KEYS.contains(key) && vl.matches("^[a-z0-9.-]+\\.[a-z]{2,}(/.*)?$"));
                 if (urlish) { addNested(val, where); continue; }
-                if (REDIRECT_KEYS.contains(key) || key.endsWith("url") || key.endsWith("uri")) {
+                if (REDIRECT_KEYS.contains(key) || key.endsWith("url") || key.endsWith("uri") || "fragment".equals(where) || val.length() >= 24) {
                     String b = base64Url(pct(pair.substring(eq + 1), false).trim());
                     if (b != null) addNested(b, "base64");
                 }
@@ -753,6 +894,11 @@ public final class LinkAnalyzer {
                 String d = new String(java.util.Base64.getDecoder().decode(norm), StandardCharsets.UTF_8).trim();
                 String dl = d.toLowerCase(Locale.ROOT);
                 if ((dl.startsWith("http://") || dl.startsWith("https://")) && !d.matches(".*[\\x00-\\x1f].*")) return d;
+                // 2.5.0: encoded several times, or a URL inside encoded JSON / parameters ({"u":"https://…"}, url=https%3A…)
+                if (d.matches("[A-Za-z0-9+/_-]{12,}={0,2}")) return base64Url(d);
+                String dd = pctAll(d);
+                Matcher m = Pattern.compile("https?://[^\\s\"'<>{}|\\\\^`]+").matcher(dd);
+                if (!dd.matches(".*[\\x00-\\x08].*") && m.find()) return m.group();
             } catch (Exception ignored) {}
             return null;
         }

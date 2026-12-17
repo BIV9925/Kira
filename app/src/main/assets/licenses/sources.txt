@@ -12,3 +12,13 @@ Reguli YARA-lite: subset al limbajului YARA (VirusTotal, licență BSD-3-Clause)
 URLhaus și ThreatFox (abuse.ch): date CC0, doar la actualizare cu cheia ta.
 Fișier de test: EICAR, https://www.eicar.org
 Verificare online opțională: Google Safe Browsing API v5 (hashes:search, doar prefixe de 4 octeți)
+
+Model AI offline pentru mesaje (assets/ml/kira_text.bin, doar ponderi numerice, nu conține texte), antrenat de Kira pe:
+  Smishing Dataset IMC'25 – Agarwal, Papasavva, Suarez-Tangil, Vasek (ACM IMC 2025), CC BY 4.0
+    https://github.com/reportsmishing/Smishing-Dataset-IMC25
+  SMS Spam Collection v.1 – Almeida, Gómez Hidalgo, Yamakami (2011), CC BY 4.0
+  scam-detector-ro – Five Guys team, MIT License, https://github.com/frodo233/scam-detector-ro
+  Open Fraud Intelligence – CC0 1.0 (doar pentru test)
+  Enron-Spam – Metsis, Androutsopoulos, Paliouras (2006), corpus public de cercetare
+  CLAIR Fraudulent E-mail Corpus – Radev (2008), corpus public de cercetare
+  Detalii: tools/ml/DATASETS.md
