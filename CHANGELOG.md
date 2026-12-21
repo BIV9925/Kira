@@ -2,6 +2,23 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 2.6.2
+**Ce a arătat Raportul Pro pentru Paidwork (20 decembrie)**
+- **Securitate și confidențialitate, separat.** Paidwork are 14 rețele de reclame în cod, dar ieșea „Pare în regulă (Curat, risc 0/100)”. Riscul 0/100 rămâne corect pentru malware (nu are), dar acum primul rând spune și **„Confidențialitate: slabă — 14 firme de reclame sau profilare primesc date”**, iar verdictul devine „Fără malware, dar te urmărește mult”. Trepte: bună (fără reclame), medie (1-3 firme de reclame, ID-ul de reclame sau o permisiune neobișnuită), slabă (4+ firme de reclame sau permisiuni nejustificate). La apăsare: ce înseamnă și ce poți face.
+- **Tipul aplicației**: Paidwork era ghicit „e-mail / documente / notițe” (după categoria „productivitate” declarată de aplicație). Tip nou: **aplicație care te plătește** (reclame, sondaje, sarcini, cashback: Paidwork, Swagbucks, Mistplay, Freecash, Honeygain…). Categoria „productivitate” înseamnă acum „productivitate / lucru”, nu „e-mail”. Când tipul e ghicit doar din categorie, Kira spune că poate fi greșit.
+- **Lista completă de permisiuni (Pro) pe înțeles**: grupată în sensibile, pentru reclame, normale și altele, cu nume clare în loc de BIND_GET_INSTALL_REFERRER_SERVICE, RECEIVE, ACCESS_ADSERVICES_TOPICS etc. (ex. „Află din ce reclamă/link ai instalat-o”, „Primește notificări push”, „Subiectele tale de interes, pentru reclame”).
+- **Permisiuni doar pentru reclame** (ID-ul de reclame, subiecte de interes, sursa instalării) sunt semnalate separat.
+- **Semnătura „CN=Android, O=Google Inc.”** are acum o explicație: e numele tipic al cheilor create de Google Play pentru dezvoltatori; contează amprenta, nu numele.
+- 289 de teste offline.
+
+## 2.6.1
+**Ce a găsit Kyoto la primul test pe telefon**
+- **Toți urmăritorii se văd**: în loc de „și încă 16”, rândul se deschide cu săgeata ▸ și arată lista completă, grupată pe tipuri, cu ce face fiecare tip.
+- Trei rânduri clare: 🎯 reclame și profilare, 📈 statistici despre cum folosești aplicația, 🛠 **rapoarte de blocare** (înainte „erori”, care părea că are Kira erori): când aplicația se blochează, trimite producătorului ce s-a întâmplat; de obicei inofensiv.
+- **Butonul Înapoi**: din detaliile unei aplicații deschise din „Raport de confidențialitate” sau din „Analizează o aplicație anume”, Înapoi te întoarce la listă, nu mai închide tot raportul.
+- **Fișiere mari** (înainte, peste 150 MB Kira refuza): amprenta SHA-256 verifică tot fișierul până la 4 GB, iar regulile de conținut citesc începutul (8 MB), sfârșitul (8 MB) și bucăți de 1 MB luate la întâmplare din tot fișierul, în total cel puțin un sfert (din 200 MB, cel puțin 50 MB; cel mult 512 MB, ca să nu dureze prea mult). Rezultatul spune cât s-a citit. Bucățile se schimbă la fiecare scanare.
+- 276 de teste offline.
+
 ## 2.6.0
 **Interfață simplă, Kira Pro (gratuit), urmăritori, permisiuni nejustificate, rețea per aplicație, carantină automată**
 - **Rezultate pe înțelesul tuturor**, peste tot (aplicații, fișiere, linkuri, mesaje): mai întâi verdictul în cuvinte simple („Pare în regulă”, „Atenție”, „Link periculos – nu-l deschide”), apoi o singură propoziție de ce. Detaliile tehnice (SHA-256, surse, raportul complet) sunt la o atingere, în „Detalii tehnice”.

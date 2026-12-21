@@ -43,6 +43,9 @@ public final class KiraTests {
         textModel(assets, new File(args[1]));
         cases250();
         cases260(assets, new File(args[1]));
+        cases261(assets);
+        cases262(assets);
+        bigFiles(assets);
 
         System.out.println();
         System.out.println(passed + " teste trecute, " + failed + " picate.");
@@ -1023,6 +1026,123 @@ public final class KiraTests {
         check(m1.aiNote != null && m1.aiNote.startsWith("🤖 Analiza AI:") && m1.aiNote.contains("%"), "2.6.0: linia „🤖 Analiza AI” apare la mesaje (" + m1.aiNote + ")");
         Verdict m2 = la.analyzeMessage("Bună, ajung acasă pe la 7, iau eu pâine și lapte de la magazin.", 0);
         check(m2.aiNote != null && m2.aiNote.contains("nu seamănă"), "2.6.0: mesaj normal: „nu seamănă cu fraudele cunoscute” (" + m2.aiNote + ")");
+    }
+
+    /** 2.6.1 (Kyoto, phone test): every tracker visible (complete list on tap), no word "erori" that sounds like Kira has errors. */
+    static void cases261(File assets) throws Exception {
+        TrackerDetector td;
+        try (InputStream in = new FileInputStream(new File(assets, "lists/trackers.txt"))) { td = new TrackerDetector(in); }
+        List<String> desc = new ArrayList<String>();
+        for (TrackerDetector.Tracker t : td.all()) if (!t.prefixes.isEmpty()) desc.add("L" + t.prefixes.get(0).replace('.', '/') + "/X;");
+        TrackerDetector.Result all = td.scanDex(fakeDex(desc.toArray(new String[0])));
+        List<PermissionAudit.Line> lines = PermissionAudit.privacyLines(null, all);
+        int listed = 0; boolean erori = false, more = false;
+        for (PermissionAudit.Line l : lines) {
+            if (l.text.contains("erori") || (l.detail != null && l.detail.contains("erori"))) erori = true;
+            if (l.text.contains("și încă")) more = true;
+            if (l.detail != null) for (String row : l.detail.split("\n")) if (row.startsWith("• ")) listed++;
+        }
+        check(listed == all.found.size(), "2.6.1: lista completă (la apăsare) are toți cei " + all.found.size() + " urmăritori, primit " + listed);
+        check(more, "2.6.1: rândul scurt spune „și încă N (apasă pentru toate)”");
+        check(!erori, "2.6.1: niciun text nu mai spune „erori” (părea că Kira are erori)");
+        boolean crashLine = false;
+        for (PermissionAudit.Line l : lines) if (l.text.startsWith("Rapoarte de blocare") && l.detail.contains("Sentry")) crashLine = true;
+        check(crashLine, "2.6.1: rapoartele de blocare (Crashlytics, Sentry) au rândul lor, cu explicație");
+    }
+
+    /** 2.6.2 (Paidwork Pro report, 20 Dec): 14 ad networks gave "Pare în regulă, 0/100"; type guessed as e-mail; raw permission names. */
+    static void cases262(File assets) throws Exception {
+        PermissionAudit pa;
+        try (InputStream t = new FileInputStream(new File(assets, "rules/app_types.txt")); InputStream m = new FileInputStream(new File(assets, "ml/kira_perm.txt"))) {
+            pa = new PermissionAudit(t, m);
+        }
+        TrackerDetector td;
+        try (InputStream in = new FileInputStream(new File(assets, "lists/trackers.txt"))) { td = new TrackerDetector(in); }
+        PermissionAudit.Input pw = app("com.zareklamy", "Paidwork", "INTERNET", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "CAMERA", "READ_PHONE_STATE",
+            "com.google.android.gms.permission.AD_ID", "ACCESS_ADSERVICES_TOPICS", "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE");
+        pw.category = 7;
+        PermissionAudit.Report rep = pa.audit(pw);
+        check(rep.type != null && "rewards".equals(rep.type.id) && "nume".equals(rep.typeSource), "2.6.2: Paidwork = aplicație care te plătește, nu e-mail (" + (rep.type == null ? null : rep.type.id) + ")");
+        check(rep.adPermissions.size() == 3, "2.6.2: 3 permisiuni doar pentru reclame găsite " + rep.adPermissions);
+        PermissionAudit.Input prod = app("com.abc.xyz", "Xyz", "CAMERA"); prod.category = 7;
+        PermissionAudit.Report pr = pa.audit(prod);
+        check(pr.type != null && "productivity".equals(pr.type.id), "2.6.2: categoria „productivitate” nu mai înseamnă „e-mail”");
+        boolean catNote = false;
+        for (PermissionAudit.Line l : PermissionAudit.privacyLines(pr, null)) if (l.text.contains("doar după categoria")) catNote = true;
+        check(catNote, "2.6.2: când tipul e ghicit doar din categorie, Kira spune că poate fi greșit");
+
+        TrackerDetector.Result ads = td.scanDex(fakeDex("Lcom/google/ads/mediation/AbstractAdViewAdapter;", "Lcom/facebook/ads/internal/X;", "Lcom/applovin/adview/AppLovinAdView;",
+            "Lcom/unity3d/ads/UnityAds;", "Lcom/ironsource/mediationsdk/IronSource;", "Lcom/google/firebase/analytics/FirebaseAnalytics;"));
+        check(PermissionAudit.privacyGrade(rep, ads) == 2, "2.6.2: 5 rețele de reclame → confidențialitate slabă");
+        List<PermissionAudit.Line> lines = PermissionAudit.privacyLines(rep, ads);
+        check(lines.get(0).text.startsWith("Confidențialitate: slabă") && lines.get(0).tone == 2 && lines.get(0).detail.contains("Securitatea"),
+            "2.6.2: primul rând: „Confidențialitate: slabă — …” cu explicație la apăsare (" + lines.get(0).text + ")");
+        TrackerDetector.Result one = td.scanDex(fakeDex("Lcom/google/firebase/crashlytics/CrashlyticsRegistrar;"));
+        PermissionAudit.Report clean = pa.audit(app("com.example.calc", "Calculator", "INTERNET"));
+        check(PermissionAudit.privacyGrade(clean, one) == 0, "2.6.2: doar rapoarte de blocare → confidențialitate bună");
+        check(PermissionAudit.privacyGrade(clean, td.scanDex(fakeDex("Lcom/google/android/gms/ads/AdView;"))) == 1, "2.6.2: o rețea de reclame → medie");
+
+        check("Primește notificări push (Google)".equals(PermissionAudit.plainName("com.google.android.c2dm.permission.RECEIVE", "com.zareklamy")), "2.6.2: RECEIVE (C2DM) = notificări push");
+        check(PermissionAudit.plainName("com.zareklamy.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", "com.zareklamy").startsWith("Internă"), "2.6.2: permisiunea proprie a aplicației = internă");
+        check(PermissionAudit.plainName("android.permission.CAMERA", "x").equals("Cameră"), "2.6.2: permisiunile sensibile își păstrează numele");
+        check(PermissionAudit.listRank("android.permission.CAMERA", "x") == 0 && PermissionAudit.listRank("com.google.android.gms.permission.AD_ID", "x") == 1
+            && PermissionAudit.listRank("android.permission.INTERNET", "x") == 2 && PermissionAudit.listRank("org.foo.BAR", "x") == 3, "2.6.2: lista Pro: sensibile, reclame, normale, altele");
+        String[] paidwork = {"BIND_GET_INSTALL_REFERRER_SERVICE", "ACCESS_ADSERVICES_TOPICS", "POST_NOTIFICATIONS", "USE_CREDENTIALS", "FOREGROUND_SERVICE",
+            "ACCESS_ADSERVICES_AD_ID", "INTERNET", "ACCESS_NETWORK_STATE", "CREDENTIAL_MANAGER_SET_ORIGIN", "ACCESS_ADSERVICES_ATTRIBUTION", "USE_FINGERPRINT",
+            "VIBRATE", "ACCESS_WIFI_STATE", "USE_BIOMETRIC", "WAKE_LOCK"};
+        int missing = 0;
+        for (String n : paidwork) {
+            String full = n.equals("BIND_GET_INSTALL_REFERRER_SERVICE") ? "com.google.android.finsky.permission." + n : "android.permission." + n;
+            if (PermissionAudit.plainName(full, "com.zareklamy") == null) missing++;
+        }
+        check(missing == 0, "2.6.2: toate permisiunile din raportul Paidwork au nume pe înțeles (lipsă " + missing + ")");
+    }
+
+    /** 2.6.1 (Kyoto): big files are sampled: start, end and random 1 MB pieces, at least a quarter. */
+    static void bigFiles(File assets) throws Exception {
+        final long MB = 1024L * 1024;
+        java.util.Random rnd = new java.util.Random(7);
+        long[][] p = StreamFeeder.plan(200 * MB, rnd);
+        long tot = StreamFeeder.planned(p);
+        check(tot >= 50 * MB, "fișier de 200 MB: regulile citesc cel puțin 50 MB, primit " + tot / MB + " MB");
+        check(p[0][0] == 0 && p[0][1] == 8 * MB, "începutul (8 MB) e citit mereu");
+        check(p[p.length - 1][0] == 192 * MB && p[p.length - 1][1] == 200 * MB, "sfârșitul (8 MB) e citit mereu");
+        boolean sorted = true;
+        for (int i = 1; i < p.length; i++) if (p[i][0] < p[i - 1][1] || p[i][1] <= p[i][0]) sorted = false;
+        check(sorted, "bucățile sunt în ordine și nu se suprapun");
+        long[][] p2 = StreamFeeder.plan(200 * MB, new java.util.Random(99));
+        check(p2[1][0] != p[1][0], "bucățile din mijloc sunt alese la întâmplare (altele la fiecare scanare)");
+        check(StreamFeeder.planned(StreamFeeder.plan(20L * 1024 * MB, rnd)) <= StreamFeeder.MAX_SAMPLE, "fișier de 20 GB: cel mult 512 MB citiți de reguli");
+        check(StreamFeeder.plan(5 * MB, rnd).length == 1 && StreamFeeder.plan(5 * MB, rnd)[0][1] == 5 * MB, "fișier mic: citit întreg");
+
+        ContentRules rules;
+        try (InputStream in = new FileInputStream(new File(assets, "rules/kira_rules.txt"))) { rules = new ContentRules(in); }
+        byte[] eicar = EICAR.getBytes(StandardCharsets.ISO_8859_1);
+        int size = (int) (100 * MB);
+        long[][] plan = StreamFeeder.plan(size, new java.util.Random(3));
+        // a) at the end of the file
+        byte[] data = new byte[size];
+        System.arraycopy(eicar, 0, data, size - 1000, eicar.length);
+        ContentRules.Matcher m = rules.newMatcher();
+        ByteArrayInputStream in = new ByteArrayInputStream(data);
+        long fed = StreamFeeder.feedSampled(m, null, in, 0, plan, null);
+        check(hasRule(m, "EICAR_TEST"), "fișier mare: virusul de la sfârșit e găsit");
+        check(in.available() == 0, "fișier mare: tot fișierul e citit (amprenta SHA-256 vede tot)");
+        check(fed == StreamFeeder.planned(plan), "regulile primesc exact bucățile planificate");
+        // b) inside a random middle piece
+        data = new byte[size];
+        System.arraycopy(eicar, 0, data, (int) plan[2][0] + 100, eicar.length);
+        m = rules.newMatcher();
+        StreamFeeder.feedSampled(m, null, new ByteArrayInputStream(data), 0, plan, null);
+        check(hasRule(m, "EICAR_TEST"), "fișier mare: virusul dintr-o bucată din mijloc e găsit");
+        // c) split over a gap: must NOT be stitched together from two far-apart pieces
+        long[][] gap = {{0, 1000}, {5000, 6000}};
+        data = new byte[8000];
+        System.arraycopy(eicar, 0, data, 1000 - 30, 30);
+        System.arraycopy(eicar, 30, data, 5000, eicar.length - 30);
+        m = rules.newMatcher();
+        StreamFeeder.feedSampled(m, null, new ByteArrayInputStream(data), 0, gap, null);
+        check(!hasRule(m, "EICAR_TEST"), "două bucăți depărtate nu se lipesc (fără potriviri false)");
     }
 
     static void check(boolean ok, String name) {

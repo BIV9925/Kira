@@ -46,7 +46,7 @@ public final class FileScanner {
             incomplete++;
         }
 
-        /** "3 prea mari (peste 150 MB), 1 acces refuzat" */
+        /** "3 prea mari (peste 4 GB), 1 acces refuzat" */
         public String skipText() {
             StringBuilder b = new StringBuilder();
             for (java.util.Map.Entry<String, Integer> e : skipReasons.entrySet()) {
@@ -58,7 +58,7 @@ public final class FileScanner {
     }
 
     static String skipLabel(String code) {
-        if ("too_big".equals(code)) return "prea mari (peste 150 MB, nu au fost verificate)";
+        if ("too_big".equals(code)) return "prea mari (peste 4 GB, nu au fost verificate)";
         if ("denied".equals(code)) return "cu acces refuzat de Android";
         if ("missing".equals(code)) return "dispărute în timpul scanării";
         if ("cancelled".equals(code)) return "neverificate (scanare oprită)";
@@ -67,7 +67,8 @@ public final class FileScanner {
         return "care nu au putut fi citite";
     }
 
-    private static final long MAX_HASH_BYTES = 150L * 1024 * 1024;
+    /** 2.6.1: was 150 MB. Hashing only streams (no memory), so big files are read whole; the rules read a sample. */
+    private static final long MAX_HASH_BYTES = 4L * 1024 * 1024 * 1024;
     private static final long MAX_APK_COPY = 200L * 1024 * 1024;
     private static final long MAX_RULE_BYTES = 8L * 1024 * 1024;
     private static final Pattern HARMLESS_EXT = Pattern.compile(
@@ -184,9 +185,9 @@ public final class FileScanner {
         int headLen = 0;
         ContentRules.Matcher m = rules.newMatcher();
         YaraLite.Scanner ys = yara.newScanner();
-        boolean feedRules = size <= MAX_RULE_BYTES || SCRIPT_EXT.matcher(name).matches();
         TolerantInputStream tin = null;
         String firstFailure = null;
+        long sampled = 0;
         // 2.1.6: two ways to open the file. Some providers fail with openInputStream but work through a file descriptor.
         for (int attempt = 0; attempt < 2 && tin == null; attempt++) {
             if (attempt == 1 && "file".equals(uri.getScheme())) break;
@@ -207,9 +208,15 @@ public final class FileScanner {
                 int h = 0, n;
                 while (h < head.length && (n = in.read(head, h, head.length - h)) > 0) h += n;
                 headLen = h;
-                if (feedRules) StreamFeeder.feed(m, ys, new java.io.SequenceInputStream(
+                if (size <= MAX_RULE_BYTES) StreamFeeder.feed(m, ys, new java.io.SequenceInputStream(
                     new java.io.ByteArrayInputStream(head, 0, h), in), MAX_RULE_BYTES, cancelCheck);
-                else { m.feed(head, h); ys.feed(head, h); }
+                else {
+                    // 2.6.1 (Kyoto): big files are no longer checked only at the start: the rules read the start, the end
+                    // and 1 MB pieces from all over the file, at least a quarter of it; the fingerprint covers every byte.
+                    long[][] plan = StreamFeeder.plan(size, new java.util.Random());
+                    m.reset(); m.feed(head, h); ys.feed(head, h);
+                    sampled = h + StreamFeeder.feedSampled(m, ys, in, h, trimHead(plan, h), cancelCheck);
+                }
                 byte[] sink = SINK.get();
                 while (!cancelled && in.read(sink) != -1) { /* finish hashing */ }
                 t.close();
@@ -242,13 +249,21 @@ public final class FileScanner {
                 + "). Kira a analizat ce s-a putut citi.");
             if (size > 0 && tin.count() < size) v.sha256 = null;   // the fingerprint of a partial file means nothing
         }
-        if (feedRules && size > MAX_RULE_BYTES && !v.limited)
-            v.add(Verdict.Level.CLEAN, 0, "Fișier mare: regulile de conținut au verificat primii " + humanSize(MAX_RULE_BYTES) + "; amprenta SHA-256 a fost verificată pentru tot fișierul.");
+        if (size > MAX_RULE_BYTES && sampled > 0 && !v.limited)
+            v.add(Verdict.Level.CLEAN, 0, "Fișier mare: amprenta SHA-256 a verificat tot fișierul, iar regulile de conținut au citit "
+                + humanSize(sampled) + " din " + humanSize(size) + " (" + Math.round(100.0 * sampled / size) + "%): începutul, sfârșitul și bucăți luate la întâmplare din tot fișierul.");
         try { analyzeContent(uri, name, size, head, headLen, m, ys, v); }
         catch (Throwable e) {
             v.incomplete(Verdict.Status.PARTIAL, "Analiza nu s-a terminat (eroare internă: " + e.getClass().getSimpleName() + "). Amprenta SHA-256 a fost totuși verificată.");
         }
         return v;
+    }
+
+    /** The header (first h bytes) is already given to the rules: the plan continues after it. */
+    private static long[][] trimHead(long[][] plan, long h) {
+        java.util.List<long[]> out = new java.util.ArrayList<long[]>();
+        for (long[] r : plan) { long a = Math.max(r[0], h); if (r[1] > a) out.add(new long[]{a, r[1]}); }
+        return out.toArray(new long[0][]);
     }
 
     private static void closeQuietly(InputStream in) { if (in != null) try { in.close(); } catch (Throwable ignored) {} }
@@ -267,7 +282,7 @@ public final class FileScanner {
         if (code == null) return "Fișierul nu a putut fi citit.";
         if ("missing".equals(code)) return "Fișierul nu mai există: a fost șters sau mutat (de exemplu de aplicația de securitate a telefonului) înainte ca Kira să-l citească.";
         if ("denied".equals(code)) return "Android a refuzat accesul la fișier. Deschide-l din nou din „Scanează un fișier” sau permite „Acces la toate fișierele”.";
-        if ("too_big".equals(code)) return "Fișierul este mai mare de 150 MB; Kira nu îl verifică întreg.";
+        if ("too_big".equals(code)) return "Fișierul este mai mare de 4 GB; Kira nu îl verifică.";
         if ("cancelled".equals(code)) return "Scanarea a fost oprită.";
         return "Android nu a dat fișierul la citit (" + code.replace("internal:", "") + "). Se întâmplă când aplicația din care l-ai ales "
             + "(Download, Fișiere, Drive, o aplicație de securitate) blochează sau întrerupe citirea. Încearcă: 1) alege fișierul din alt loc "

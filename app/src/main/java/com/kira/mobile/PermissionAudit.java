@@ -249,6 +249,8 @@ public final class PermissionAudit {
         public final List<String> modelFactors = new ArrayList<String>();
         /** 0 = nothing unusual, 1 = something unusual (privacy note), 2 = several highly sensitive permissions not justified. */
         public int level;
+        /** 2.6.2: permissions that exist only for advertising (ad ID, Privacy Sandbox ad topics, install referrer). */
+        public final List<String> adPermissions = new ArrayList<String>();
         public int grantedCount() { int n = 0; for (Row r : rows) if (r.granted || r.active) n++; return n; }
         /** Unique unusual groups, most sensitive first, in plain words. */
         public List<String> unusualGroups() {
@@ -290,6 +292,7 @@ public final class PermissionAudit {
             rep.unusual.add(r);
             if (r.perm.sensitivity >= 3 && groupsSeen.add(r.perm.group)) { highUnusual++; if (r.granted || r.active || !in.installed) highUnusualGranted++; }
         }
+        for (String p : in.requested) if (isAdPermission(p)) rep.adPermissions.add(p);
         rep.model = modelScore(in.requested);
         rep.modelFactors.addAll(modelFactors(in.requested, 4));
         if (highUnusual >= 2 || (highUnusualGranted >= 1 && rep.model >= attention)) rep.level = 2;
@@ -317,7 +320,7 @@ public final class PermissionAudit {
             case 4: byCategory = "social"; break;
             case 5: byCategory = "news"; break;
             case 6: byCategory = "maps"; break;
-            case 7: byCategory = "email"; break;
+            case 7: byCategory = "productivity"; break;
             case 8: byCategory = "automation"; break;
             default: break;
         }
@@ -347,20 +350,31 @@ public final class PermissionAudit {
     /** One line about privacy for the simple view: tone 0 = ok, 1 = info, 2 = warning; plus the text. */
     public static final class Line {
         public final int tone; public final String icon, text;
+        /** 2.6.1: the complete list, shown when the line is tapped (null = nothing more to show). */
+        public String detail;
         Line(int tone, String icon, String text) { this.tone = tone; this.icon = icon; this.text = text; }
+        Line(int tone, String icon, String text, String detail) { this(tone, icon, text); this.detail = detail; }
     }
 
     /** Short privacy lines: trackers that send data to ad companies, permissions unusual for the type of app. */
     public static List<Line> privacyLines(Report rep, TrackerDetector.Result tr) {
         List<Line> out = new ArrayList<Line>();
+        Line grade = privacyGradeLine(rep, tr);
+        if (grade != null) out.add(grade);
         if (tr != null) {
-            List<String> ads = new ArrayList<String>(), other = new ArrayList<String>();
-            for (TrackerDetector.Tracker t : tr.found) (TrackerDetector.adLike(t.category) ? ads : other).add(t.name);
+            // 2.6.1: three groups, each with the COMPLETE list one tap away (Kyoto: "vreau să arate toți urmăritorii")
+            List<TrackerDetector.Tracker> ads = new ArrayList<TrackerDetector.Tracker>(), stats = new ArrayList<TrackerDetector.Tracker>(),
+                crash = new ArrayList<TrackerDetector.Tracker>();
+            for (TrackerDetector.Tracker t : tr.found)
+                (TrackerDetector.adLike(t.category) ? ads : "rapoarte de blocare".equals(t.category) ? crash : stats).add(t);
             if (!ads.isEmpty())
-                out.add(new Line(2, "🎯", "Trimite date la firme de reclame sau profilare: " + names(ads, 3) + "."));
-            if (!other.isEmpty())
-                out.add(new Line(1, "📈", (ads.isEmpty() ? "Conține " : "Plus ") + other.size() + (other.size() == 1 ? " urmăritor" : " urmăritori")
-                    + " de statistici sau erori: " + names(other, 3) + "."));
+                out.add(new Line(2, "🎯", "Trimite date la " + count(ads.size(), "firmă", "firme") + " de reclame sau profilare: " + shortList(ads) + ".", fullList(ads)));
+            if (!stats.isEmpty())
+                out.add(new Line(1, "📈", (ads.isEmpty() ? "Trimite" : "Plus") + " statistici despre cum o folosești la " + count(stats.size(), "firmă", "firme")
+                    + ": " + shortList(stats) + ".", fullList(stats)));
+            if (!crash.isEmpty())
+                out.add(new Line(1, "🛠", "Rapoarte de blocare la " + count(crash.size(), "firmă", "firme") + ": " + shortList(crash)
+                    + ". Când aplicația se blochează, trimite producătorului ce s-a întâmplat, ca să repare problema; de obicei inofensiv.", fullList(crash)));
             if (tr.found.isEmpty())
                 out.add(new Line(0, "✓", tr.limited ? "Nu am găsit urmăritori cunoscuți în partea de cod citită." : "Nu am găsit urmăritori cunoscuți în cod."));
         }
@@ -369,9 +383,139 @@ public final class PermissionAudit {
             if (!g.isEmpty())
                 out.add(new Line(rep.level >= 2 ? 2 : 1, "⚠", "Cere lucruri neobișnuite pentru " + rep.type.name + ": " + names(g, 4) + "."));
             else if (rep.type != null && !rep.rows.isEmpty())
-                out.add(new Line(0, "✓", "Permisiunile se potrivesc cu " + rep.type.name + "."));
+                out.add(new Line(0, "✓", "Permisiunile se potrivesc cu " + rep.type.name
+                    + ("categorie".equals(rep.typeSource) ? " (tip ghicit doar după categoria declarată de aplicație, poate fi greșit)" : "") + "."));
+            if (!rep.adPermissions.isEmpty() && (tr == null || tr.found.isEmpty()))
+                out.add(new Line(1, "🪪", "Cere permisiuni folosite doar pentru reclame (ID-ul de reclame al telefonului, subiecte de interes)."));
         }
         return out;
+    }
+
+    // ------------------------------------------------------------------ 2.6.2: privacy grade
+
+    /**
+     * 2.6.2 (Paidwork report, 20 Dec): an app with 14 ad networks came out "Pare în regulă, risc 0/100", which is true for
+     * SECURITY (no malware) but misleading for PRIVACY. The security score stays honest; next to it Kira now gives a separate
+     * privacy grade: 0 = bună, 1 = medie, 2 = slabă.
+     */
+    public static int privacyGrade(Report rep, TrackerDetector.Result tr) {
+        int ads = 0, other = 0;
+        if (tr != null) for (TrackerDetector.Tracker t : tr.found) { if (TrackerDetector.adLike(t.category)) ads++; else if (!"rapoarte de blocare".equals(t.category)) other++; }
+        boolean adPerms = rep != null && !rep.adPermissions.isEmpty();
+        int unusual = rep == null ? 0 : rep.level;
+        if (ads >= 4 || unusual >= 2 || (ads >= 2 && unusual >= 1)) return 2;
+        if (ads >= 1 || unusual >= 1 || other >= 3 || adPerms) return 1;
+        return 0;
+    }
+
+    /** The first line of the simple view about privacy; null when nothing was checked. */
+    static Line privacyGradeLine(Report rep, TrackerDetector.Result tr) {
+        if (tr == null && rep == null) return null;
+        int ads = 0;
+        if (tr != null) for (TrackerDetector.Tracker t : tr.found) if (TrackerDetector.adLike(t.category)) ads++;
+        int g = privacyGrade(rep, tr);
+        StringBuilder why = new StringBuilder();
+        if (ads > 0) why.append(count(ads, "firmă", "firme")).append(" de reclame sau profilare ").append(ads == 1 ? "primește" : "primesc").append(" date");
+        if (rep != null && rep.level >= 1) { if (why.length() > 0) why.append("; "); why.append("cere permisiuni neobișnuite pentru tipul ei"); }
+        if (rep != null && !rep.adPermissions.isEmpty() && ads == 0) { if (why.length() > 0) why.append("; "); why.append("folosește ID-ul de reclame"); }
+        String head = g == 2 ? "Confidențialitate: slabă" : g == 1 ? "Confidențialitate: medie" : "Confidențialitate: bună";
+        String text = why.length() == 0 ? head + " — nu am găsit urmăritori de reclame sau permisiuni neobișnuite." : head + " — " + why + ".";
+        String detail = "Securitatea (malware, risc 0-100) și confidențialitatea sunt lucruri diferite. O aplicație poate fi fără malware "
+            + "și totuși să trimită multe date despre tine la firme de reclame.\n"
+            + "– bună: fără urmăritori de reclame și fără permisiuni neobișnuite\n"
+            + "– medie: 1-3 firme de reclame, ID-ul de reclame sau o permisiune neobișnuită\n"
+            + "– slabă: 4 sau mai multe firme de reclame, ori permisiuni nejustificate\n"
+            + "Ce poți face: în Setări › Confidențialitate › Reclame șterge ID-ul de reclame; nu-i da permisiuni de care nu are nevoie.";
+        return new Line(g, g == 2 ? "🔓" : g == 1 ? "🔒" : "🔐", text, detail);
+    }
+
+    static boolean isAdPermission(String p) {
+        return p.equals("com.google.android.gms.permission.AD_ID") || p.startsWith("android.permission.ACCESS_ADSERVICES_")
+            || p.equals("com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE");
+    }
+
+    // ------------------------------------------------------------------ 2.6.2: plain names for the full permission list (Pro)
+
+    private static final Map<String, String> PLAIN = new HashMap<String, String>();
+    static {
+        String[][] a = {
+            {"android.permission.INTERNET", "Internet"},
+            {"android.permission.ACCESS_NETWORK_STATE", "Vede dacă ești conectat la internet"},
+            {"android.permission.ACCESS_WIFI_STATE", "Vede rețeaua Wi-Fi"},
+            {"android.permission.CHANGE_WIFI_STATE", "Pornește/oprește Wi-Fi"},
+            {"android.permission.WAKE_LOCK", "Ține telefonul treaz cât lucrează"},
+            {"android.permission.VIBRATE", "Vibrații"},
+            {"android.permission.POST_NOTIFICATIONS", "Trimite notificări"},
+            {"android.permission.FOREGROUND_SERVICE", "Rulează în prim-plan (cu notificare)"},
+            {"android.permission.RECEIVE_BOOT_COMPLETED", "Pornește odată cu telefonul"},
+            {"android.permission.USE_BIOMETRIC", "Amprentă / recunoaștere facială"},
+            {"android.permission.USE_FINGERPRINT", "Amprentă (varianta veche)"},
+            {"android.permission.USE_CREDENTIALS", "Folosește conturile de pe telefon"},
+            {"android.permission.CREDENTIAL_MANAGER_SET_ORIGIN", "Manager de parole/chei (conectare)"},
+            {"android.permission.SCHEDULE_EXACT_ALARM", "Alarme la oră exactă"},
+            {"android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS", "Cere să nu fie oprită pentru baterie"},
+            {"android.permission.NFC", "NFC"},
+            {"android.permission.BLUETOOTH", "Bluetooth"},
+            {"android.permission.ACCESS_ADSERVICES_AD_ID", "ID-ul de reclame (Android)"},
+            {"android.permission.ACCESS_ADSERVICES_ATTRIBUTION", "Măsurare reclame (de unde ai venit)"},
+            {"android.permission.ACCESS_ADSERVICES_TOPICS", "Subiectele tale de interes, pentru reclame"},
+            {"com.google.android.gms.permission.AD_ID", "ID-ul de reclame (Google)"},
+            {"com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE", "Află din ce reclamă/link ai instalat-o"},
+            {"com.google.android.c2dm.permission.RECEIVE", "Primește notificări push (Google)"},
+            {"com.google.android.providers.gsf.permission.READ_GSERVICES", "Citește setări ale serviciilor Google"},
+            {"com.android.vending.CHECK_LICENSE", "Verifică licența în Magazin Play"},
+            {"com.android.vending.BILLING", "Cumpărături în aplicație"},
+            {"com.google.android.gms.permission.ACTIVITY_RECOGNITION", "Activitate fizică (Google)"},
+        };
+        for (String[] e : a) PLAIN.put(e[0], e[1]);
+    }
+
+    /**
+     * Plain name for any permission: the sensitive catalogue first, then common normal ones, then "internă" for the app's own
+     * permissions (package.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION…), else null.
+     */
+    public static String plainName(String permission, String packageName) {
+        Perm p = perm(permission);
+        if (p != null) return p.name;
+        String n = PLAIN.get(permission);
+        if (n != null) return n;
+        if (permission.endsWith(".ATTEST") || permission.endsWith("permission.ATTEST")) return "Atestare (verifică că aplicația și telefonul sunt originale)";
+        if (packageName != null && !packageName.isEmpty() && permission.startsWith(packageName + ".")) return "Internă, a aplicației (nu dă acces la date)";
+        if (permission.endsWith("DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION")) return "Internă, a aplicației (nu dă acces la date)";
+        return null;
+    }
+
+    /** Order of the full Pro list: 0 = sensitive, 1 = advertising, 2 = known normal, 3 = unknown. */
+    public static int listRank(String permission, String packageName) {
+        if (perm(permission) != null) return 0;
+        if (isAdPermission(permission)) return 1;
+        return plainName(permission, packageName) != null ? 2 : 3;
+    }
+
+    private static String count(int n, String one, String many) { return n == 1 ? "o " + one : n + " " + many; }
+
+    /** First three names; with more, "… și încă N (apasă pentru toate)". */
+    static String shortList(List<TrackerDetector.Tracker> l) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < l.size() && i < 3; i++) { if (i > 0) b.append(", "); b.append(l.get(i).name); }
+        if (l.size() > 3) b.append(" și încă ").append(l.size() - 3).append(" (apasă pentru toate)");
+        return b.toString();
+    }
+
+    /** Every tracker of the group, one per line, with what it does. */
+    static String fullList(List<TrackerDetector.Tracker> l) {
+        StringBuilder b = new StringBuilder();
+        String lastCat = null;
+        for (TrackerDetector.Tracker t : l) {
+            if (!t.category.equals(lastCat)) {
+                if (b.length() > 0) b.append('\n');
+                b.append(Character.toUpperCase(t.category.charAt(0))).append(t.category.substring(1)).append(": ")
+                    .append(TrackerDetector.explain(t.category)).append('\n');
+                lastCat = t.category;
+            }
+            b.append("• ").append(t.name).append('\n');
+        }
+        return b.toString().trim();
     }
 
     static String names(List<String> l, int max) {

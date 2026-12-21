@@ -66,7 +66,7 @@ final class ResultUi {
 
         // 4. short notes: privacy (apps), AI model (messages)
         if (!v.notes.isEmpty() || v.aiNote != null) col.addView(ui.space(6));
-        for (Verdict.Item n : v.notes) col.addView(noteLine(n.icon, n.title, toneColor(n.tone)));
+        for (Verdict.Item n : v.notes) col.addView(n.detail == null ? noteLine(n.icon, n.title, toneColor(n.tone)) : noteExpandable(n.icon, n.title, toneColor(n.tone), n.detail));
         if (v.aiNote != null) col.addView(noteLine("", v.aiNote, Ui.MUTED));
 
         // 5. compact rows (apps: what it can access)
@@ -136,6 +136,31 @@ final class ResultUi {
         TextView t = ui.text((icon == null || icon.isEmpty() ? "" : icon + "  ") + text, 14, color);
         t.setPadding(0, ui.dp(3), 0, ui.dp(3));
         return t;
+    }
+
+    /** 2.6.1: a note whose complete list (e.g. every tracker) opens and closes with the arrow. */
+    private View noteExpandable(String icon, String text, int color, final String detail) {
+        LinearLayout box = ui.column();
+        box.setPadding(0, ui.dp(3), 0, ui.dp(3));
+        LinearLayout top = ui.row();
+        TextView t = ui.text((icon == null || icon.isEmpty() ? "" : icon + "  ") + text, 14, color);
+        top.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
+        final TextView arrow = ui.text("▸", 20, color);
+        arrow.setPadding(ui.dp(8), 0, 0, 0);
+        top.addView(arrow);
+        box.addView(top);
+        final TextView d = ui.text(detail, 13, Ui.TEXT);
+        d.setPadding(ui.dp(30), ui.dp(6), 0, ui.dp(4));
+        d.setVisibility(View.GONE);
+        box.addView(d);
+        box.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                boolean open = d.getVisibility() != View.VISIBLE;
+                d.setVisibility(open ? View.VISIBLE : View.GONE);
+                arrow.setText(open ? "▾" : "▸");
+            }
+        });
+        return box;
     }
 
     /** One compact row; the explanation opens and closes when the row is tapped. */

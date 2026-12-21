@@ -617,7 +617,8 @@ public final class MainActivity extends Activity {
                 });
                 final String[] sorted = new String[idx.length];
                 for (int i = 0; i < idx.length; i++) sorted[i] = names[idx[i]];
-                ui(new Runnable() {
+                final Runnable[] chooser = new Runnable[1];
+                chooser[0] = new Runnable() {
                     @Override public void run() {
                         new AlertDialog.Builder(MainActivity.this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                             .setTitle("Alege aplicația (" + sorted.length + ")")
@@ -632,14 +633,15 @@ public final class MainActivity extends Activity {
                                             final Verdict res = r;
                                             ui(new Runnable() { @Override public void run() {
                                                 if (res == null) simpleDialog("Analiză aplicație", "Aplicația nu a putut fi analizată.");
-                                                else showAppResult(res, p.packageName);
+                                                else showAppResult(res, p.packageName, chooser[0]);   // 2.6.1: Back returns to the list
                                             } });
                                         }
                                     });
                                 }
                             }).setNegativeButton("Închide", null).show();
                     }
-                });
+                };
+                ui(chooser[0]);
             }
         });
     }
@@ -664,7 +666,10 @@ public final class MainActivity extends Activity {
     }
 
     /** 2.6.0 simple view of one app: plain verdict, privacy lines, compact permission list; Raport Pro one tap away. */
-    private void showAppResult(final Verdict v, final String pkg) {
+    private void showAppResult(final Verdict v, final String pkg) { showAppResult(v, pkg, null); }
+
+    /** @param onBack 2.6.1: what Back / "Închide" returns to (the list the app was opened from); null = nothing. */
+    private void showAppResult(final Verdict v, final String pkg, final Runnable onBack) {
         final AlertDialog[] dlg = new AlertDialog[1];
         LinearLayout btns = ui.column();
         btns.setPadding(ui.dp(20), ui.dp(4), ui.dp(20), 0);
@@ -698,7 +703,13 @@ public final class MainActivity extends Activity {
         }));
         dlg[0] = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setView(resultUi.dialogView(v, Prefs.pro(this), btns))
-            .setNegativeButton("Închide", null).show();
+            .setNegativeButton(onBack == null ? "Închide" : "Înapoi la listă", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) { if (onBack != null) onBack.run(); }
+            })
+            .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                @Override public void onCancel(DialogInterface d) { if (onBack != null) onBack.run(); }   // Back button of the phone
+            })
+            .show();
     }
 
     /** Generic simple view (links, messages, findings without actions). */
@@ -1175,7 +1186,11 @@ public final class MainActivity extends Activity {
         new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
             .setTitle("Confidențialitate: " + withAds + " din " + list.size() + " aplicații trimit date la reclame")
             .setItems(items, new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface d, int w) { showAppResult(list.get(idx[w]), pkgs.get(idx[w])); }
+                @Override public void onClick(DialogInterface d, int w) {
+                    showAppResult(list.get(idx[w]), pkgs.get(idx[w]), new Runnable() {
+                        @Override public void run() { showPrivacyOverview(list, pkgs); }   // 2.6.1: Back returns to the report
+                    });
+                }
             })
             .setNegativeButton("Închide", null).show();
     }
