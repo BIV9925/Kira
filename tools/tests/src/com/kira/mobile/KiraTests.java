@@ -47,6 +47,7 @@ public final class KiraTests {
         cases262(assets);
         bigFiles(assets);
         cases270(assets);
+        auditFixes(new File(args[1]));
 
         System.out.println();
         System.out.println(passed + " teste trecute, " + failed + " picate.");
@@ -1204,6 +1205,33 @@ public final class KiraTests {
         byte[] normal = "Settings.Secure enabled_accessibility_services getString".getBytes(StandardCharsets.UTF_8);
         m = rules.newMatcher(); m.feed(normal, normal.length);
         check(!hasRule(m, "SILENT_ACCESSIBILITY") && !hasRule(m, "ROOT_EXPLOIT_KERNEL"), "2.7.0: o aplicație care doar citește setarea Accesibilității nu e semnalată");
+    }
+
+    // ------------------------------------------------------------------ 2.7.1: APK Auditor report fixes
+
+    static void auditFixes(File root) throws Exception {
+        String own = "/data/user/0/com.kira.mobile";
+        check(IntentGuard.uriAllowed("content", null, own), "2.7.1: content:// (fișier trimis normal) este acceptat");
+        check(IntentGuard.uriAllowed("file", "/storage/emulated/0/Download/a.apk", own), "2.7.1: file:// din Download este acceptat");
+        check(!IntentGuard.uriAllowed("file", own + "/databases/kira.db", own, "/data/data/com.kira.mobile"), "2.7.1: file:// către datele private Kira este refuzat");
+        check(!IntentGuard.uriAllowed("file", "/data/data/com.kira.mobile/shared_prefs/x.xml", own, "/data/data/com.kira.mobile"), "2.7.1: și pe calea /data/data");
+        check(IntentGuard.uriAllowed("file", "/data/data/com.kira.mobileX/a", own, "/data/data/com.kira.mobile"), "2.7.1: alt pachet cu nume asemănător nu e confundat cu Kira");
+        check(!IntentGuard.uriAllowed("javascript", "x", own) && !IntentGuard.uriAllowed(null, null, own) && !IntentGuard.uriAllowed("file", null, own),
+            "2.7.1: alte scheme / căi lipsă sunt refuzate");
+        StringBuilder big = new StringBuilder(); for (int i = 0; i < 6000; i++) big.append("0123456789");
+        check(IntentGuard.text(big).length() == IntentGuard.MAX_TEXT && IntentGuard.text(null) == null && "salut".equals(IntentGuard.text("salut")),
+            "2.7.1: textul primit de la alte aplicații este limitat");
+        check("".equals(IntentGuard.usbId("")) && "1A2B-3C4D".equals(IntentGuard.usbId("1A2B-3C4D")) && IntentGuard.usbId("../../x") == null
+            && IntentGuard.usbId(null) == null, "2.7.1: id-ul de stick USB este validat");
+        check("https://bit.ly/abc".equals(LinkAnalyzer.httpsForRequest("http://bit.ly/abc")) && "https://t.co/x".equals(LinkAnalyzer.httpsForRequest("HTTP://t.co/x"))
+            && "https://x.y".equals(LinkAnalyzer.httpsForRequest("https://x.y")), "2.7.1: link scurt http:// este întrebat prin https://");
+        String nsc = new String(java.nio.file.Files.readAllBytes(new File(root, "app/src/main/res/xml/network_security_config.xml").toPath()), StandardCharsets.UTF_8);
+        String man = new String(java.nio.file.Files.readAllBytes(new File(root, "app/src/main/AndroidManifest.xml").toPath()), StandardCharsets.UTF_8);
+        check(nsc.contains("cleartextTrafficPermitted=\"false\"") && man.contains("@xml/network_security_config") && man.contains("usesCleartextTraffic=\"false\""),
+            "2.7.1: HTTP necriptat interzis în manifest");
+        String db = new String(java.nio.file.Files.readAllBytes(new File(root, "app/src/main/java/com/kira/mobile/KiraDatabase.java").toPath()), StandardCharsets.UTF_8);
+        check(!java.util.regex.Pattern.compile("rawQuery\\(\"[^\"]*\"\\s*\\+").matcher(db).find() && !db.contains("FROM \" +"),
+            "2.7.1: nicio interogare SQL lipită din bucăți de text");
     }
 
     static void check(boolean ok, String name) {

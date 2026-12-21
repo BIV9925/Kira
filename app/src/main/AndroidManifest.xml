@@ -29,6 +29,8 @@
         android:icon="@mipmap/ic_launcher"
         android:label="Kira"
         android:largeHeap="true"
+        android:networkSecurityConfig="@xml/network_security_config"
+        android:usesCleartextTraffic="false"
         android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
@@ -89,7 +91,9 @@
             </intent-filter>
         </receiver>
 
-        <!-- USB Guard: a USB stick / SD card was connected or removed (these broadcasts are allowed for manifest receivers). -->
+        <!-- USB Guard: a USB stick / SD card was connected or removed (these broadcasts are allowed for manifest receivers).
+             exported="true" only so the system can deliver them: MEDIA_* are protected broadcasts, no other app can send them,
+             and the receiver only looks at media that are really mounted. -->
         <receiver android:name=".UsbGuard$Receiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MEDIA_MOUNTED"/>

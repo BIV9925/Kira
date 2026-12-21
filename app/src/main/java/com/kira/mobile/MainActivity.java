@@ -157,17 +157,24 @@ public final class MainActivity extends Activity {
     @Override protected void onDestroy() { ScanEngine.removeListener(scanListener); super.onDestroy(); }
 
     private void handleIntent(Intent i) {
+        // Other apps can send anything here (share, "Verifică cu Kira", open with): a broken or hostile
+        // intent must never crash Kira or make it open its own private files.
+        try { handleIntentChecked(i); }
+        catch (RuntimeException e) { setIntent(new Intent()); show(tab); }
+    }
+
+    private void handleIntentChecked(Intent i) {
         String target = i == null ? null : i.getStringExtra(EXTRA_TAB);
+        if (target != null && !target.matches("home|apps|files|links|settings")) target = null;
         if (i != null && i.hasExtra(UsbGuard.EXTRA_USB)) {
-            String uuid = i.getStringExtra(UsbGuard.EXTRA_USB);
+            String uuid = IntentGuard.usbId(i.getStringExtra(UsbGuard.EXTRA_USB));
             setIntent(new Intent());
             show("files");
-            usbStart(uuid);
+            if (uuid != null) usbStart(uuid);
             return;
         }
         if (i != null && Intent.ACTION_PROCESS_TEXT.equals(i.getAction())) {
-            CharSequence t = i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT);
-            pendingLinkText = t == null ? null : t.toString();
+            pendingLinkText = IntentGuard.text(i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT));
             setIntent(new Intent());
             show("links");
             return;
@@ -176,22 +183,37 @@ public final class MainActivity extends Activity {
             String type = i.getType() == null ? "" : i.getType();
             Uri stream = i.getParcelableExtra(Intent.EXTRA_STREAM);
             if (type.startsWith("text/") && stream == null) {
-                pendingLinkText = i.getStringExtra(Intent.EXTRA_TEXT);
+                pendingLinkText = IntentGuard.text(i.getCharSequenceExtra(Intent.EXTRA_TEXT));
                 target = "links";
             } else if (stream != null) {
-                show("files");
-                scanSingleFile(stream);
                 setIntent(new Intent());
+                show("files");
+                if (uriAllowed(stream)) scanSingleFile(stream);
                 return;
             }
             setIntent(new Intent());
         } else if (i != null && Intent.ACTION_VIEW.equals(i.getAction()) && i.getData() != null) {
-            show("files");
-            scanSingleFile(i.getData());
+            Uri data = i.getData();
             setIntent(new Intent());
+            show("files");
+            if (uriAllowed(data)) scanSingleFile(data);
             return;
         }
         show(target == null ? tab : target);
+    }
+
+    /** content:// links, or file:// paths outside Kira's own private folders (see {@link IntentGuard#uriAllowed}). */
+    boolean uriAllowed(Uri u) {
+        if (u == null) return false;
+        String path = null;
+        if ("file".equalsIgnoreCase(u.getScheme()) && u.getPath() != null) {
+            try { path = new java.io.File(u.getPath()).getCanonicalPath(); } catch (java.io.IOException e) { return false; }
+        }
+        String data = getApplicationInfo().dataDir, dataCanon = data;
+        try { dataCanon = new java.io.File(data).getCanonicalPath(); } catch (java.io.IOException ignored) {}
+        String dePath = null;
+        if (Build.VERSION.SDK_INT >= 24) { try { dePath = createDeviceProtectedStorageContext().getDataDir().getCanonicalPath(); } catch (Exception ignored) {} }
+        return IntentGuard.uriAllowed(u.getScheme(), path, data, dataCanon, dePath, "/data/data/" + getPackageName());
     }
 
     // ------------------------------------------------------------------ shell
@@ -997,6 +1019,7 @@ public final class MainActivity extends Activity {
                 if (v0 == null && !"too_big".equals(err) && FileWatcher.canRead(MainActivity.this)) {
                     // the picker's link failed: read the same file directly from the storage
                     java.io.File f = fs.resolveFile(uri);
+                    if (f != null && !uriAllowed(Uri.fromFile(f))) f = null;
                     if (f != null) {
                         try { v0 = fs.scanDocument(Uri.fromFile(f), f.getName(), f.length()); if (v0 == null) err = fs.lastError; else viaDisk = f.getPath(); }
                         catch (Throwable t) { err = "internal:" + t.getClass().getSimpleName(); }
