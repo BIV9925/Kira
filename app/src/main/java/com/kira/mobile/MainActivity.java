@@ -499,7 +499,9 @@ public final class MainActivity extends Activity {
             .setItems(items, new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface d, int w) {
                     Verdict v = list.get(w);
-                    if ("file".equals(v.kind)) fileDialog(v, v.uri == null ? null : Uri.parse(v.uri));
+                    if ("system".equals(v.kind)) {
+                        if (v.detail == null || v.detail.isEmpty()) resultDialog(v); else systemAppDialog(v, null);
+                    } else if ("file".equals(v.kind)) fileDialog(v, v.uri == null ? null : Uri.parse(v.uri));
                     else if ("app".equals(v.kind) || v.kind == null || v.kind.isEmpty()) appDialog(v);
                     else resultDialog(v);
                 }
@@ -573,6 +575,20 @@ public final class MainActivity extends Activity {
             @Override public void onClick(View v) { privacyOverview(); }
         }));
         content.addView(pc);
+        // 2.7.0: firmware / system backdoors
+        LinearLayout sc = ui.card();
+        sc.addView(ui.heading("Sistemul telefonului"));
+        long sysAt = Prefs.of(this).getLong("system_check_at", 0);
+        int sysBad = 0;
+        for (Verdict x : FindingsStore.load(this, "system")) if (x.isThreat()) sysBad++;
+        sc.addView(ui.muted("Caută backdoor-uri puse din fabrică în firmware (Keenadu, Triada și altele): aplicațiile preinstalate, bibliotecile de sistem, "
+            + "serverele lor de comandă, plus starea telefonului (bootloader, actualizări, root). Nu are nevoie de root."
+            + (sysAt == 0 ? "" : "\nUltima verificare: " + DateFormat.format("dd.MM.yyyy HH:mm", sysAt) + " · scor dispozitiv "
+               + Prefs.of(this).getInt("device_score", 100) + "/100" + (sysBad > 0 ? " · " + sysBad + " probleme" : ""))));
+        sc.addView(ui.button("Verifică sistemul", sysBad > 0, new View.OnClickListener() {
+            @Override public void onClick(View v) { runSystemCheck(); }
+        }));
+        content.addView(sc);
         renderAppFindings(findings, !job.running && (job.summary != null || Prefs.of(this).getLong("last_scan", 0) > 0));
     }
 
@@ -593,6 +609,82 @@ public final class MainActivity extends Activity {
             ok.addView(ui.muted("Nicio aplicație nu se potrivește cu semnături malware sau comportamente periculoase cunoscute."));
             content.addView(ok);
         }
+    }
+
+    /** 2.7.0: system / firmware check with a progress dialog, then the simple result. */
+    private void runSystemCheck() {
+        final TextView msg = ui.muted("Pornesc…");
+        msg.setPadding(ui.dp(24), ui.dp(16), ui.dp(24), ui.dp(8));
+        final boolean[] stop = new boolean[1];
+        final AlertDialog wait = new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Verific sistemul").setView(msg).setCancelable(false)
+            .setNegativeButton("Oprește", new DialogInterface.OnClickListener() { @Override public void onClick(DialogInterface d, int w) { stop[0] = true; } })
+            .show();
+        Workers.MISC.execute(new Runnable() {
+            @Override public void run() {
+                SystemCheck.Result r0 = null;
+                try {
+                    r0 = SystemCheck.run(MainActivity.this, new SystemCheck.Progress() {
+                        @Override public void update(final String text) { ui(new Runnable() { @Override public void run() { msg.setText(text); } }); }
+                        @Override public boolean cancelled() { return stop[0]; }
+                    });
+                } catch (Throwable ignored) {}
+                final SystemCheck.Result r = r0;
+                ui(new Runnable() {
+                    @Override public void run() {
+                        try { wait.dismiss(); } catch (Exception ignored) {}
+                        if (stop[0]) return;
+                        if (r == null) { simpleDialog("Verificarea sistemului", "Verificarea nu a putut fi făcută pe acest telefon."); return; }
+                        History.add(MainActivity.this, History.SCAN, "Verificare sistem: " + r.device.levelText(), r.checkedApps + " aplicații preinstalate, " + r.checkedLibs + " fișiere de sistem", null);
+                        showSystemResult(r.device, r.apps);
+                        if ("apps".equals(tab)) rerender();
+                    }
+                });
+            }
+        });
+    }
+
+    private void showSystemResult(final Verdict device, final List<Verdict> apps) {
+        LinearLayout btns = ui.column();
+        btns.setPadding(ui.dp(20), ui.dp(4), ui.dp(20), 0);
+        for (final Verdict a : apps) btns.addView(ui.verdictRow(a, new View.OnClickListener() {
+            @Override public void onClick(View x) { systemAppDialog(a, new Runnable() { @Override public void run() { showSystemResult(device, apps); } }); }
+        }));
+        if (apps.isEmpty()) btns.addView(ui.muted("✓ Nicio aplicație preinstalată nu se potrivește cu backdoor-uri cunoscute."));
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setView(resultUi.dialogView(device, Prefs.pro(this), btns))
+            .setNegativeButton("Închide", null).show();
+    }
+
+    /** One system app from the system check: Kira cannot uninstall it, so: disable in Settings, ADB command, plain steps. */
+    private void systemAppDialog(final Verdict v, final Runnable onBack) {
+        final String pkg = v.detail == null ? "" : v.detail.split(" ")[0];
+        LinearLayout btns = ui.column();
+        btns.setPadding(ui.dp(20), ui.dp(4), ui.dp(20), 0);
+        btns.addView(ui.button("Deschide în Setări (Dezactivează)", true, new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)));
+                Toast.makeText(MainActivity.this, "Apasă „Dezactivează” (sau „Oprire forțată” și retrage permisiunile).", Toast.LENGTH_LONG).show();
+            }
+        }));
+        btns.addView(ui.button("Copiază comanda (pentru calculator)", false, new View.OnClickListener() {
+            @Override public void onClick(View x) {
+                android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                if (cm != null) cm.setPrimaryClip(android.content.ClipData.newPlainText("adb", "adb shell pm disable-user --user 0 " + pkg));
+                Toast.makeText(MainActivity.this, "Comanda a fost copiată.", Toast.LENGTH_SHORT).show();
+            }
+        }));
+        btns.addView(ui.button("Ce fac acum? (pași)", false, new View.OnClickListener() {
+            @Override public void onClick(View x) { simpleDialog("Pașii următori", v.capabilities == null ? SystemDefense.disableSteps(v.target, pkg, null) : v.capabilities); }
+        }));
+        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setView(resultUi.dialogView(v, Prefs.pro(this), btns))
+            .setNegativeButton(onBack == null ? "Închide" : "Înapoi", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface d, int w) { if (onBack != null) onBack.run(); }
+            })
+            .setOnCancelListener(new DialogInterface.OnCancelListener() {
+                @Override public void onCancel(DialogInterface d) { if (onBack != null) onBack.run(); }
+            }).show();
     }
 
     /** Section 5: choose one installed app and see its full report (permissions explained, granted or not). */

@@ -46,6 +46,7 @@ public final class KiraTests {
         cases261(assets);
         cases262(assets);
         bigFiles(assets);
+        cases270(assets);
 
         System.out.println();
         System.out.println(passed + " teste trecute, " + failed + " picate.");
@@ -1143,6 +1144,66 @@ public final class KiraTests {
         m = rules.newMatcher();
         StreamFeeder.feedSampled(m, null, new ByteArrayInputStream(data), 0, gap, null);
         check(!hasRule(m, "EICAR_TEST"), "două bucăți depărtate nu se lipesc (fără potriviri false)");
+    }
+
+    // ------------------------------------------------------------------ 2.7.0: firmware backdoors, GhostBroker
+
+    static void cases270(File assets) throws Exception {
+        SystemDefense d;
+        try (InputStream in = new FileInputStream(new File(assets, "lists/backdoor_iocs.txt"))) { d = new SystemDefense(in); }
+        check(d.domainCount() >= 150 && d.hashCount() >= 100, "2.7.0: lista de indicatori se încarcă (" + d.domainCount() + " domenii, " + d.hashCount() + " amprente)");
+        check(d.domain("keepgo123.com") != null && d.domain("api.keepgo123.com.") != null, "2.7.0: server Keenadu găsit, și pe subdomenii");
+        check(d.domain("keepgo123.com.evil.example") == null && d.domain("google.com") == null && d.domain("aliyuncs.com") == null,
+            "2.7.0: domeniile obișnuite / găzduirea comună nu sunt blocate întregi");
+        check(d.hash("BCCD56A6B6C9496FF1ACD40628EDD25E") != null && d.hash("bccd56a6b6c9496ff1acd40628edd25e").family.contains("libandroid_runtime"),
+            "2.7.0: libandroid_runtime.so infectat (Keenadu) recunoscut după MD5");
+        check(d.hash("b6da1611b0c069e449b3f497ea55b59e7a9f3271ff2b208485d8f1f86f46c9c4") != null, "2.7.0: GhostBroker recunoscut după SHA-256 (ESET)");
+        check(d.aospCert("C8:A2:E9:BC:CF:59:7C:2F:B6:DC:66:BE:E2:93:FC:13:F2:FC:47:EC:77:BC:6B:2B:0D:52:C1:1F:51:19:2A:B8") != null, "2.7.0: cheia publică de test AOSP recunoscută");
+        java.util.Map<String, String> props = SystemDefense.parseGetprop("[ro.boot.verifiedbootstate]: [yellow]\n[os.config.ppgl.status]: [1]\n[ro.product.model]: [Pixel 8]\n[empty]: []\n");
+        check("yellow".equals(props.get("ro.boot.verifiedbootstate")) && "".equals(props.get("empty")), "2.7.0: ieșirea getprop citită corect");
+        check(d.propHits(props).size() == 1 && d.propHits(props).get(0).contains("Triada"), "2.7.0: proprietatea pusă de Triada găsită");
+        props.remove("os.config.ppgl.status");
+        check(d.propHits(props).isEmpty(), "2.7.0: telefon curat: nicio proprietate Triada");
+        check(d.model("T811M") != null && d.model("Pixel 8") == null, "2.7.0: model din raportul public (Alldocube) recunoscut, Pixel nu");
+
+        long now = new java.text.SimpleDateFormat("yyyy-MM-dd").parse("2026-12-21").getTime();
+        SystemDefense.Device gos = new SystemDefense.Device();
+        gos.props = props; gos.securityPatch = "2026-12-05"; gos.buildTags = "release-keys"; gos.now = now;
+        SystemDefense.Health hg = SystemDefense.health(gos);
+        check(hg.score == 100 && hg.minus.isEmpty(), "2.7.0: GrapheneOS (bootloader blocat cu cheie proprie, la zi) = 100, fără penalizări");
+        SystemDefense.Device bad = new SystemDefense.Device();
+        bad.props.put("ro.boot.verifiedbootstate", "orange"); bad.securityPatch = "2023-03-01"; bad.buildTags = "test-keys";
+        bad.suFiles.add("/system/xbin/su"); bad.adbEnabled = true; bad.now = now;
+        SystemDefense.Health hb = SystemDefense.health(bad);
+        check(hb.score == 0 && hb.minus.size() == 5, "2.7.0: bootloader deblocat + actualizare veche + root + chei de test + USB = scor 0 (" + hb.score + ", " + hb.minus + ")");
+        SystemDefense.Device mid = new SystemDefense.Device();
+        mid.props.put("ro.boot.verifiedbootstate", "green"); mid.securityPatch = "2026-05-01"; mid.now = now;
+        check(SystemDefense.health(mid).score == 85, "2.7.0: actualizare de 7 luni: −15");
+
+        check("auroraex".equals(SystemDefense.investmentWord("AuroraEx", "com.auroraex.app")), "2.7.0: AuroraEx (GhostBroker) = aplicație de investiții");
+        check(SystemDefense.investmentWord("Crypto Trade Pro", "com.ctp.app") != null, "2.7.0: „Crypto Trade Pro” = investiții");
+        check(SystemDefense.investmentWord("Bursa Profit", "ro.x.y") != null, "2.7.0: cuvinte românești (bursa)");
+        check(SystemDefense.investmentWord("Calculator", "com.example.calc") == null && SystemDefense.investmentWord("Assetto Racing", "com.kunos.assetto") == null
+            && SystemDefense.investmentWord("Coinbase", "com.coinbase.android") == null && SystemDefense.investmentWord("Kira", "com.kira.mobile") == null,
+            "2.7.0: aplicații obișnuite nu sunt luate drept „investiții”");
+        check(SystemDefense.disableSteps("X", "com.bad.sys", "Keenadu").contains("pm disable-user --user 0 com.bad.sys"), "2.7.0: pașii conțin comanda de dezactivare corectă");
+
+        Verdict link = la.analyze("http://keepgo123.com/api", false);
+        check(link.level == Verdict.Level.MALWARE && hasReason(link, "server de comandă"), "2.7.0: link către serverul backdoor-ului = malware confirmat");
+        Verdict gb = la.analyze("https://h5.auroraex.net/invite", false);
+        check(gb.level == Verdict.Level.MALWARE, "2.7.0: link către platforma falsă GhostBroker = malware");
+
+        ContentRules rules;
+        try (InputStream in = new FileInputStream(new File(assets, "rules/kira_rules.txt"))) { rules = new ContentRules(in); }
+        byte[] exploit = ("...commit_creds...prepare_kernel_cred...selinux_enforcing.../proc/kallsyms...").getBytes(StandardCharsets.UTF_8);
+        ContentRules.Matcher m = rules.newMatcher(); m.feed(exploit, exploit.length);
+        check(hasRule(m, "ROOT_EXPLOIT_KERNEL"), "2.7.0: exploit de root pentru kernel găsit în cod");
+        byte[] silent = "sh -c settings put secure enabled_accessibility_services com.x/.S".getBytes(StandardCharsets.UTF_8);
+        m = rules.newMatcher(); m.feed(silent, silent.length);
+        check(hasRule(m, "SILENT_ACCESSIBILITY"), "2.7.0: activare ascunsă a Accesibilității găsită");
+        byte[] normal = "Settings.Secure enabled_accessibility_services getString".getBytes(StandardCharsets.UTF_8);
+        m = rules.newMatcher(); m.feed(normal, normal.length);
+        check(!hasRule(m, "SILENT_ACCESSIBILITY") && !hasRule(m, "ROOT_EXPLOIT_KERNEL"), "2.7.0: o aplicație care doar citește setarea Accesibilității nu e semnalată");
     }
 
     static void check(boolean ok, String name) {

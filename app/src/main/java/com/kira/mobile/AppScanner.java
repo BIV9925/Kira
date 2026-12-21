@@ -205,6 +205,8 @@ public final class AppScanner {
         if (sha != null) {
             String h = db.findHash(sha);
             if (h != null) { v.add(Verdict.Level.MALWARE, 100, "Fișierul aplicației este identic cu un malware cunoscut: " + h); v.confirmed = true; v.src(KiraDatabase.sourceName(db.hashSource(sha))); }
+            SystemDefense.Ioc ioc = SystemDefense.get(context).hash(sha);   // 2.7.0: GhostBroker & co. (public indicators)
+            if (ioc != null && h == null) { v.add(Verdict.Level.MALWARE, 100, "Fișierul aplicației este identic cu un malware cunoscut: " + ioc.text()); v.confirmed = true; v.src(ioc.source); }
         }
 
         // ---- 2. content rules
@@ -330,6 +332,25 @@ public final class AppScanner {
         if (sideloaded && target > 0 && target < 23)
             v.add(Verdict.Level.INFO, 10, "Construită pentru Android vechi (API " + target + ") ca să primească permisiuni fără să le ceară.");
 
+        // 2.7.0 GhostBroker-type lure: a trading / investment / crypto app installed from a link instead of a store.
+        // The real ones are in the official stores; "invitation only" platforms sent by a new online friend are the
+        // classic investment scam, and GhostBroker (fake AuroraEx) roots the phone and streams the screen.
+        String investWord = sideloaded ? SystemDefense.investmentWord(v.target, p.packageName) : null;
+        if (investWord != null) {
+            boolean rootCode = ruleIds.contains("ROOT_EXPLOIT_KERNEL") || ruleIds.contains("ROOT_SELINUX_OFF") || ruleIds.contains("ROOT_EXPLOIT_CVE")
+                || ruleIds.contains("SILENT_ACCESSIBILITY") || ruleIds.contains("SILENT_ADMIN");
+            boolean capture = perms.contains("android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION");
+            v.category = "Aplicație de investiții instalată din afara magazinului";
+            if (rootCode || accessibility || deviceAdmin || capture || overlay || hidden)
+                v.add(Verdict.Level.SUSPICIOUS, rootCode ? 70 : 50, "Aplicație de investiții/tranzacționare („" + investWord + "”) instalată dintr-un link, nu din magazin, care "
+                    + (rootCode ? "conține cod pentru root" : accessibility ? "cere Accesibilitate (poate vedea și controla ecranul)" : capture ? "poate filma ecranul"
+                       : deviceAdmin ? "cere drepturi de administrator" : overlay ? "desenează peste alte aplicații" : "își ascunde iconița")
+                    + ". Exact așa arată aplicațiile false de investiții (de ex. GhostBroker / „AuroraEx”): îți arată profituri false și îți fură banii și conturile. "
+                    + "Nu depune bani; dezinstaleaz-o.");
+            else
+                v.add(Verdict.Level.INFO, 25, "Aplicație de investiții/tranzacționare („" + investWord + "”) instalată dintr-un link, nu din magazin. Platformele reale sunt în Magazin Play / App Store. "
+                    + "Dacă ți-a trimis-o cineva cunoscut pe internet („doar pe bază de invitație”, „profit garantat”), e aproape sigur o înșelătorie.");
+        }
         if (nestedApk && sideloaded)
             v.add(Verdict.Level.INFO, 10, "Conține o altă aplicație (APK) ascunsă în interior.");
         if (infoRules > 0) {
@@ -347,7 +368,7 @@ public final class AppScanner {
     }
 
     private static final int ENGINE = 6;
-    private static final Set<String> SERIOUS = new HashSet<String>(Arrays.asList("SMS_INTERCEPT", "ROOT_PERSIST", "TELEGRAM_C2"));
+    private static final Set<String> SERIOUS = new HashSet<String>(Arrays.asList("SMS_INTERCEPT", "ROOT_PERSIST", "TELEGRAM_C2", "ROOT_EXPLOIT_KERNEL"));
 
     /** A miner that says what it is (name / package) and has an icon is a choice of the user, not a hidden infection. */
     private static boolean declaresMining(PackageInfo p, String label) {

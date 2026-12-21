@@ -179,12 +179,15 @@ public final class LinkAnalyzer {
 
     private final Context context;
     private final KiraDatabase db;
+    /** 2.7.0: servers of known backdoors / Android malware (assets/lists/backdoor_iocs.txt). */
+    private final SystemDefense defense;
     private final Set<String> trusted = new HashSet<String>();
     private final Set<String> shorteners = new HashSet<String>();
 
     public LinkAnalyzer(Context c) {
         context = c.getApplicationContext();
         db = KiraDatabase.get(context);
+        defense = SystemDefense.get(context);
         load("lists/trusted_domains.txt", trusted);
         load("lists/shorteners.txt", shorteners);
         for (String[] ds : BRANDS.values()) trusted.addAll(Arrays.asList(ds));
@@ -195,6 +198,9 @@ public final class LinkAnalyzer {
 
     LinkAnalyzer(java.io.File assetsDir, boolean withModel) {
         context = null; db = null;
+        SystemDefense d = new SystemDefense();
+        try (java.io.InputStream in = new java.io.FileInputStream(new java.io.File(assetsDir, "lists/backdoor_iocs.txt"))) { d = new SystemDefense(in); } catch (Exception ignored) {}
+        defense = d;
         loadFile(new java.io.File(assetsDir, "lists/trusted_domains.txt"), trusted);
         loadFile(new java.io.File(assetsDir, "lists/shorteners.txt"), shorteners);
         for (String[] ds : BRANDS.values()) trusted.addAll(Arrays.asList(ds));
@@ -330,6 +336,8 @@ public final class LinkAnalyzer {
         boolean packAllowed = !noDomain && KnowledgePacks.allowedDomain(context, host);
         Set<String> cats = noDomain || db == null || packAllowed ? new HashSet<String>() : db.domainCategories(host);
         if (packAllowed) v.add(Verdict.Level.CLEAN, 0, "Domeniul este marcat ca sigur în pachetul de cunoștințe instalat (excepție față de listele de blocare).");
+        SystemDefense.Ioc c2 = noDomain || packAllowed ? null : defense.domain(host);
+        if (c2 != null) { confirmed = true; v.add(Verdict.Level.MALWARE, 100, "Domeniul este un server de comandă al unui malware cunoscut: " + c2.family + "."); v.src(c2.source); }
         if (cats.contains("threat")) { confirmed = true; v.add(Verdict.Level.MALWARE, 100, "Domeniul este în baza locală de site-uri periculoase (malware / phishing)."); v.src(KiraDatabase.sourceName(db.domainSource(host, "threat"))); }
         if (cats.contains("scam")) { confirmed = true; v.add(Verdict.Level.MALWARE, 90, "Domeniul este în baza locală de magazine false / înșelătorii."); v.src(KiraDatabase.sourceName(db.domainSource(host, "scam"))); }
         if (cats.contains("adult") && Prefs.filterAdult(context)) v.src(KiraDatabase.sourceName("feed:adult"));

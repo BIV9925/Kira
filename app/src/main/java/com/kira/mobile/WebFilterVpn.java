@@ -128,7 +128,9 @@ public final class WebFilterVpn extends VpnService {
         if (dnsLen < 12) return;
         final String qname = qname(pkt, dnsOff, dnsLen);
         final boolean isBlocked = qname != null && blocked(qname);
-        if (logApps && qname != null) logOwner(pkt, ihl, qname, isBlocked);   // 2.6.0 Pro, before the answer closes the app's socket
+        final SystemDefense.Ioc c2 = isBlocked ? SystemDefense.get(this).domain(qname) : null;
+        if (c2 != null) c2Alert(pkt, ihl, qname, c2);                       // 2.7.0: always, even without the per-app log
+        else if (logApps && qname != null) logOwner(pkt, ihl, qname, isBlocked);   // 2.6.0 Pro, before the answer closes the app's socket
         if (isBlocked) {
             byte[] dns = new byte[dnsLen];
             System.arraycopy(pkt, dnsOff, dns, 0, dnsLen);
@@ -193,6 +195,52 @@ public final class WebFilterVpn extends VpnService {
     private volatile boolean logApps;
     private ConnectivityManager cmForUid;
 
+    private final java.util.Map<String, Long> c2Alerted = new java.util.HashMap<String, Long>();
+
+    /**
+     * 2.7.0: an app asked for the server of a known backdoor / malware family. The request is already blocked; here Kira
+     * finds out which app asked (Android 10+), keeps it in the domain log (the system check reads it) and warns once in 6 hours.
+     */
+    private void c2Alert(byte[] pkt, int ihl, String qname, SystemDefense.Ioc ioc) {
+        int uid = ownerUid(pkt, ihl);
+        if (uid >= 0) DnsLog.get(this).record(uid, qname, true);
+        String who = null;
+        boolean system = false;
+        if (uid >= 0) try {
+            String[] pk = getPackageManager().getPackagesForUid(uid);
+            if (pk != null && pk.length > 0) {
+                android.content.pm.ApplicationInfo ai = getPackageManager().getApplicationInfo(pk[0], 0);
+                who = String.valueOf(ai.loadLabel(getPackageManager())) + " (" + pk[0] + ")";
+                system = (ai.flags & android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0;
+            }
+        } catch (Exception ignored) {}
+        String key = uid + "|" + ioc.family;
+        long now = System.currentTimeMillis();
+        synchronized (c2Alerted) {
+            Long last = c2Alerted.get(key);
+            if (last != null && now - last < 6L * 3600 * 1000) return;
+            c2Alerted.put(key, now);
+        }
+        History.add(this, History.DETECTION, "Blocat: " + qname + " (" + ioc.family + ")" + (who == null ? "" : " cerut de " + who), null, null);
+        Notifier.threat(this, 7300 + Math.abs(key.hashCode() % 500),
+            system ? "Aplicație de sistem care vorbește cu un backdoor" : "Conexiune către un server de malware blocată",
+            (who == null ? "O aplicație" : who) + " a încercat să contacteze " + qname + ", server al " + ioc.family
+                + ". Kira a blocat conexiunea. " + (system ? "Deschide Kira › Aplicații › Verifică sistemul pentru pașii următori." : "Deschide Kira și scanează aplicațiile."),
+            "apps");
+    }
+
+    private int ownerUid(byte[] pkt, int ihl) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return -1;
+        try {
+            if (cmForUid == null) cmForUid = getSystemService(ConnectivityManager.class);
+            InetAddress src = InetAddress.getByAddress(new byte[]{pkt[12], pkt[13], pkt[14], pkt[15]});
+            InetAddress dst = InetAddress.getByAddress(new byte[]{pkt[16], pkt[17], pkt[18], pkt[19]});
+            int sport = ((pkt[ihl] & 0xff) << 8) | (pkt[ihl + 1] & 0xff);
+            return cmForUid.getConnectionOwnerUid(android.system.OsConstants.IPPROTO_UDP,
+                new java.net.InetSocketAddress(src, sport), new java.net.InetSocketAddress(dst, 53));
+        } catch (Exception e) { return -1; }
+    }
+
     private void logOwner(byte[] pkt, int ihl, String qname, boolean wasBlocked) {
         if (android.os.Build.VERSION.SDK_INT < 29) return;
         try {
@@ -210,6 +258,7 @@ public final class WebFilterVpn extends VpnService {
         synchronized (cache) { Boolean b = cache.get(host); if (b != null) return b; }
         boolean res = false;
         if (AutoQuarantine.isBlocked(userBlocked, host)) { synchronized (cache) { cache.put(host, true); } return true; }   // 2.6.0
+        if (Prefs.of(this).getBoolean("filter_threats", true) && SystemDefense.get(this).domain(host) != null) { synchronized (cache) { cache.put(host, true); } return true; }   // 2.7.0 backdoor C2
         try {
             Set<String> cats = KnowledgePacks.allowedDomain(this, host) ? new java.util.HashSet<String>() : db.domainCategories(host);
             res = (Prefs.of(this).getBoolean("filter_threats", true) && (cats.contains("threat") || cats.contains("scam")))

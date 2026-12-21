@@ -31,7 +31,15 @@ final class HealthScore {
         if (dbAge == 0) dbAge = BuildInfo.lastUpdate(c);
         if (dbAge > 0 && now - dbAge > 30 * day) h.minus(10, "Baza de semnături nu a fost actualizată de peste 30 de zile");
         if (!p.getBoolean("web_filter", false)) h.minus(5, "Filtrul web (blocarea site-urilor periculoase) este oprit");
-        if (h.lines.isEmpty()) h.lines.add("✓ Totul arată bine.");
+        // 2.7.0: device security from the last system check (bootloader, security patch, root, test keys, USB debugging)
+        String dev = p.getString("device_minus", "");
+        int devTotal = 0;
+        for (String line : dev.split("\n")) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^−(\\d+)\\s+(.*)$").matcher(line.trim());
+            if (m.find() && devTotal < 50) { int pts = Math.min(Integer.parseInt(m.group(1)), 50 - devTotal); devTotal += pts; h.minus(pts, m.group(2)); }
+        }
+        if (p.getLong("system_check_at", 0) == 0) h.lines.add("ℹ  Verificarea sistemului (firmware) nu a fost făcută încă: Aplicații › Verifică sistemul");
+        if (h.score == 100 && h.lines.size() <= 1) h.lines.add(0, "✓ Totul arată bine.");
         h.score = Math.max(0, h.score);
         return h;
     }

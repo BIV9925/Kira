@@ -2,6 +2,21 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 2.7.0
+**Apărare împotriva backdoor-urilor de sistem (firmware) și a aplicațiilor false de investiții (GhostBroker)**
+- **Verifică sistemul** (Aplicații › Sistemul telefonului, și automat o dată pe zi): fără root, Kira verifică
+  - **aplicațiile preinstalate**: amprenta (MD5 + SHA-256) fiecărui APK de sistem față de fișierele infectate cunoscute și baza de malware, plus semnătura (certificate de malware, chei publice de test AOSP);
+  - **bibliotecile de sistem** care se pot citi (/system/lib, /system/lib64, framework): de ex. `libandroid_runtime.so` infectat de Keenadu, framework-ul infectat de Triada, fișiere care nu există pe telefoanele curate;
+  - **proprietățile de sistem** puse de Triada și **modelele** de tablete raportate public cu firmware infectat;
+  - **aplicațiile de sistem cu trafic ciudat**: multe date trimise în fundal sau noaptea (cu „Acces la datele de utilizare”), și cele care au încercat să contacteze serverul unui backdoor.
+- **Scor de securitate al dispozitivului**: bootloader (blocat / deblocat; GrapheneOS = blocat cu cheie proprie, fără penalizare), vechimea actualizării de securitate, root, sistem semnat cu chei publice de test, sistem de dezvoltare, depanare USB pornită. Intră în scorul de sănătate de pe ecranul principal.
+- **Filtrul web blochează serverele backdoor-urilor** (170 de domenii C2: Keenadu, Triada, GhostBroker, BadBazaar, NGate, SpyLoan…). Când o aplicație încearcă să le contacteze, Kira afișează o notificare cu numele aplicației (Android 10+). Și linkurile către ele sunt „malware confirmat”.
+- **Aplicație de sistem infectată**: Kira nu o poate șterge (nimeni nu poate fără root), dar te ajută: „Deschide în Setări (Dezactivează)”, comanda de dezactivare pentru calculator (copiată cu un buton) și pașii următori pe înțeles (resetarea din fabrică nu ajută, firmware oficial, retur, parole schimbate de pe alt dispozitiv).
+- **GhostBroker** (ESET, decembrie 2026: aplicația falsă de investiții „AuroraEx” cu 133 de exploit-uri de root): reguli noi pentru exploit-uri de root pentru kernel, oprirea SELinux, activarea ascunsă a Accesibilității și a drepturilor de administrator; amprentele și serverele GhostBroker.
+- **Aplicații de investiții / tranzacționare / cripto instalate dintr-un link** (nu din magazin): „Atenție”, cu explicația înșelătoriilor de tip „investiție doar pe bază de invitație”; „Suspect” dacă cer Accesibilitate, filmarea ecranului, administrator, se ascund sau au cod de root.
+- Sursele indicatorilor sunt scrise în aplicație, în assets/licenses/sources.txt: Kaspersky (articole publice), ESET malware-ioc (BSD-2-Clause), AOSP.
+- 312 teste offline.
+
 ## 2.6.2
 **Ce a arătat Raportul Pro pentru Paidwork (20 decembrie)**
 - **Securitate și confidențialitate, separat.** Paidwork are 14 rețele de reclame în cod, dar ieșea „Pare în regulă (Curat, risc 0/100)”. Riscul 0/100 rămâne corect pentru malware (nu are), dar acum primul rând spune și **„Confidențialitate: slabă — 14 firme de reclame sau profilare primesc date”**, iar verdictul devine „Fără malware, dar te urmărește mult”. Trepte: bună (fără reclame), medie (1-3 firme de reclame, ID-ul de reclame sau o permisiune neobișnuită), slabă (4+ firme de reclame sau permisiuni nejustificate). La apăsare: ce înseamnă și ce poți face.
