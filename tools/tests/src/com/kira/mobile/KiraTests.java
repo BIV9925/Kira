@@ -44,6 +44,7 @@ public final class KiraTests {
         cases250();
         cases260(assets, new File(args[1]));
         cases261(assets);
+        cases262(assets);
         bigFiles(assets);
 
         System.out.println();
@@ -1047,6 +1048,54 @@ public final class KiraTests {
         boolean crashLine = false;
         for (PermissionAudit.Line l : lines) if (l.text.startsWith("Rapoarte de blocare") && l.detail.contains("Sentry")) crashLine = true;
         check(crashLine, "2.6.1: rapoartele de blocare (Crashlytics, Sentry) au rândul lor, cu explicație");
+    }
+
+    /** 2.6.2 (Paidwork Pro report, 20 Dec): 14 ad networks gave "Pare în regulă, 0/100"; type guessed as e-mail; raw permission names. */
+    static void cases262(File assets) throws Exception {
+        PermissionAudit pa;
+        try (InputStream t = new FileInputStream(new File(assets, "rules/app_types.txt")); InputStream m = new FileInputStream(new File(assets, "ml/kira_perm.txt"))) {
+            pa = new PermissionAudit(t, m);
+        }
+        TrackerDetector td;
+        try (InputStream in = new FileInputStream(new File(assets, "lists/trackers.txt"))) { td = new TrackerDetector(in); }
+        PermissionAudit.Input pw = app("com.zareklamy", "Paidwork", "INTERNET", "ACCESS_FINE_LOCATION", "ACCESS_COARSE_LOCATION", "CAMERA", "READ_PHONE_STATE",
+            "com.google.android.gms.permission.AD_ID", "ACCESS_ADSERVICES_TOPICS", "com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE");
+        pw.category = 7;
+        PermissionAudit.Report rep = pa.audit(pw);
+        check(rep.type != null && "rewards".equals(rep.type.id) && "nume".equals(rep.typeSource), "2.6.2: Paidwork = aplicație care te plătește, nu e-mail (" + (rep.type == null ? null : rep.type.id) + ")");
+        check(rep.adPermissions.size() == 3, "2.6.2: 3 permisiuni doar pentru reclame găsite " + rep.adPermissions);
+        PermissionAudit.Input prod = app("com.abc.xyz", "Xyz", "CAMERA"); prod.category = 7;
+        PermissionAudit.Report pr = pa.audit(prod);
+        check(pr.type != null && "productivity".equals(pr.type.id), "2.6.2: categoria „productivitate” nu mai înseamnă „e-mail”");
+        boolean catNote = false;
+        for (PermissionAudit.Line l : PermissionAudit.privacyLines(pr, null)) if (l.text.contains("doar după categoria")) catNote = true;
+        check(catNote, "2.6.2: când tipul e ghicit doar din categorie, Kira spune că poate fi greșit");
+
+        TrackerDetector.Result ads = td.scanDex(fakeDex("Lcom/google/ads/mediation/AbstractAdViewAdapter;", "Lcom/facebook/ads/internal/X;", "Lcom/applovin/adview/AppLovinAdView;",
+            "Lcom/unity3d/ads/UnityAds;", "Lcom/ironsource/mediationsdk/IronSource;", "Lcom/google/firebase/analytics/FirebaseAnalytics;"));
+        check(PermissionAudit.privacyGrade(rep, ads) == 2, "2.6.2: 5 rețele de reclame → confidențialitate slabă");
+        List<PermissionAudit.Line> lines = PermissionAudit.privacyLines(rep, ads);
+        check(lines.get(0).text.startsWith("Confidențialitate: slabă") && lines.get(0).tone == 2 && lines.get(0).detail.contains("Securitatea"),
+            "2.6.2: primul rând: „Confidențialitate: slabă — …” cu explicație la apăsare (" + lines.get(0).text + ")");
+        TrackerDetector.Result one = td.scanDex(fakeDex("Lcom/google/firebase/crashlytics/CrashlyticsRegistrar;"));
+        PermissionAudit.Report clean = pa.audit(app("com.example.calc", "Calculator", "INTERNET"));
+        check(PermissionAudit.privacyGrade(clean, one) == 0, "2.6.2: doar rapoarte de blocare → confidențialitate bună");
+        check(PermissionAudit.privacyGrade(clean, td.scanDex(fakeDex("Lcom/google/android/gms/ads/AdView;"))) == 1, "2.6.2: o rețea de reclame → medie");
+
+        check("Primește notificări push (Google)".equals(PermissionAudit.plainName("com.google.android.c2dm.permission.RECEIVE", "com.zareklamy")), "2.6.2: RECEIVE (C2DM) = notificări push");
+        check(PermissionAudit.plainName("com.zareklamy.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION", "com.zareklamy").startsWith("Internă"), "2.6.2: permisiunea proprie a aplicației = internă");
+        check(PermissionAudit.plainName("android.permission.CAMERA", "x").equals("Cameră"), "2.6.2: permisiunile sensibile își păstrează numele");
+        check(PermissionAudit.listRank("android.permission.CAMERA", "x") == 0 && PermissionAudit.listRank("com.google.android.gms.permission.AD_ID", "x") == 1
+            && PermissionAudit.listRank("android.permission.INTERNET", "x") == 2 && PermissionAudit.listRank("org.foo.BAR", "x") == 3, "2.6.2: lista Pro: sensibile, reclame, normale, altele");
+        String[] paidwork = {"BIND_GET_INSTALL_REFERRER_SERVICE", "ACCESS_ADSERVICES_TOPICS", "POST_NOTIFICATIONS", "USE_CREDENTIALS", "FOREGROUND_SERVICE",
+            "ACCESS_ADSERVICES_AD_ID", "INTERNET", "ACCESS_NETWORK_STATE", "CREDENTIAL_MANAGER_SET_ORIGIN", "ACCESS_ADSERVICES_ATTRIBUTION", "USE_FINGERPRINT",
+            "VIBRATE", "ACCESS_WIFI_STATE", "USE_BIOMETRIC", "WAKE_LOCK"};
+        int missing = 0;
+        for (String n : paidwork) {
+            String full = n.equals("BIND_GET_INSTALL_REFERRER_SERVICE") ? "com.google.android.finsky.permission." + n : "android.permission." + n;
+            if (PermissionAudit.plainName(full, "com.zareklamy") == null) missing++;
+        }
+        check(missing == 0, "2.6.2: toate permisiunile din raportul Paidwork au nume pe înțeles (lipsă " + missing + ")");
     }
 
     /** 2.6.1 (Kyoto): big files are sampled: start, end and random 1 MB pieces, at least a quarter. */

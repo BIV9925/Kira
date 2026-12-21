@@ -23,6 +23,8 @@ import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.List;
@@ -751,6 +753,12 @@ public final class AppScanner {
         for (PermissionAudit.Line l : PermissionAudit.privacyLines(rep, tr)) v.notes.add(new Verdict.Item(l.icon, l.text, "", l.detail, l.tone, false));
         if (tr != null) for (TrackerDetector.Tracker t : tr.found) v.trackers.add(t.name + "|" + t.category);
         v.appType = rep.type == null ? null : rep.type.name;
+        // 2.6.2: "0/100" is the SECURITY risk; an app full of ad trackers must not read as simply "în regulă"
+        if (v.level == Verdict.Level.CLEAN && v.headline == null) {
+            int g = PermissionAudit.privacyGrade(rep, tr);
+            if (g == 2) v.headline = "Fără malware, dar te urmărește mult";
+            else if (g == 1 && tr != null && !tr.found.isEmpty()) v.headline = "Fără malware; are câțiva urmăritori";
+        }
 
         // security verdict: unjustified permissions count only as "Atenție", only outside official stores, never as malware alone
         if (heuristicPath && !rep.unusual.isEmpty()) {
@@ -794,7 +802,11 @@ public final class AppScanner {
         try {
             for (Signature s : signatures(p)) {
                 X509Certificate c = (X509Certificate) CertificateFactory.getInstance("X.509").generateCertificate(new ByteArrayInputStream(s.toByteArray()));
-                b.append("Semnat de: ").append(c.getSubjectX500Principal().getName()).append('\n');
+                String dn = c.getSubjectX500Principal().getName();
+                b.append("Semnat de: ").append(dn).append('\n');
+                if (dn.contains("O=Google Inc.") && dn.contains("CN=Android"))
+                    b.append("   (nume tipic pentru cheile create de Google Play pentru dezvoltatori, „Play App Signing”; numele se poate copia, ")
+                        .append("deci contează amprenta de mai sus și magazinul din care e instalată)\n");
                 break;
             }
         } catch (Exception ignored) {}
@@ -802,13 +814,33 @@ public final class AppScanner {
         b.append("\n## Permisiuni (").append(in.requested.size()).append(" cerute)\n");
         b.append("Tipul aplicației: ").append(rep.type == null ? "necunoscut (nu pot spune ce e neobișnuit)"
             : rep.type.name + " (după " + rep.typeSource + ")").append('\n');
-        for (String perm : in.requested) {
+        // 2.6.2: grouped (sensitive / advertising / normal), granted first, every permission in plain words
+        final String pkgName = p.packageName;
+        final Set<String> grantedSet = in.granted;
+        List<String> sorted = new ArrayList<String>(in.requested);
+        Collections.sort(sorted, new Comparator<String>() {
+            @Override public int compare(String x, String y) {
+                int rx = PermissionAudit.listRank(x, pkgName), ry = PermissionAudit.listRank(y, pkgName);
+                if (rx != ry) return rx - ry;
+                int gx = grantedSet.contains(x) ? 0 : 1, gy = grantedSet.contains(y) ? 0 : 1;
+                if (gx != gy) return gx - gy;
+                PermissionAudit.Perm px = PermissionAudit.perm(x), py = PermissionAudit.perm(y);
+                if (px != null && py != null && px.sensitivity != py.sensitivity) return py.sensitivity - px.sensitivity;
+                return x.compareTo(y);
+            }
+        });
+        int lastRank = -1;
+        String[] heads = {"Sensibile (acces la date personale):", "Pentru reclame:", "Normale (date automat la instalare, fără acces la date personale):", "Altele:"};
+        for (String perm : sorted) {
+            int rank = PermissionAudit.listRank(perm, pkgName);
+            if (rank != lastRank) { b.append(heads[rank]).append('\n'); lastRank = rank; }
             PermissionAudit.Perm cp = PermissionAudit.perm(perm);
             String flag = "";
             if (cp != null && rep.type != null && !rep.type.expects(cp.group) && cp.sensitivity >= 2) flag = "  ⚠ neobișnuită pentru tip";
             else if (cp != null && cp.sensitivity >= 3) flag = "  (sensibilă)";
+            String plain = PermissionAudit.plainName(perm, pkgName);
             b.append(in.installed ? (in.granted.contains(perm) ? "✓ " : "– ") : "• ")
-                .append(cp != null ? cp.name + " — " : "").append(PermissionAudit.shortName(perm)).append(flag).append('\n');
+                .append(plain != null ? plain + " — " : "").append(PermissionAudit.shortName(perm)).append(flag).append('\n');
         }
         if (in.hasA11y) b.append(in.a11yOn ? "✓ " : "– ").append("Serviciu de accesibilitate\n");
         if (in.hasNotif) b.append(in.notifOn ? "✓ " : "– ").append("Acces la notificări\n");
