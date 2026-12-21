@@ -85,6 +85,19 @@ public final class KiraJobService extends JobService {
             if (threats > 0) Notifier.threat(c, 9103, "Scanarea zilnică: " + threats + (threats == 1 ? " amenințare" : " amenințări"),
                 "Deschide Kira › Aplicații pentru detalii.", "apps");
         }
+        // 2.7.0: system / firmware check (system apps are hashed once, then only after an update)
+        if (!stopRequested) try {
+            int before = 0;
+            for (Verdict x : FindingsStore.load(c, "system")) if (x.level == Verdict.Level.MALWARE) before++;
+            SystemCheck.Result r = SystemCheck.run(c, new SystemCheck.Progress() {
+                @Override public void update(String text) {}
+                @Override public boolean cancelled() { return stopRequested; }
+            });
+            int after = 0;
+            for (Verdict x : FindingsStore.load(c, "system")) if (x.level == Verdict.Level.MALWARE) after++;
+            if (after > before) Notifier.threat(c, 9104, "Problemă în sistemul telefonului",
+                r.device.reasons.isEmpty() ? "Deschide Kira › Aplicații › Verifică sistemul." : r.device.reasons.get(0), "apps");
+        } catch (Throwable ignored) {}
         if (FileWatcher.canRead(c) && !ScanEngine.FILES.running) {
             long since = p.getLong("daily_files_since", System.currentTimeMillis() - 7L * 24 * 3600 * 1000);
             long started = System.currentTimeMillis();

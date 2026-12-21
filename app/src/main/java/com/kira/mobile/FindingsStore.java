@@ -54,6 +54,7 @@ final class FindingsStore {
         List<Verdict> out = load(c, "app");
         out.addAll(load(c, "file"));
         out.addAll(load(c, "usb"));
+        out.addAll(load(c, "system"));   // 2.7.0 system check (firmware, preinstalled apps)
         return out;
     }
 

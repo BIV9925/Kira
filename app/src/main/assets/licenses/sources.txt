@@ -29,3 +29,10 @@ Model AI offline pentru mesaje (assets/ml/kira_text.bin, doar ponderi numerice, 
   Detalii: tools/ml/perm/README.md
 2.6.0 – Lista de urmăritori (assets/lists/trackers.txt) și tipurile de aplicații (assets/rules/app_types.txt) sunt scrise de Kira.
   Ideea detectării după numele claselor vine de la Exodus Privacy (https://exodus-privacy.eu.org); baza lor (ODbL) nu este copiată.
+
+2.7.0 – Indicatori pentru backdoor-uri de firmware și malware Android (assets/lists/backdoor_iocs.txt), listă Kira cu fapte din rapoarte publice:
+  Kaspersky Securelist: „Keenadu the tablet conqueror” (2026) și „Triada strikes back” (2025) – amprente, domenii C2, proprietăți de sistem
+  ESET malware-ioc, https://github.com/eset/malware-ioc – licență BSD-2-Clause, Copyright (c) 2014-2018 ESET spol. s r.o.
+    (GhostBroker/DarkSwordBroker, BadBazaar, GravityRAT, NGate, AridSpy, SpyLoan, TzRAT, VajraSpy și altele: domenii C2, amprente)
+    Textul complet al licenței: assets/licenses/ESET-malware-ioc-LICENSE.txt
+  AOSP build/target/product/security (Apache-2.0): certificatele publice de test (platform, testkey, shared, media, networkstack)

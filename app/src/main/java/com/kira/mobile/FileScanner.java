@@ -97,8 +97,16 @@ public final class FileScanner {
         apps.withTrackers = true;   // 2.6.0: an APK file is checked one at a time: also look for trackers
         yara = ContentRules.yara(context);
         analyzer = new ContentAnalyzer(rules, yara, new ContentAnalyzer.Hooks() {
-            @Override public String knownHash(String sha) { return db.findHash(sha); }
-            @Override public String hashSource(String sha) { return KiraDatabase.sourceName(db.hashSource(sha)); }
+            @Override public String knownHash(String sha) {
+                String h = db.findHash(sha);
+                if (h != null) return h;
+                SystemDefense.Ioc i = SystemDefense.get(context).hash(sha);   // 2.7.0 public indicators (GhostBroker & co.)
+                return i == null ? null : i.family;
+            }
+            @Override public String hashSource(String sha) {
+                if (db.findHash(sha) == null) { SystemDefense.Ioc i = SystemDefense.get(context).hash(sha); if (i != null) return i.source; }
+                return KiraDatabase.sourceName(db.hashSource(sha));
+            }
             @Override public boolean allowedHash(String sha) { return KnowledgePacks.allowedHash(context, sha); }
             @Override public Verdict scanApk(File apk, String n) { return apps.scanArchive(apk, n); }
             @Override public File tempDir() { return new File(context.getCacheDir(), "scan"); }
@@ -344,6 +352,8 @@ public final class FileScanner {
             v.confirmed = true;
             v.src(KiraDatabase.sourceName(db.hashSource(v.sha256)));
         }
+        SystemDefense.Ioc ioc = known != null || v.sha256 == null ? null : SystemDefense.get(context).hash(v.sha256);
+        if (ioc != null) { v.add(Verdict.Level.MALWARE, 100, "Fișier identic cu un malware cunoscut: " + ioc.text()); v.confirmed = true; v.src(ioc.source); }
 
         boolean isZip = headLen >= 4 && head[0] == 'P' && head[1] == 'K' && head[2] == 3 && head[3] == 4;
         boolean isElf = headLen >= 4 && head[0] == 0x7f && head[1] == 'E' && head[2] == 'L' && head[3] == 'F';
