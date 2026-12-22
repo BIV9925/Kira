@@ -168,6 +168,7 @@ final class ScanEngine {
                     };
                     FileScanner.Summary s = tree == null ? fs.scanFileTree(Environment.getExternalStorageDirectory(), l) : fs.scanTree(tree, l);
                     FindingsStore.save(c, "file", FILES.snapshot());
+                    if (!FILES.cancel) Prefs.of(c).edit().putLong("last_files_scan", System.currentTimeMillis()).apply();
                     if (s.threats > 0) {
                         Prefs.of(c).edit().putInt("last_threats", Prefs.of(c).getInt("last_threats", 0) + s.threats).apply();
                         Notifier.threat(c, 9102, "Fișiere periculoase găsite: " + s.threats, "Deschide Kira › Fișiere pentru carantină.", "files");
@@ -203,7 +204,11 @@ final class ScanEngine {
         Workers.FILES.execute(new Runnable() {
             @Override public void run() {
                 try {
-                    Verdict root = UsbGuard.rootCheck(c, dir, tree);
+                    List<String> dirs = new ArrayList<String>(), files = new ArrayList<String>();
+                    UsbGuard.rootNames(c, dir, tree, dirs, files);
+                    final boolean install = UsbHeuristics.installMedium(dirs, files);
+                    final int[] normal = new int[1];
+                    Verdict root = UsbHeuristics.rootCheck(dirs, files);
                     if (root != null) { USB.add(root); if (root.isThreat()) History.add(c, History.DETECTION, root.levelText() + ": " + name, firstReason(root), null); }
                     FileScanner fs = new FileScanner(c);
                     USB.fileScanner = fs;
@@ -211,6 +216,7 @@ final class ScanEngine {
                     FileScanner.Listener l = new FileScanner.Listener() {
                         @Override public void onProgress(int n, String file) { USB.done = n; USB.progress = name + ": " + n + " fișiere · " + file; changed(); }
                         @Override public void onFinding(Verdict v, Uri uri) {
+                            if (install && UsbHeuristics.normalSystemFile(v)) { normal[0]++; return; }   // 2.8.0: boot modules of an install card
                             v.uri = String.valueOf(uri); v.kind = "file"; USB.add(v);
                             if (v.isThreat()) History.add(c, History.DETECTION, v.levelText() + ": " + v.target, firstReason(v), sourcesOf(v));
                             changed();
@@ -220,15 +226,23 @@ final class ScanEngine {
                     FileScanner.Summary s = dir != null ? fs.scanFileTree(dir, l) : fs.scanTree(tree, l);
                     if (USB.removed) s.markRemoved();
                     int threats = s.threats + (root != null && root.isThreat() ? 1 : 0);
-                    FindingsStore.save(c, "usb", USB.snapshot());
-                    if (threats > 0) Notifier.threat(c, 9103, "Probleme pe " + name + ": " + threats, "Deschide Kira › Fișiere. Nu deschide fișierele marcate.", "files");
+                    if (threats > 0) Notifier.threat(c, 9103, "Probleme pe " + name + ": " + threats, "Deschide Kira › Fișiere › Stick USB / card SD. Nu deschide fișierele marcate.", "files");
+                    List<Verdict> found = USB.snapshot();
+                    int warnings = 0;
+                    for (Verdict v : found) if (v.level == Verdict.Level.INFO) warnings++;
                     String head = USB.removed ? "ANALIZĂ PARȚIALĂ: " + name + " a fost scos în timpul verificării. "
                         : USB.cancel ? "Oprită (analiză parțială). " : "Gata: " + name + ". ";
                     String skips = s.skipText();
-                    USB.summary = head + s.scanned + " fișiere verificate · " + threats + " amenințări · " + s.warnings + " de urmărit"
+                    USB.summary = head + s.scanned + " fișiere verificate · " + threats + " amenințări · " + warnings + " de urmărit"
                         + (s.incomplete > 0 ? " · " + s.incomplete + " analizate parțial" : "")
                         + (skips.isEmpty() ? "" : "\nNeverificate: " + skips);
-                    Prefs.of(c).edit().putString("usb_summary", USB.summary).apply();
+                    UsbReports.Report rep = new UsbReports.Report();
+                    rep.label = label == null || label.isEmpty() ? "Mediu extern" : label;
+                    rep.path = USB.mountPath; rep.time = System.currentTimeMillis();
+                    rep.scanned = s.scanned; rep.threats = threats; rep.warnings = warnings; rep.normal = normal[0];
+                    rep.unchecked = skips; rep.partial = USB.removed || USB.cancel || s.incomplete > 0;
+                    rep.findings.addAll(found);
+                    UsbReports.add(c, rep, USB.removed);
                     History.add(c, History.SCAN, "Verificare stick/card " + name, USB.summary, null);
                 } catch (Throwable t) {
                     USB.summary = USB.removed ? "Mediul a fost scos în timpul verificării: analiză parțială." : "Verificarea s-a oprit din cauza unei erori. Încearcă din nou.";

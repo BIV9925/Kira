@@ -2,6 +2,21 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 2.8.0
+**Ecrane noi, mai simple**
+- **Setări este o listă de butoane.** Fiecare buton deschide pagina lui, cu informația și cu locul pentru cheie sau link. Nimic nu a fost scos, doar mutat.
+- **Butonul i, sus în dreapta**: explicațiile lungi stau acolo, nu pe ecran.
+- **Acasă**: starea telefonului, scanarea și „Cere atenția ta”. În Setări › Ecranul Acasă poți alege „Panou”, cu șase butoane mari.
+- **Aplicații**: amenințările și cele de urmărit sunt primele, restul se caută sau se deschide cu „Arată toate”. Fiecare aplicație are pagina ei.
+- **Înapoi** merge la pagina dinainte, nu mai iese din raport.
+- **Pachete .kpack**: pagina lor spune de unde se iau (doar de pe github.com/BIV9925/Kira/releases).
+
+**Stickuri și carduri**
+- Alertele unui card dispar după ce îl scoți. Raportul rămâne doar în Fișiere › Stick USB / card SD și are buton „Șterge raportul”.
+- Pe un card de instalare (Fedora, Ubuntu, Windows) modulele de pornire sunt numărate separat, ca fișiere de sistem normale, nu ca „de urmărit”.
+- O aplicație dezinstalată dispare din listele Kira fără o scanare nouă.
+- 332 de teste offline.
+
 ## 2.7.1
 **Întărire de securitate după raportul APK Auditor**
 - **Fără HTTP necriptat**: Kira vorbește cu internetul doar prin HTTPS, pe orice versiune de Android, și are încredere doar în certificatele de sistem (`network_security_config.xml`). Linkurile scurte `http://` sunt întrebate prin `https://`, deci acum merg și pe Android 9+.

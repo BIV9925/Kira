@@ -98,9 +98,8 @@ public final class UsbGuard {
         return false;
     }
 
-    /** Names directly at the root, for the USB-worm check. */
-    static Verdict rootCheck(Context c, File dir, Uri tree) {
-        List<String> dirs = new ArrayList<String>(), files = new ArrayList<String>();
+    /** Names directly at the root (folders, files), for the USB-worm check and to recognise an install card. */
+    static void rootNames(Context c, File dir, Uri tree, List<String> dirs, List<String> files) {
         try {
             if (dir != null) {
                 File[] l = dir.listFiles();
@@ -114,7 +113,6 @@ public final class UsbGuard {
                 }
             }
         } catch (Exception ignored) {}
-        return UsbHeuristics.rootCheck(dirs, files);
     }
 
     /** Receives MEDIA_MOUNTED / UNMOUNTED / EJECT / REMOVED / BAD_REMOVAL (allowed for apps in the manifest). */
@@ -140,6 +138,7 @@ public final class UsbGuard {
             } else if (Intent.ACTION_MEDIA_UNMOUNTED.equals(a) || Intent.ACTION_MEDIA_EJECT.equals(a)
                     || Intent.ACTION_MEDIA_REMOVED.equals(a) || Intent.ACTION_MEDIA_BAD_REMOVAL.equals(a)) {
                 ScanEngine.mediaRemoved(path);
+                UsbReports.removed(c, path);   // 2.8.0: its warnings leave the home screen, the report stays in the list
             }
         }
     }
