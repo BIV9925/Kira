@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Kira talks to the internet only for optional things (signature lists, short-link check, Safe Browsing, VirusTotal),
+  and always over HTTPS. This file makes that a rule on every Android version (8.0+):
+   - no unencrypted HTTP at all;
+   - only the phone's built-in certificate authorities are trusted (not ones added by the user or a VPN/MDM app),
+     so nobody can read or change Kira's downloads with a fake certificate.
+  The local web filter (DNS) does not use HTTP and is not affected.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system"/>
+        </trust-anchors>
+    </base-config>
+</network-security-config>

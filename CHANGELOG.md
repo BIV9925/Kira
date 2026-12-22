@@ -2,6 +2,13 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 2.7.1
+**Întărire de securitate după raportul APK Auditor**
+- **Fără HTTP necriptat**: Kira vorbește cu internetul doar prin HTTPS, pe orice versiune de Android, și are încredere doar în certificatele de sistem (`network_security_config.xml`). Linkurile scurte `http://` sunt întrebate prin `https://`, deci acum merg și pe Android 9+.
+- **Ce trimit alte aplicații către Kira este verificat**: textul primit e limitat, id-ul stickului USB e validat, iar un fișier `file://` care arată spre datele private ale lui Kira este refuzat. Un mesaj stricat de la altă aplicație nu mai poate opri Kira.
+- **Baza de date**: numărarea rândurilor nu mai lipește text în comenzi SQL (toate interogările folosesc parametri).
+- **Fișierele temporare** rămase după o scanare întreruptă sunt șterse la pornire (erau deja doar în memoria privată a lui Kira).
+
 ## 2.7.0
 **Apărare împotriva backdoor-urilor de sistem (firmware) și a aplicațiilor false de investiții (GhostBroker)**
 - **Verifică sistemul** (Aplicații › Sistemul telefonului, și automat o dată pe zi): fără root, Kira verifică

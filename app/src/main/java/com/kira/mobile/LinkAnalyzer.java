@@ -646,6 +646,9 @@ public final class LinkAnalyzer {
     }
 
     private static java.net.HttpURLConnection open(String url, String method) throws Exception {
+        // Kira never talks unencrypted HTTP (network_security_config.xml): an http:// short link is asked over https://
+        // (every known shortener answers there too). Only the request changes; the address shown stays as written.
+        url = httpsForRequest(url);
         java.net.HttpURLConnection c = NetLog.open(url, "Află destinația unui link scurt (pas cu pas)", "doar adresa linkului, ca un browser");
         c.setInstanceFollowRedirects(false);
         c.setRequestMethod(method);
@@ -655,6 +658,11 @@ public final class LinkAnalyzer {
         c.setRequestProperty("User-Agent", RESOLVER_UA);
         c.setRequestProperty("Accept", "text/html;q=0.5, */*;q=0.1");
         return c;
+    }
+
+    /** http://… → https://…, anything else unchanged. */
+    static String httpsForRequest(String url) {
+        return url != null && url.regionMatches(true, 0, "http://", 0, 7) ? "https://" + url.substring(7) : url;
     }
 
     private static String absolute(String base, String loc) throws Exception {
