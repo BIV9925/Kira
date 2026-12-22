@@ -76,6 +76,13 @@ final class UsbHeuristics {
         return i < 0 ? "" : p.substring(0, i).toLowerCase(Locale.ROOT);
     }
 
+    /** The same stick/card, known by its folder ("/storage/1234-ABCD") or only by its id ("1234-ABCD"). Unknown is never the same. */
+    static boolean sameMedium(String a, String b) {
+        if (a == null || b == null || a.isEmpty() || b.isEmpty()) return false;
+        return a.equals(b) || a.startsWith(b + "/") || b.startsWith(a + "/")
+            || a.indexOf('/') < 0 && b.equals("/storage/" + a) || b.indexOf('/') < 0 && a.equals("/storage/" + b);
+    }
+
     static final String ELF_ONLY = "Program executabil Linux/Android (ELF)";
 
     /** The only thing Kira noticed is "this is a Linux program", which every install card is full of (boot modules). Anything else stays a finding. */

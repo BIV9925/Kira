@@ -282,7 +282,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (i != null && Intent.ACTION_PROCESS_TEXT.equals(i.getAction())) {
-            pendingLinkText = IntentGuard.text(i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT));
+            pendingLinkText = sharedText(i.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT));
             setIntent(new Intent());
             show("links");
             return;
@@ -291,7 +291,7 @@ public final class MainActivity extends Activity {
             String type = i.getType() == null ? "" : i.getType();
             Uri stream = i.getParcelableExtra(Intent.EXTRA_STREAM);
             if (type.startsWith("text/") && stream == null) {
-                pendingLinkText = IntentGuard.text(i.getCharSequenceExtra(Intent.EXTRA_TEXT));
+                pendingLinkText = sharedText(i.getCharSequenceExtra(Intent.EXTRA_TEXT));
                 target = "links";
             } else if (stream != null) {
                 setIntent(new Intent());
@@ -308,6 +308,11 @@ public final class MainActivity extends Activity {
             return;
         }
         if (target == null) rerender(); else show(target);   // opened again from its icon: stays on the same page
+    }
+
+    private String sharedText(CharSequence t) {
+        if (IntentGuard.tooLong(t)) toast("Textul este prea lung și nu a fost verificat. Trimite doar linkul sau mesajul.");
+        return IntentGuard.text(t);
     }
 
     /** content:// links, or file:// paths outside Kira's own private folders (see {@link IntentGuard#uriAllowed}). */

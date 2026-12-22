@@ -15,7 +15,8 @@ Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 - Alertele unui card dispar după ce îl scoți. Raportul rămâne doar în Fișiere › Stick USB / card SD și are buton „Șterge raportul”.
 - Pe un card de instalare (Fedora, Ubuntu, Windows) modulele din folderele de pornire sunt numărate separat, ca fișiere de sistem normale, nu ca „de urmărit”.
 - O aplicație dezinstalată dispare din listele Kira fără o scanare nouă.
-- 333 de teste offline.
+- Un text partajat prea lung (peste 50.000 de caractere) este refuzat cu un mesaj, nu verificat pe jumătate.
+- 335 de teste offline.
 
 ## 2.7.1
 **Întărire de securitate după raportul APK Auditor**

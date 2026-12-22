@@ -78,7 +78,7 @@ final class UsbReports {
     /** A new check of the same medium replaces its older report. */
     static synchronized void add(Context c, Report r, boolean alreadyRemoved) {
         List<Report> l = list(c);
-        for (int i = l.size() - 1; i >= 0; i--) if (r.path != null && r.path.equals(l.get(i).path)) l.remove(i);
+        for (int i = l.size() - 1; i >= 0; i--) if (UsbHeuristics.sameMedium(r.path, l.get(i).path)) l.remove(i);
         r.id = Long.toHexString(System.nanoTime());
         // threats first, so that the limit never hides one
         java.util.Collections.sort(r.findings, (a, b) -> rank(b) != rank(a) ? rank(b) - rank(a) : b.riskScore - a.riskScore);
@@ -117,7 +117,14 @@ final class UsbReports {
     /** The system said that the medium at this path was taken out. */
     static synchronized void removed(Context c, String path) {
         String cur = Prefs.of(c).getString("usb_current", null);
-        if (cur == null || path == null || cur.equals(path) || cur.startsWith(path) || path.startsWith(cur)) clearCurrent(c);
+        if (cur == null || cur.isEmpty() || path == null || UsbHeuristics.sameMedium(cur, path)) clearCurrent(c);
+    }
+
+    /** The medium of a report is connected now. */
+    static boolean connected(Context c, String path) {
+        for (UsbGuard.Medium m : UsbGuard.mounted(c))
+            if (UsbHeuristics.sameMedium(path, m.uuid) || m.dir != null && UsbHeuristics.sameMedium(path, m.dir.getPath())) return true;
+        return false;
     }
 
     /** When Kira opens: moves the report of older versions into the list and drops the alerts of a medium that is gone. */
@@ -139,6 +146,6 @@ final class UsbReports {
         }
         if (ScanEngine.USB.running) return;
         String cur = Prefs.of(c).getString("usb_current", null);
-        if (cur != null ? UsbGuard.find(c, cur.isEmpty() ? null : cur) == null : !FindingsStore.load(c, "usb").isEmpty()) clearCurrent(c);
+        if (cur != null ? cur.isEmpty() || !connected(c, cur) : !FindingsStore.load(c, "usb").isEmpty()) clearCurrent(c);
     }
 }

@@ -795,7 +795,7 @@ final class Pages {
     private String usbReport(final String id) {
         final UsbReports.Report r = UsbReports.get(a, id);
         if (r == null) { add(ui.state("Raportul a fost șters", Ui.TEXT, null)); return "Raport"; }
-        boolean here = r.path != null && UsbGuard.find(a, r.path) != null;
+        boolean here = UsbReports.connected(a, r.path);
         add(ui.state(r.threats > 0 ? num(r.threats, "amenințare", "amenințări") : r.partial ? "Verificat doar parțial" : "Nicio amenințare", r.threats > 0 ? Ui.RED : r.partial ? Ui.AMBER : Ui.GREEN,
             num(r.scanned, "fișier verificat", "fișiere verificate") + (r.time == 0 ? "." : ", " + when(r.time) + ".") + (here ? " Este conectat acum." : " A fost scos.")));
         final List<Verdict> bad = only(r.findings, true), watch = only(r.findings, false);

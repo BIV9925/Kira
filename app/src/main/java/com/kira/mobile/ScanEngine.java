@@ -58,6 +58,13 @@ final class ScanEngine {
 
     static void addListener(Listener l) { LISTENERS.add(l); }
     static void removeListener(Listener l) { LISTENERS.remove(l); }
+    /** Id of the volume behind a folder permission ("1234-ABCD:" -> "1234-ABCD"), when the system gave no other id. */
+    static String treeVolume(Uri tree) {
+        String id = android.provider.DocumentsContract.getTreeDocumentId(tree);
+        int i = id.indexOf(':');
+        return i > 0 ? id.substring(0, i) : null;
+    }
+
     /** Path of a scanned file relative to its stick/card, from a file or a document address ("1234-ABCD:boot/x"). */
     static String onMedium(Uri uri, File dir) {
         if (dir != null) {
@@ -206,7 +213,7 @@ final class ScanEngine {
         final Context c = ctx.getApplicationContext();
         app = c;
         synchronized (USB) { if (USB.running) return false; USB.running = true; USB.cancel = false; }
-        USB.clear(); USB.done = 0; USB.total = 0; USB.removed = false; USB.mountPath = mountPath;
+        USB.clear(); USB.done = 0; USB.total = 0; USB.removed = false; USB.mountPath = mountPath != null ? mountPath : tree != null ? treeVolume(tree) : null;
         final String name = label == null || label.isEmpty() ? "mediul extern" : "„" + label + "”";
         USB.progress = "Pornesc verificarea pentru " + name + "…";
         GuardService.start(c);
@@ -270,7 +277,7 @@ final class ScanEngine {
     static void mediaRemoved(String path) {
         if (!USB.running) return;
         String p = USB.mountPath;
-        if (path == null || p == null || p.equals(path) || p.startsWith(path) || path.startsWith(p)) { USB.removed = true; cancel(USB); }
+        if (path == null || p == null || UsbHeuristics.sameMedium(p, path)) { USB.removed = true; cancel(USB); }
     }
 
     static void cancel(Job j) {
