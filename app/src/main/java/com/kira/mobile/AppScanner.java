@@ -592,7 +592,7 @@ public final class AppScanner {
         return out;
     }
 
-    private static final int ENGINE = 6;
+    private static final int ENGINE = 7;
     private static final Set<String> SERIOUS = new HashSet<String>(Arrays.asList("SMS_INTERCEPT", "ROOT_PERSIST", "TELEGRAM_C2", "ROOT_EXPLOIT_KERNEL"));
 
     /** A miner that says what it is (name / package) and has an icon is a choice of the user, not a hidden infection. */

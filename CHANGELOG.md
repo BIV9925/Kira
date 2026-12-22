@@ -2,6 +2,36 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 2.9.0
+Tot codul a fost recitit, iar ce a ratat sau a acuzat greșit versiunea 2.8.0 la proba cu fișiere inofensive a fost reparat.
+
+**Aplicații**
+- O aplicație din afara magazinului care **citește SMS-urile** nu mai apare „Curat”. Dacă pare curier, bancă, ANAF, invitație sau galerie, ori dacă nu are iconiță, este „Suspect”. Un backup de SMS sau un ceas primește doar „Atenție”.
+- **Nume imitate cu un cuvânt în plus** („BT Pay Reactivare”) sunt prinse. „Curs BCR”, care doar pomenește banca, primește „Atenție”.
+- Semne noi: aplicații ascunse de urmărire, împrumuturi care cer contactele, apeluri redirecționate, copierea cardului prin NFC, o aplicație ascunsă în alta.
+
+**Linkuri**
+- Nu mai sunt acuzate greșit: mail.yahoo.com, finance.yahoo.com, Google și Amazon din alte țări.
+- Mărci noi, printre care Digi, E.ON, DPD, GLS, Glovo, Bolt, Vinted, Salt, OTP, Telegram, Ledger, erovinieta și Poliția. Este prins și mybcr-george.com.
+- **Găzduirea gratuită** (pages.dev și altele): o pagină obișnuită primește „Atenție”, una cu nume de bancă sau „login” primește „Suspect”.
+
+**Mesaje**
+- SMS-ul cu coletul reținut este prins și fără diacritice.
+- Tipare noi: rudă cu număr temporar, bani „trimiși din greșeală”, IBAN schimbat, șeful fals, șantaj, contul tău folosit pentru alți bani, chirie din străinătate, bilete, animale „gratuite”, credit cu comision, leacuri-minune, grupuri cu „semnale”, invitații .apk.
+- Nu mai sunt acuzate: anunțul unui număr nou, sfaturile băncii împotriva fraudelor, știrile despre crypto.
+
+**Fișiere**
+- Linkurile din PDF, Word, .url, .ics și .eml sunt verificate, pe telefon.
+- Se deschid și arhivele **GZIP și TAR**, și orice ZIP, chiar dacă are alt nume (de exemplu .txt).
+- Sunt semnalate: nume întors cu un semn invizibil, macro care pornește singur, șablon Word adus de pe internet, pagină care cere cardul în numele unei firme, pagină care fabrică un fișier, imagine SVG cu script, scripturi care descarcă și pornesc programe.
+
+**Reparații**
+- Carantina nu mai lasă copii pe jumătate sau duble, iar restaurarea unui fișier mare nu mai blochează ecranul.
+- La actualizarea Kira se păstrează semnăturile descărcate cu cheia ta sau importate.
+- Filtrul web pornește din nou după repornirea telefonului.
+- O regulă YARA scrisă greșit nu le mai oprește pe celelalte din același fișier.
+- `kpack.py build` cere parola o singură dată și spune clar când este greșită.
+
 ## 2.8.0
 **Ecrane noi, mai simple**
 - **Setări este o listă de butoane.** Fiecare buton deschide pagina lui, cu informația și cu locul pentru cheie sau link. Nimic nu a fost scos, doar mutat.
