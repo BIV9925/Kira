@@ -272,7 +272,7 @@ public final class KiraDatabase extends SQLiteOpenHelper {
     public static void putHash(SQLiteDatabase db, String sha256, String name, String source) {
         ContentValues v = new ContentValues();
         v.put("sha256", sha256.toLowerCase(Locale.ROOT)); v.put("name", name); v.put("source", source);
-        db.insertWithOnConflict("hashes", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        put(db, "hashes", "sha256", v);
     }
 
     public static void putDomain(SQLiteDatabase db, String domain, String category, String source) {
@@ -282,6 +282,15 @@ public final class KiraDatabase extends SQLiteOpenHelper {
     }
 
     /** A row that is already in the bundled database stays as it is, so that removing the pack cannot delete it. */
+    /**
+     * Newer lists replace older rows, except the Echap ones: a spy app found by its Echap signature gets the careful advice
+     * (removing it can alert the person who installed it), and a MalwareBazaar row for the same file must not lose that.
+     */
+    private static void put(SQLiteDatabase db, String table, String key, ContentValues v) {
+        String[] arg = {v.getAsString(key), SPY, SPY_DUAL};
+        if (db.update(table, v, key + "=? AND IFNULL(source,'') NOT IN (?,?)", arg) == 0) db.insertWithOnConflict(table, null, v, SQLiteDatabase.CONFLICT_IGNORE);
+    }
+
     private static boolean has(SQLiteDatabase db, String table, String column, String key) {
         try (Cursor c = db.query(table, new String[]{column}, column + "=?", new String[]{key}, null, null, null)) { return c.moveToFirst(); }
     }
@@ -292,13 +301,13 @@ public final class KiraDatabase extends SQLiteOpenHelper {
     public static void putPackage(SQLiteDatabase db, String pkg, String label, String source) {
         ContentValues v = new ContentValues();
         v.put("name", pkg); v.put("label", label); v.put("source", source);
-        db.insertWithOnConflict("packages", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        put(db, "packages", "name", v);
     }
 
     public static void putCert(SQLiteDatabase db, String sha256, String name, String source) {
         ContentValues v = new ContentValues();
         v.put("sha256", sha256.toLowerCase(Locale.ROOT)); v.put("name", name); v.put("source", source);
-        db.insertWithOnConflict("certs", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+        put(db, "certs", "sha256", v);
     }
 
     /** 2.4.0: removes everything one source added (used when a Knowledge Pack is replaced or rolled back). */

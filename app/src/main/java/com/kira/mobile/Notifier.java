@@ -55,14 +55,26 @@ final class Notifier {
         try { nm.notify(id, n); } catch (SecurityException ignored) {}
     }
 
-    static void threat(Context c, int id, String title, String text, String openTab) {
+    /**
+     * 2.8.0: the lock screen can be read by the person who installed a spy app. App names and reasons stay off it (generic
+     * text when Android hides private content); a stalkerware alert does not appear there at all, only after unlocking.
+     */
+    private static Notification.Builder discreet(Context c, Notification.Builder b, boolean stalkerware) {
+        if (stalkerware) return b.setVisibility(Notification.VISIBILITY_SECRET);
+        return b.setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(new Notification.Builder(c, CH_THREATS)
+            .setSmallIcon(R.drawable.ic_stat_shield).setContentTitle("Kira").setContentText("Deblochează telefonul ca să vezi mesajul.").build());
+    }
+
+    static void threat(Context c, int id, String title, String text, String openTab) { threat(c, id, title, text, openTab, false); }
+
+    static void threat(Context c, int id, String title, String text, String openTab, boolean stalkerware) {
         ensureChannels(c);
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
         Intent i = new Intent(c, MainActivity.class).putExtra(MainActivity.EXTRA_TAB, openTab)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(c, id, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n = new Notification.Builder(c, CH_THREATS)
+        Notification n = discreet(c, new Notification.Builder(c, CH_THREATS), stalkerware)
             .setSmallIcon(R.drawable.ic_stat_shield)
             .setContentTitle(title)
             .setContentText(text)
@@ -75,12 +87,12 @@ final class Notifier {
     }
 
     /** 2.8.0: an app got special access: opens the Android screen where it can be taken back. */
-    static void access(Context c, int id, String title, String text, Intent settings, boolean threat) {
+    static void access(Context c, int id, String title, String text, Intent settings, boolean threat, boolean stalkerware) {
         ensureChannels(c);
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
         PendingIntent pi = PendingIntent.getActivity(c, id, settings, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n = new Notification.Builder(c, CH_THREATS)
+        Notification n = discreet(c, new Notification.Builder(c, CH_THREATS), stalkerware)
             .setSmallIcon(R.drawable.ic_stat_shield).setContentTitle(title).setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text))
             .setContentIntent(pi).setAutoCancel(true).setCategory(threat ? Notification.CATEGORY_ERROR : Notification.CATEGORY_STATUS)
@@ -95,7 +107,7 @@ final class Notifier {
         NotificationManager nm = c.getSystemService(NotificationManager.class);
         if (nm == null) return;
         PendingIntent pi = PendingIntent.getActivity(c, id, action, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        Notification n = new Notification.Builder(c, CH_THREATS)
+        Notification n = discreet(c, new Notification.Builder(c, CH_THREATS), false)
             .setSmallIcon(R.drawable.ic_stat_shield).setContentTitle(title).setContentText(text)
             .setStyle(new Notification.BigTextStyle().bigText(text))
             .setContentIntent(pi).setAutoCancel(true).setCategory(Notification.CATEGORY_ERROR)

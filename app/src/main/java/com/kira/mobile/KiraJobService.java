@@ -140,7 +140,7 @@ public final class KiraJobService extends JobService {
                 if (notify && v.autoIsolate() && AutoQuarantine.enabled(c)) AutoQuarantine.appFound(c, v, pkg);
                 else if (notify) Notifier.threat(c, pkg.hashCode(),
                     (v.level == Verdict.Level.MALWARE ? "Malware detectat: " : "Aplicație suspectă: ") + v.target,
-                    v.reasons.isEmpty() ? "Deschide Kira pentru detalii." : v.reasons.get(0), "apps");
+                    v.reasons.isEmpty() ? "Deschide Kira pentru detalii." : v.reasons.get(0), "apps", v.stalkerware);
             }
         }
         ScanCache.get(c).flush();

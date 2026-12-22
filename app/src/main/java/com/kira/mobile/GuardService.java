@@ -136,7 +136,7 @@ public final class GuardService extends Service {
             } else if (v.isThreat()) {
                 FindingsStore.addApp(c, v);
                 Notifier.threat(c, pkg.hashCode(), (v.level == Verdict.Level.MALWARE ? "Malware instalat: " : "Aplicație suspectă instalată: ") + v.target,
-                    v.reasons.isEmpty() ? "Deschide Kira pentru detalii." : v.reasons.get(0), "apps");
+                    v.reasons.isEmpty() ? "Deschide Kira pentru detalii." : v.reasons.get(0), "apps", v.stalkerware);
             } else {
                 Notifier.info(c, pkg.hashCode(), "Kira a verificat " + v.target,
                     v.level == Verdict.Level.INFO ? "Nicio amenințare. Are câteva lucruri de urmărit (detalii în Kira)." : "Nicio problemă găsită.", "apps");

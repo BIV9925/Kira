@@ -57,7 +57,7 @@ final class AutoQuarantine {
         if (v.stalkerware) {
             // 2.8.0: removing a spy app can alert the person who installed it: explain first, do not push the uninstall button
             Notifier.threat(c, pkg.hashCode() ^ 0x51, "Aplicație de spionaj: " + v.target,
-                "Cineva poate vedea mesajele sau locația ta. Deschide Kira și citește detaliile înainte să o dezinstalezi: persoana care a pus-o poate afla.", "apps");
+                "Cineva poate vedea mesajele sau locația ta. Deschide Kira și citește detaliile înainte să o dezinstalezi: persoana care a pus-o poate afla.", "apps", true);
             History.add(c, History.DETECTION, "Aplicație de spionaj: " + v.target, ScanEngine.firstReason(v), ScanEngine.sourcesOf(v));
             return;
         }

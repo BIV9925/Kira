@@ -133,7 +133,7 @@ final class AppWatch {
         History.add(c, v.isThreat() ? History.DETECTION : History.AUTO, title, text, null);
         if (v.isThreat()) FindingsStore.addApp(c, v);
         Intent open = new Intent(a11y ? Settings.ACTION_ACCESSIBILITY_SETTINGS : "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        Notifier.access(c, (setting + pkg).hashCode(), title, text, open, v.isThreat());
+        Notifier.access(c, (setting + pkg).hashCode(), title, text, open, v.isThreat(), v.stalkerware);
         ScanEngine.changed();
     }
 

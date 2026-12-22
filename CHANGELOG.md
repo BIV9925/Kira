@@ -22,6 +22,7 @@ Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 - **Aplicații impostoare**: „BT Pay”, „George”, „WhatsApp” și alte 108 aplicații des imitate. Kira compară semnătura cu certificatul publicat de firma adevărată și vede literele false și numele de tip „BCR Actualizare”.
 - **Lanțul instalării**: „primită prin WhatsApp, a primit Accesibilitate după 4 minute, fără iconiță” cântărește mai mult decât fiecare semn separat.
 - **Alertă la acces periculos**: o aplicație din afara magazinului tocmai a primit Accesibilitate sau acces la notificări (se poate opri din Setări).
+- **Ecranul blocat**: o alertă despre o aplicație de spionaj nu apare pe el, ca persoana care a instalat-o să nu o vadă.
 - **Ce s-a schimbat la actualizare**: dacă o versiune nouă cere în plus SMS, Accesibilitate sau își ascunde codul, Kira spune.
 - **Cod ascuns sau împachetat**: componente fără cod, fișiere criptate, cod deghizat în imagini, APK-uri stricate intenționat.
 - **Rude ale unui virus cunoscut**: același cod cu alte nume. Kira învață din malware confirmat pe telefon și din pachete .kpack; nu include mostre.
