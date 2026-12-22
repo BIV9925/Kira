@@ -1,0 +1,112 @@
+# Kira 2.8.0 – unde ajung datele: firma din spatele unui urmăritor sau al unui server și țara ei.
+# Țara este a FIRMEI (sediul ei sau al firmei-mamă), nu locul serverului: o firmă din SUA poate avea servere în UE și invers.
+# Verificate separat în decembrie 2026: 2GIS (Wikipedia, docs.2gis.com), Selectel (Wikipedia), RongCloud (PitchBook, pkg.go.dev), Pushwoosh (Reuters, 2022).
+# Celelalte sunt sediile cunoscute public ale firmelor. Firmele fără țară sigură lipsesc de aici și apar în raport cu „țara neconfirmată”.
+# Format:  Nume | firmă | țară | prefixe de pachet | domenii
+# Dacă numele există în trackers.txt, linia îi adaugă doar firma și țara. Altfel e un serviciu (hărți, servere), nu un urmăritor.
+
+Google AdMob | Google | SUA |  |
+Google DoubleClick | Google | SUA |  |
+Google IMA (reclame video) | Google | SUA |  |
+Google Firebase Analytics | Google | SUA |  |
+Google Analytics | Google | SUA |  |
+Google Tag Manager | Google | SUA |  |
+Google Firebase Crashlytics | Google | SUA |  |
+Google ID de publicitate | Google | SUA |  |
+Facebook Audience Network | Meta (Facebook) | SUA |  |
+Facebook Analytics (App Events) | Meta (Facebook) | SUA |  |
+Facebook Login | Meta (Facebook) | SUA |  |
+Facebook Share | Meta (Facebook) | SUA |  |
+AppLovin | AppLovin | SUA |  |
+MoPub | AppLovin | SUA |  |
+Unity Ads | Unity | SUA |  |
+ironSource | Unity | SUA |  |
+Tapjoy | Unity | SUA |  |
+Vungle / Liftoff | Liftoff | SUA |  |
+AdColony | Digital Turbine | SUA |  |
+Digital Turbine (Fyber) | Digital Turbine | SUA |  |
+Heyzap | Digital Turbine | SUA |  |
+InMobi | InMobi | India |  |
+Mintegral | Mintegral (Mobvista) | China |  |
+Pangle (ByteDance) | ByteDance | China |  |
+Yandex Mobile Ads | Yandex | Rusia |  |
+Yandex AppMetrica | Yandex | Rusia |  |
+Amazon Ads | Amazon | SUA |  |
+Criteo | Criteo | Franța |  |
+Taboola | Taboola | SUA |  |
+Outbrain | Outbrain | SUA |  |
+PubMatic | PubMatic | SUA |  |
+Moloco | Moloco | SUA |  |
+HyprMX | HyprMX | SUA |  |
+Branch | Branch | SUA |  |
+Kochava | Kochava | SUA |  |
+Singular | Singular | SUA |  |
+Tenjin | Tenjin | SUA |  |
+OneSignal | OneSignal | SUA |  |
+Iterable | Iterable | SUA |  |
+Amplitude | Amplitude | SUA |  |
+Mixpanel | Mixpanel | SUA |  |
+New Relic | New Relic | SUA |  |
+Dynatrace | Dynatrace | SUA |  |
+Datadog | Datadog | SUA |  |
+comScore | comScore | SUA |  |
+Nielsen | Nielsen | SUA |  |
+Pendo | Pendo | SUA |  |
+Optimizely | Optimizely | SUA |  |
+FullStory | FullStory | SUA |  |
+Sentry | Sentry | SUA |  |
+Embrace | Embrace | SUA |  |
+Radar | Radar | SUA |  |
+Braze (Appboy) | Braze | SUA |  |
+Airship | Airship | SUA |  |
+Segment | Twilio Segment | SUA |  |
+Localytics | Upland Localytics | SUA |  |
+Flurry | Yahoo | SUA |  |
+Millennial Media | Yahoo | SUA |  |
+Xandr (AppNexus) | Microsoft | SUA |  |
+Microsoft App Center | Microsoft | SUA |  |
+Microsoft Clarity | Microsoft | SUA |  |
+AppDynamics | Cisco | SUA |  |
+Smartlook | Cisco | SUA |  |
+Adobe Analytics | Adobe | SUA |  |
+Bugsnag | SmartBear | SUA |  |
+Foursquare (locație) | Foursquare | SUA |  |
+X-Mode | X-Mode (Outlogic) | SUA |  |
+Twitter Kit | X (Twitter) | SUA |  |
+adjoe | adjoe | Germania |  |
+Adjust | Adjust (firma-mamă: AppLovin, SUA) | Germania |  |
+Airbridge | AB180 (Airbridge) | Coreea de Sud |  |
+Batch | Batch | Franța |  |
+Teemo (Databerries) | Teemo | Franța |  |
+Huq | Huq | Regatul Unit |  |
+Matomo | Matomo | Noua Zeelandă |  |
+AppsFlyer | AppsFlyer | Israel |  |
+Pushwoosh | Pushwoosh (înregistrată în SUA; după Reuters, 2022, lucrează din Rusia) | Rusia |  |
+JPush | Aurora Mobile (JPush) | China |  |
+Getui | Getui | China |  |
+Huawei Ads | Huawei | China |  |
+Huawei Analytics | Huawei | China |  |
+Umeng | Umeng (Alibaba) | China |  |
+Baidu Mobile Stat | Baidu | China |  |
+Tencent Bugly | Tencent | China |  |
+VK SDK | VK | Rusia |  |
+2GIS (hărți) | 2GIS | Rusia | ru.dgis | 2gis.com, 2gis.ru, 2gis.dev
+Selectel (servere) | Selectel | Rusia |  | selectel.ru, selectel.com, selcdn.ru, selcdn.net
+RongCloud (mesaje și apeluri) | RongCloud | China | io.rong, cn.rongcloud | rongcloud.cn, rong-api.com, sg-light-api.com, us-light-api.com, sg-b-light-api.com, sau-light-api.com
+Yandex (servicii) | Yandex | Rusia | com.yandex.mapkit | yandex.ru, yandex.net, yandex.com, yandexcloud.net
+VK și Mail.ru (servicii) | VK | Rusia |  | vk.com, vk.ru, mail.ru
+Google (servicii) | Google | SUA |  | google.com, googleapis.com, gstatic.com, firebaseio.com, googleusercontent.com, crashlytics.com
+Meta (servicii) | Meta (Facebook) | SUA |  | facebook.com, facebook.net, fbcdn.net, instagram.com, whatsapp.net
+Amazon AWS (servere) | Amazon | SUA |  | amazonaws.com, cloudfront.net
+Microsoft (servicii) | Microsoft | SUA |  | azure.com, windows.net, azurewebsites.net, azureedge.net, microsoft.com
+Cloudflare (servere) | Cloudflare | SUA |  | cloudflare.com, workers.dev, r2.dev, cloudflare-dns.com
+Akamai (servere) | Akamai | SUA |  | akamaized.net, akamaihd.net
+DigitalOcean (servere) | DigitalOcean | SUA |  | digitaloceanspaces.com, ondigitalocean.app
+Alibaba (servicii) | Alibaba | China |  | aliyuncs.com, aliyun.com, alicdn.com
+Tencent (servicii) | Tencent | China |  | qq.com, myqcloud.com, tencentcloudapi.com
+Huawei (servicii) | Huawei | China |  | hicloud.com, myhuaweicloud.com, huawei.com
+Baidu (servicii) | Baidu | China |  | baidu.com, bdstatic.com
+ByteDance și TikTok (servicii) | ByteDance | China |  | bytedance.com, byteoversea.com, tiktokv.com, tiktok.com
+Xiaomi (servicii) | Xiaomi | China |  | xiaomi.com, miui.com, xiaomi.net
+OVH (servere) | OVHcloud | Franța |  | ovh.net, ovh.com
+Hetzner (servere) | Hetzner | Germania |  | hetzner.com, your-server.de, hetzner.cloud

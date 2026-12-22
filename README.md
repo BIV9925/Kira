@@ -45,6 +45,12 @@ De aici încolo, toate actualizările se instalează normal, peste versiunea exi
 | Permisiuni nejustificate (2.6.0) | Ghicește tipul aplicației (lanternă, bancă, mesagerie…) și arată ce permisiuni nu se potrivesc; plus un model AI offline antrenat pe 29.332 de aplicații. Doar „Atenție”, niciodată malware singur. | Nu |
 | Kira Pro (2.6.0, gratuit) | Raport complet pe aplicație: toate permisiunile, urmăritori, rețea (cât trimite, în fundal, noaptea, domenii), scor AI, amprente, certificat; export PDF/text. | Nu |
 | Carantină automată (2.6.0) | Malware confirmat (semnătură exactă) e izolat imediat; pentru aplicații Kira cere dezinstalarea; site-urile periculoase intră în filtrul web. | Nu |
+| Aplicații de spionaj (2.8.0) | Peste 3.000 de amprente și 470 de certificate de stalkerware, de la asociația Echap (CC BY 4.0), incluse în aplicație. | Nu |
+| Aplicații impostoare (2.8.0) | Compară numele și semnătura cu 111 aplicații des imitate (bănci, curieri, mesagerie) și cu certificatele publicate de firmele lor. | Nu |
+| Cod ascuns (2.8.0) | Găsește aplicațiile împachetate sau criptate, codul deghizat și APK-urile stricate intenționat. | Nu |
+| Alertă la acces periculos (2.8.0) | Notificare când o aplicație din afara magazinului primește Accesibilitate sau acces la notificări; compară versiunile și leagă semnele de la instalare. | Nu |
+| Unde ajung datele (2.8.0) | Firmele și țările cu care aplicația e construită să vorbească, separat: căutat cu adevărat, cod în aplicație, doar adresă scrisă. | Nu |
+| Arhive 7z și RAR (2.8.0) | Deschise cu cod propriu, fără biblioteci, și verificate fișier cu fișier, la fel ca ZIP. | Nu |
 | Pachete de cunoștințe | Fișiere `.kpack` semnate digital cu reguli și liste noi; verificare completă înainte de instalare, rezervă și rollback. | Nu (le importi tu) |
 | USB Guard | Stick USB / card SD verificat doar în citire la conectare; trucuri de viermi USB; raport parțial dacă e scos. | Nu |
 | Mod offline | Un singur comutator oprește orice conexiune; jurnal local „Ce trimite Kira pe internet”. | Nu |
@@ -62,15 +68,18 @@ bash build-termux-debian.sh
 Cerințe, pași completi, compilare fără Gradle și semnare release: **[BUILD.md](BUILD.md)**.
 
 ## Istoric
-Ce s-a schimbat în fiecare versiune (2.0.0 – 2.6.0): **[CHANGELOG.md](CHANGELOG.md)**.
+Ce s-a schimbat în fiecare versiune: **[CHANGELOG.md](CHANGELOG.md)**.
 
 ## Limitări (oneste)
-- Fără cheie MalwareBazaar, baza conține doar semnătura de test EICAR pentru fișiere; detecția aplicațiilor se bazează pe reguli și comportament. Cu cheia (gratuită), se adaugă semnături noi la fiecare actualizare.
+- Fără cheie MalwareBazaar, baza de fișiere conține aplicații de spionaj (Echap), câteva familii de malware de sistem și testul EICAR; restul detecției se bazează pe reguli și comportament. Cu cheia (gratuită), se adaugă semnături noi la fiecare actualizare.
 - Niciun antivirus nu garantează 100%. „Curat” înseamnă că nu s-a găsit nimic cunoscut sau suspect.
 - Pe Android 11+, folderul Download și rădăcina memoriei se pot scana doar cu „Acces la toate fișierele”.
 - Analiza mesajelor și a linkurilor este o estimare locală după conținut: nu vede expeditorul real și nu deschide site-ul. Un link care nu e pe nicio listă (locală sau Google Safe Browsing) nu este automat sigur; site-urile noi de phishing apar adesea înainte să fie listate.
 - USB Guard nu poate împiedica alte aplicații să deschidă fișierele de pe stick înainte de finalul verificării (Android nu permite). Stickurile NTFS de obicei nu sunt citite deloc de Android.
-- Arhivele 7z și RAR nu sunt deschise (apar ca „Analiză parțială”). YARA-lite acceptă doar un subset al limbajului YARA (fără regex, fără `??`/salturi în hex, fără module).
+- Arhivele 7z și RAR se deschid; cele cu parolă, împărțite în mai multe fișiere sau cu compresii rare (PPMd, BZip2 în 7z, RAR 2.x) apar ca „Analiză parțială”.
+- „Unde ajung datele” arată firma și țara ei, nu locul serverului; Kira nu vede ce date pleacă, iar legăturile directe la o adresă IP nu apar.
+- Rudele unui virus se recunosc doar față de amprentele primite prin `.kpack` sau învățate din malware confirmat pe telefon; Kira nu include mostre de viruși.
+- YARA-lite acceptă doar un subset al limbajului YARA (fără regex, fără `??`/salturi în hex, fără module).
 - Kira nu inspectează traficul de internet (doar filtrul DNS). Android permite un singur VPN deodată: filtrul web Kira nu merge în paralel cu NordVPN.
 - „Află destinația” întreabă doar serviciile de scurtare; dacă un serviciu ascunde destinația în spatele unei pagini cu buton sau captcha, Kira spune că n-a putut-o afla.
 
@@ -84,7 +93,7 @@ Required Notice: Copyright (c) 2026 BIV9925 (https://github.com/BIV9925/Kira)
 Licența se aplică doar codului scris pentru Kira. Listele de semnături incluse în aplicație
 (`app/src/main/assets/database/kira.db`, listele din `app/src/main/assets/`) provin din surse terțe
 și își păstrează licențele lor; vezi [`app/src/main/assets/licenses/sources.txt`](app/src/main/assets/licenses/sources.txt)
-(de ex. HaGeZi DNS Blocklists – GPL-3.0, MalwareBazaar – CC0).
+(de ex. HaGeZi DNS Blocklists – GPL-3.0, Echap stalkerware-indicators – CC BY 4.0).
 
 ---
 

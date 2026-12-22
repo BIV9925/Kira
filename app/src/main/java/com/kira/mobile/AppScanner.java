@@ -851,7 +851,7 @@ public final class AppScanner {
 
     static synchronized TrackerDetector trackerDetector(Context c) {
         if (trackerDetector == null) {
-            try (InputStream in = c.getAssets().open("lists/trackers.txt")) { trackerDetector = new TrackerDetector(in); }
+            try (InputStream in = c.getAssets().open("lists/trackers.txt"); InputStream pl = c.getAssets().open("lists/data_places.txt")) { trackerDetector = new TrackerDetector(in, pl); }
             catch (Exception e) { try { trackerDetector = new TrackerDetector(new ByteArrayInputStream(new byte[0])); } catch (Exception ignored) {} }
         }
         return trackerDetector;
@@ -938,7 +938,7 @@ public final class AppScanner {
     /** Trackers in the app's code; cached per app version (reading the code of a big app takes a few seconds). */
     TrackerDetector.Result trackers(PackageInfo p, String apkPath, boolean installed) {
         TrackerDetector td = trackerDetector(context);
-        String key = installed ? "trk1:" + p.packageName + "@" + p.lastUpdateTime + "/" + td.size() : null;
+        String key = installed ? "trk2:" + p.packageName + "@" + p.lastUpdateTime + "/" + td.size() : null;
         String cached = key == null ? null : cache.get(key);
         if (cached != null) {
             TrackerDetector.Result r = new TrackerDetector.Result();
@@ -947,6 +947,11 @@ public final class AppScanner {
             if (parts.length > 2) { try { r.dexFiles = Integer.parseInt(parts[1]); r.classes = Integer.parseInt(parts[2]); } catch (Exception ignored) {} }
             for (int i = 3; i < parts.length; i++) {
                 String[] ne = parts[i].split("=", 2);
+                if (ne[0].startsWith("S:") || ne[0].startsWith("A:")) {
+                    TrackerDetector.Tracker t = td.byName(ne[0].substring(2));
+                    if (t != null) (ne[0].charAt(0) == 'S' ? r.services : r.addresses).put(t, ne.length > 1 ? ne[1] : "");
+                    continue;
+                }
                 for (TrackerDetector.Tracker t : td.all()) if (t.name.equals(ne[0])) { r.found.add(t); r.evidence.put(t.name, ne.length > 1 ? ne[1] : ""); }
             }
             return r;
@@ -957,6 +962,8 @@ public final class AppScanner {
             StringBuilder b = new StringBuilder();
             b.append(r.limited ? "1" : "0").append('|').append(r.dexFiles).append('|').append(r.classes);
             for (TrackerDetector.Tracker t : r.found) b.append('|').append(t.name).append('=').append(r.evidence.get(t.name));
+            for (java.util.Map.Entry<TrackerDetector.Tracker, String> e : r.services.entrySet()) b.append("|S:").append(e.getKey().name).append('=').append(e.getValue());
+            for (java.util.Map.Entry<TrackerDetector.Tracker, String> e : r.addresses.entrySet()) b.append("|A:").append(e.getKey().name).append('=').append(e.getValue());
             cache.put(key, b.toString());
             cache.flush();
         }
@@ -975,6 +982,11 @@ public final class AppScanner {
             v.items.add(new Verdict.Item(r.perm.icon, r.perm.name, (r.unusual != null ? "⚠ " : "") + r.state, r.explanation(), tone, on));
         }
         for (PermissionAudit.Line l : PermissionAudit.privacyLines(rep, tr)) v.notes.add(new Verdict.Item(l.icon, l.text, "", l.detail, l.tone, false));
+        if (tr != null) {   // 2.8.0: which companies and countries
+            DataPlaces places = places(p, installed, tr);
+            String line = places.headline();
+            if (line != null) v.notes.add(new Verdict.Item("🌍", line, "", places.text(), 1, false));
+        }
         if (tr != null) for (TrackerDetector.Tracker t : tr.found) v.trackers.add(t.name + "|" + t.category);
         v.appType = rep.type == null ? null : rep.type.name;
         // 2.6.2: "0/100" is the SECURITY risk; an app full of ad trackers must not read as simply "în regulă"
@@ -995,6 +1007,12 @@ public final class AppScanner {
                     + ", iar modelul AI găsește setul de permisiuni asemănător cu al aplicațiilor malware.");
         }
         v.pro = proSections(p, installed, in, rep, tr, pa, v);
+    }
+
+    private DataPlaces places(PackageInfo p, boolean installed, TrackerDetector.Result tr) {
+        List<String> seen = new ArrayList<String>();
+        if (installed && p.applicationInfo != null) for (DnsLog.Entry e : DnsLog.get(context).forUid(p.applicationInfo.uid)) seen.add(e.domain);
+        return DataPlaces.of(trackerDetector(context), tr, seen);
     }
 
     private String proSections(PackageInfo p, boolean installed, PermissionAudit.Input in, PermissionAudit.Report rep,
@@ -1082,6 +1100,13 @@ public final class AppScanner {
             b.append("Cod citit: ").append(tr.dexFiles).append(" fișiere dex, ").append(tr.classes).append(" clase")
                 .append(tr.limited ? " (o parte nu s-a putut citi)" : "").append(".\n");
             b.append("Urmăritorii din cod arată cu cine e construită aplicația să vorbească; nu toți sunt folosiți de fiecare dată.\n");
+        }
+
+        b.append("\n## Unde ajung datele\n");
+        if (tr == null) b.append("Se află când deschizi aplicația sau raportul Pro (Kira îi citește codul).\n");
+        else {
+            b.append(places(p, installed, tr).text()).append('\n');
+            if (installed && !Prefs.dnsPerApp(context)) b.append("Ca să vezi și adresele căutate cu adevărat, pornește „Domenii per aplicație” din Setări › Kira Pro.\n");
         }
 
         b.append("\n## Model AI (permisiuni)\n").append(pa.modelText(rep)).append('\n');

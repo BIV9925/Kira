@@ -437,7 +437,11 @@ final class Rar extends ArchiveSource {
 
         @Override void step(long target) throws IOException {
             while (pos < target) {
-                if (pos >= fileEnd && filters.isEmpty()) { done = true; return; }
+                if (pos >= fileEnd && filters.isEmpty()) {
+                    // even an empty file can bring the tables that the next solid file uses
+                    while (!last && (blockEnd < 0 || in.used() >= blockEnd) && (blockEnd < 0 || in.more())) block();
+                    done = true; return;
+                }
                 while (blockEnd < 0 || in.used() >= blockEnd) { if (last) { done = true; return; } block(); }
                 int s = ld.decode(in);
                 if (s < 256) literal(s);
