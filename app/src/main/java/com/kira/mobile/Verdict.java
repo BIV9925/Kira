@@ -40,6 +40,12 @@ public final class Verdict {
     public boolean confirmed;
     /** Short plain-language note about what kind of detection this is (e.g. "cod sursă – doar referință"). */
     public String category;
+    /** 2.8.0: the user marked this app as trusted. Not stored. */
+    public boolean trusted;
+    /** 2.8.0 apps: harmless differences from the previous version (shown in the Pro report). Not stored. */
+    public String changes;
+    /** 2.8.0: spy app installed by somebody else on the victim's phone: removing it can alert that person. */
+    public boolean stalkerware;
 
     public String kind = "";         // "app" | "file" | "link"
     public String uri;               // file findings: where the file is

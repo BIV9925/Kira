@@ -30,7 +30,8 @@ import java.util.zip.ZipFile;
  *   manifest.sig   signature of manifest.txt (ECDSA P-256 or RSA, SHA-256), made with the publisher's PRIVATE key
  *   key.pem        the publisher's PUBLIC key (only to show its fingerprint; it is trusted only if Kira already knows it)
  *   rules/...      message_rules.txt, content_rules.txt, disabled_rules.txt, yara/*.yar
- *   lists/...      hashes.txt, domains.txt, packages.txt, certs.txt, allow_hashes.txt, allow_domains.txt, allow_packages.txt
+ *   lists/...      hashes.txt, domains.txt, packages.txt, certs.txt, allow_hashes.txt, allow_domains.txt, allow_packages.txt,
+ *                known_apps.txt, code_prints.txt (these two: Kira 2.8.0 or newer)
  *
  * Before anything is installed: the signature must verify with a TRUSTED key, every file must match its SHA-256,
  * no file may be missing or extra, paths may not leave the pack, sizes are limited and every rule file must load
@@ -41,7 +42,7 @@ final class KnowledgePack {
     static final long MAX_PACK = 60L * 1024 * 1024, MAX_FILE = 40L * 1024 * 1024;
     static final int MAX_FILES = 400;
     private static final Pattern PATH = Pattern.compile("(?:rules/(?:message_rules\\.txt|content_rules\\.txt|disabled_rules\\.txt|yara/[A-Za-z0-9_.-]+\\.yara?)"
-        + "|lists/(?:hashes|domains|packages|certs|allow_hashes|allow_domains|allow_packages)\\.txt|README\\.txt)");
+        + "|lists/(?:hashes|domains|packages|certs|allow_hashes|allow_domains|allow_packages|known_apps|code_prints)\\.txt|README\\.txt)");
 
     String id = "", version = "", created = "", description = "";
     int minApp;
@@ -192,11 +193,13 @@ final class KnowledgePack {
         }
         checkList(dir, "lists/hashes.txt", "[0-9a-fA-F]{64}(\\s*\\|.*)?", out);
         checkList(dir, "lists/allow_hashes.txt", "[0-9a-fA-F]{64}(\\s*\\|.*)?", out);
-        checkList(dir, "lists/certs.txt", "[0-9a-fA-F:]{64,95}(\\s*\\|.*)?", out);
+        checkList(dir, "lists/certs.txt", "([0-9a-fA-F:]{64,95}|[0-9a-fA-F]{40})(\\s*\\|.*)?", out);
         checkList(dir, "lists/domains.txt", "[a-z0-9.-]+\\.[a-z0-9-]{2,63}(\\s*\\|\\s*(threat|scam|adult|gambling))?", out);
         checkList(dir, "lists/allow_domains.txt", "[a-z0-9.-]+\\.[a-z0-9-]{2,63}", out);
         checkList(dir, "lists/packages.txt", "[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+(\\s*\\|.*)?", out);
         checkList(dir, "lists/allow_packages.txt", "[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+(\\s*\\|\\s*[0-9a-fA-F]{64})?", out);
+        checkList(dir, "lists/known_apps.txt", "[A-Za-z][A-Za-z0-9_.]*\\|(\\?|[0-9a-f]{64}(,[0-9a-f]{64})*)\\|[^|]+\\|[a-z]+(\\|[^|]*)?", out);
+        checkList(dir, "lists/code_prints.txt", "[0-9a-f]{" + CodePrint.SIZE * 8 + "}(\\s*\\|.*)?", out);
         return out;
     }
 

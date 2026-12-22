@@ -53,6 +53,7 @@ public final class KiraJobService extends JobService {
                         });
                     }
                     scanChangedApps(KiraJobService.this, true);
+                    AppWatch.checkAccess(KiraJobService.this);   // 2.8.0: new Accessibility / notification access
                 } catch (Exception ignored) {
                 } finally { jobFinished(params, false); }
             }

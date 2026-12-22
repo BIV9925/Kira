@@ -26,6 +26,7 @@ public final class GuardService extends Service {
 
     private FileWatcher watcher;
     private BroadcastReceiver pkgReceiver;
+    private android.database.ContentObserver accessObserver;   // 2.8.0: who gets Accessibility / notification access
     private long lastNotify;
     private String lastText = "";
 
@@ -105,10 +106,16 @@ public final class GuardService extends Service {
             f.addAction(Intent.ACTION_PACKAGE_REPLACED);
             f.addDataScheme("package");
             try { registerReceiver(pkgReceiver, f); } catch (Throwable ignored) { pkgReceiver = null; }
+            if (accessObserver == null) accessObserver = AppWatch.listen(getApplicationContext());
         } else if (!wantPkg && pkgReceiver != null) {
             try { unregisterReceiver(pkgReceiver); } catch (Throwable ignored) {}
             pkgReceiver = null;
+            stopAccess();
         }
+    }
+
+    private void stopAccess() {
+        if (accessObserver != null) { try { getContentResolver().unregisterContentObserver(accessObserver); } catch (Throwable ignored) {} accessObserver = null; }
     }
 
     /** An app was just installed or updated: check it right away instead of waiting for the periodic job. */
@@ -139,6 +146,7 @@ public final class GuardService extends Service {
     }
 
     private void stopWatcher() {
+        stopAccess();
         if (watcher != null) { watcher.stop(); watcher = null; }
         if (pkgReceiver != null) { try { unregisterReceiver(pkgReceiver); } catch (Throwable ignored) {} pkgReceiver = null; }
     }

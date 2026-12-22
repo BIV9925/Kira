@@ -74,6 +74,21 @@ final class Notifier {
         try { nm.notify(id, n); } catch (SecurityException ignored) { /* notifications not allowed */ }
     }
 
+    /** 2.8.0: an app got special access: opens the Android screen where it can be taken back. */
+    static void access(Context c, int id, String title, String text, Intent settings, boolean threat) {
+        ensureChannels(c);
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        if (nm == null) return;
+        PendingIntent pi = PendingIntent.getActivity(c, id, settings, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification n = new Notification.Builder(c, CH_THREATS)
+            .setSmallIcon(R.drawable.ic_stat_shield).setContentTitle(title).setContentText(text)
+            .setStyle(new Notification.BigTextStyle().bigText(text))
+            .setContentIntent(pi).setAutoCancel(true).setCategory(threat ? Notification.CATEGORY_ERROR : Notification.CATEGORY_STATUS)
+            .addAction(new Notification.Action.Builder(null, "Oprește accesul", pi).build())
+            .build();
+        try { nm.notify(id, n); } catch (SecurityException ignored) {}
+    }
+
     /** 2.6.0: urgent notification on the threats channel that runs the given intent (e.g. uninstall a malware app). */
     static void threatAction(Context c, int id, String title, String text, Intent action) {
         ensureChannels(c);

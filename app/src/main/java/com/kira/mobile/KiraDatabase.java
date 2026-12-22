@@ -20,7 +20,7 @@ import java.util.Set;
 /**
  * Single local SQLite store for every offline signature:
  *  - hashes:   SHA-256 of known malicious files (any type, APK included)
- *  - certs:    SHA-256 of signing certificates used by known malware
+ *  - certs:    SHA-256 (or SHA-1, Echap list) of signing certificates used by known malware
  *  - packages: package names of known malicious apps
  *  - domains:  malicious / phishing / scam / optional content-filter domains
  * Nothing in this class touches the network.
@@ -152,6 +152,7 @@ public final class KiraDatabase extends SQLiteOpenHelper {
         if (t.contains("threatfox")) return "ThreatFox (abuse.ch)";
         if (t.contains("urlhaus")) return "URLhaus (abuse.ch)";
         if (t.contains("eicar")) return "EICAR (fișier de test standard)";
+        if (spySource(t)) return "Echap – stalkerware-indicators (CC BY 4.0)";
         if (t.equals("import")) return "Import manual";
         if (t.equals("pack")) return "Pachet de cunoștințe Kira";
         if (t.equals("feed:threat")) return "HaGeZi Threat Intelligence";
@@ -160,6 +161,10 @@ public final class KiraDatabase extends SQLiteOpenHelper {
         if (t.equals("feed:gambling")) return "HaGeZi Gambling";
         return tag;
     }
+
+    /** 2.8.0: spy apps from the Echap list; "dual" = tools that are also used openly (anti-theft, GPS trackers). */
+    static final String SPY = "echap", SPY_DUAL = "echap-dual";
+    static boolean spySource(String tag) { return SPY.equals(tag) || SPY_DUAL.equals(tag); }
 
     public String findCert(String sha256) {
         if (sha256 == null) return null;
@@ -275,6 +280,14 @@ public final class KiraDatabase extends SQLiteOpenHelper {
         v.put("domain", domain); v.put("category", category); v.put("source", source);
         db.insertWithOnConflict("domains", null, v, SQLiteDatabase.CONFLICT_IGNORE);
     }
+
+    /** A row that is already in the bundled database stays as it is, so that removing the pack cannot delete it. */
+    private static boolean has(SQLiteDatabase db, String table, String column, String key) {
+        try (Cursor c = db.query(table, new String[]{column}, column + "=?", new String[]{key}, null, null, null)) { return c.moveToFirst(); }
+    }
+    static void packHash(SQLiteDatabase db, String sha, String name, String source) { if (!has(db, "hashes", "sha256", sha.toLowerCase(Locale.ROOT))) putHash(db, sha, name, source); }
+    static void packPackage(SQLiteDatabase db, String pkg, String label, String source) { if (!has(db, "packages", "name", pkg)) putPackage(db, pkg, label, source); }
+    static void packCert(SQLiteDatabase db, String sha, String name, String source) { if (!has(db, "certs", "sha256", sha.toLowerCase(Locale.ROOT))) putCert(db, sha, name, source); }
 
     public static void putPackage(SQLiteDatabase db, String pkg, String label, String source) {
         ContentValues v = new ContentValues();

@@ -8,10 +8,15 @@ Sources (whole lists, downloaded at build time):
   gambling: HaGeZi Gambling medium (used only if the user enables the gambling filter)
   hashes  : MalwareBazaar full export (optional, needs a free Auth-Key in env MB_AUTH_KEY)
             filtered to file types that matter on a phone.
+  echap   : AssoEchap/stalkerware-indicators, CC BY 4.0 (credit in assets/licenses/sources.txt): spy apps used against
+            partners/family. Hashes (SHA-256), signing certificates (SHA-1), package names, servers and web sites.
   extra   : tools/extra_hashes.txt (sha256 [name]) and tools/extra_domains.txt, if present.
 The EICAR test file is always included so users can verify detection.
+
+  python3 tools/build_db.py                 # everything, from scratch
+  python3 tools/build_db.py --echap [DIR]   # only refreshes the Echap rows in the existing database (DIR = local clone)
 """
-import csv, io, os, re, sqlite3, sys, tempfile, time, urllib.request, zipfile
+import csv, io, os, re, shutil, sqlite3, sys, tempfile, time, urllib.request, zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,7 +54,76 @@ def clean(line):
     except Exception: return None
     return x if DOMAIN.match(x) else None
 
+ECHAP = 'https://raw.githubusercontent.com/AssoEchap/stalkerware-indicators/master/'
+# Shared or public infrastructure that appears among the servers used by those apps: blocking it would break other things.
+ECHAP_SKIP = {'apprtc.appspot.com'}
+ECHAP_SKIP_SUFFIX = ('.windows.net', '.cloudapp.azure.com', '.elb.amazonaws.com', '.googleusercontent.com')
+
+# Tools that many people install knowingly on their own phone (anti-theft, fleet GPS, remote support): Echap lists them because
+# they are also abused. Kira only mentions them (source "echap-dual"), so their files and web sites are not marked as dangerous.
+ECHAP_DUAL = {'Traccar', 'FindMyKids', 'WheresMyDroid', 'WiseMo', 'FindMyPhone', 'bark', 'SpyTec', 'Trackji', 'SentryPC',
+              'SMSForward', 'AndroidLost', 'AntiFurtoDroid', 'Cerberus'}
+
+def read_ioc(text):
+    """ioc.yaml is a plain list of maps with lists inside: read without a YAML library (the phone has only Python)."""
+    out, cur, path = [], None, []
+    for raw in text.splitlines():
+        if not raw.strip() or raw.lstrip().startswith('#'): continue
+        if raw.startswith('- '): cur = {}; out.append(cur); raw = '  ' + raw[2:]; path = []
+        ind = len(raw) - len(raw.lstrip()); body = raw.strip()
+        if body.startswith('- '):
+            cur.setdefault('/'.join(k for _, k in path), []).append(body[2:].strip().strip('\'"'))
+            continue
+        k, _, v = body.partition(':')
+        path = [x for x in path if x[0] < ind] + [(ind, k.strip())]
+        if v.strip(): cur['/'.join(x for _, x in path)] = v.strip().strip('\'"')
+    return out
+
+def load_echap(folder=None):
+    """Rows (hashes, certs, packages, domains) from the Echap indicators. Only apps typed "stalkerware", not parental control."""
+    def get(name):
+        return (Path(folder) / name).read_text('utf-8') if folder else fetch(ECHAP + name).decode('utf-8')
+    apps, watch = read_ioc(get('ioc.yaml')), read_ioc(get('watchware.yaml'))
+    skip_cert = {c.upper() for a in watch for c in a.get('certificates', [])}
+    hashes, certs, packages, domains = {}, {}, {}, set()
+    for a in apps:
+        if a.get('type') != 'stalkerware': continue
+        for c in a.get('certificates', []):
+            if re.fullmatch(r'[0-9A-Fa-f]{40}', c) and c.upper() not in skip_cert: certs[c.lower()] = a['name']
+        for p in a.get('packages', []): packages[p] = a['name']
+        if a['name'] in ECHAP_DUAL: continue
+        for h in a.get('websites', []) + a.get('c2/domains', []):
+            d = clean(h)
+            if d and d not in ECHAP_SKIP and not d.endswith(ECHAP_SKIP_SUFFIX): domains.add(d)
+    for r in csv.DictReader(io.StringIO(get('samples.csv'))):
+        h = r['SHA256'].strip().lower()
+        if SHA.match(h) and r['App'].strip() not in ECHAP_DUAL: hashes[h] = 'Stalkerware ' + r['App'].strip() + ' (aplicație de spionaj)'
+    if len(hashes) < 2000 or len(certs) < 300 or len(packages) < 400: raise SystemExit('echap: format schimbat sau date incomplete')
+    return hashes, certs, packages, domains
+
+def add_echap(db, folder=None):
+    hashes, certs, packages, domains = load_echap(folder)
+    for t in ('hashes', 'certs', 'packages', 'domains'): db.execute(f"DELETE FROM {t} WHERE source IN ('echap', 'echap-dual')")
+    db.executemany("INSERT OR IGNORE INTO hashes VALUES(?,?,'echap')", hashes.items())
+    for table, rows in (('certs', certs), ('packages', packages)):
+        db.executemany(f"INSERT OR IGNORE INTO {table} VALUES(?,?,?)",
+                       ((k, n, 'echap-dual' if n in ECHAP_DUAL else 'echap') for k, n in rows.items()))
+    db.executemany("INSERT OR IGNORE INTO domains VALUES(?,'threat','echap')", ((d,) for d in domains))
+    n = f'echap {len(hashes)} hashes, {len(certs)} certs, {len(packages)} packages, {len(domains)} domains'
+    db.execute("INSERT OR REPLACE INTO metadata VALUES('echap',?)", (time.strftime('%Y-%m-%d', time.gmtime()) + ': ' + n,))
+    print(n, flush=True)
+
+def refresh_echap(folder):
+    fd, tmp = tempfile.mkstemp(suffix='.db', dir=str(OUT.parent)); os.close(fd)
+    shutil.copyfile(OUT, tmp)
+    db = sqlite3.connect(tmp)
+    add_echap(db, folder); db.commit()
+    assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+    db.execute('VACUUM'); db.close(); os.replace(tmp, OUT)
+    print('OK', OUT, OUT.stat().st_size, 'bytes')
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == '--echap': return refresh_echap(sys.argv[2] if len(sys.argv) > 2 else None)
     OUT.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(suffix='.db', dir=str(OUT.parent)); os.close(fd)
     db = sqlite3.connect(tmp)
@@ -86,6 +160,7 @@ def main():
     else:
         print('MB_AUTH_KEY not set: skipping MalwareBazaar hashes (the app can download them later).', flush=True)
 
+    add_echap(db)
     for name, cat in (('extra_hashes.txt', None), ('extra_domains.txt', 'threat')):
         p = ROOT / 'tools' / name
         if not p.exists(): continue

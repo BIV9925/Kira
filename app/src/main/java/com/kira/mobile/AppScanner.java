@@ -142,6 +142,7 @@ public final class AppScanner {
         List<String> certs = certHashes(p);
         String firstCert = certs.isEmpty() ? "" : certs.get(0);
         if (installed && isUserTrusted(p.packageName, firstCert)) {
+            v.trusted = true;
             v.reasons.add("Marcată de tine ca aplicație de încredere (se ignoră cât timp semnătura rămâne aceeași).");
             return v;
         }
@@ -163,11 +164,23 @@ public final class AppScanner {
         boolean trustedSource = fromStore || preinstalled;
 
         // ---- 1. signatures
-        String hit = db.findPackage(p.packageName);
-        if (hit != null) { v.add(Verdict.Level.MALWARE, 90, "Numele pachetului apare în baza de malware: " + hit); v.confirmed = true; v.src(KiraDatabase.sourceName(db.packageSource(p.packageName))); }
-        for (String cert : certs) {
+        String known = null;          // name of the malware when a signature matches (also used to recognise its relatives)
+        List<String> allCerts = new ArrayList<String>(certs);
+        allCerts.addAll(certSha1(p));  // 2.8.0: the Echap list identifies certificates by SHA-1
+        for (String cert : allCerts) {
             String c = db.findCert(cert);
-            if (c != null) { v.add(Verdict.Level.MALWARE, 90, "Semnat cu un certificat folosit de malware: " + c); v.confirmed = true; v.src(KiraDatabase.sourceName(db.certSource(cert))); }
+            if (c == null || known != null) continue;
+            String src = db.certSource(cert);
+            if (KiraDatabase.spySource(src)) { if (spyApp(v, c, src, true, trustedSource)) known = c; }
+            else { v.add(Verdict.Level.MALWARE, 90, "Semnat cu un certificat folosit de malware: " + c); v.confirmed = true; known = c; }
+            v.src(KiraDatabase.sourceName(src));
+        }
+        String hit = db.findPackage(p.packageName);
+        if (hit != null) {
+            String src = db.packageSource(p.packageName);
+            if (KiraDatabase.spySource(src)) { if (v.category == null) spyApp(v, hit, src, false, trustedSource); }
+            else { v.add(Verdict.Level.MALWARE, 90, "Numele pachetului apare în baza de malware: " + hit); v.confirmed = true; if (known == null) known = hit; }
+            v.src(KiraDatabase.sourceName(src));
         }
         boolean debugSigned = !trustedSource && isDebugCert(p);
         String cacheKey = ENGINE + ":" + p.packageName + "@" + p.lastUpdateTime;
@@ -204,10 +217,11 @@ public final class AppScanner {
         v.sha256 = sha;
         if (sha != null) {
             String h = db.findHash(sha);
-            if (h != null) { v.add(Verdict.Level.MALWARE, 100, "Fișierul aplicației este identic cu un malware cunoscut: " + h); v.confirmed = true; v.src(KiraDatabase.sourceName(db.hashSource(sha))); }
+            if (h != null) { if (KiraDatabase.spySource(db.hashSource(sha))) { v.stalkerware = true; v.category = SPY; } known = h; v.add(Verdict.Level.MALWARE, 100, "Fișierul aplicației este identic cu un malware cunoscut: " + h); v.confirmed = true; v.src(KiraDatabase.sourceName(db.hashSource(sha))); }
             SystemDefense.Ioc ioc = SystemDefense.get(context).hash(sha);   // 2.7.0: GhostBroker & co. (public indicators)
-            if (ioc != null && h == null) { v.add(Verdict.Level.MALWARE, 100, "Fișierul aplicației este identic cu un malware cunoscut: " + ioc.text()); v.confirmed = true; v.src(ioc.source); }
+            if (ioc != null && h == null) { v.add(Verdict.Level.MALWARE, 100, "Fișierul aplicației este identic cu un malware cunoscut: " + ioc.text()); v.confirmed = true; known = ioc.family; v.src(ioc.source); }
         }
+        if (known != null && v.confirmed && apkPath != null && !cancelled) learnPrint(apkPath, known);
 
         // ---- 2. content rules
         int infoRules = 0;
@@ -258,6 +272,7 @@ public final class AppScanner {
 
         // ---- 3. behaviour heuristics: only for apps from outside official stores
         if (trustedSource) {
+            if (installed && fromStore) versionChanges(p, v, ruleIds, false, true);
             v.capabilities = (fromStore ? "Instalată dintr-un magazin oficial: verificată după semnături (hash, certificat, pachet)."
                 : "Aplicație preinstalată de producător: verificată după semnături și reguli grave (mineri, interceptare SMS, root, exfiltrare).")
                 + "\n\n" + permissionReport(p, installed);
@@ -282,6 +297,41 @@ public final class AppScanner {
         int target = ai == null ? 0 : ai.targetSdkVersion;
         boolean sideloaded = !installed || isSideloaded(p.packageName);
         boolean defaultSms = installed && p.packageName.equals(Telephony.Sms.getDefaultSmsPackage(context));
+
+        // ---- 2.8.0: impostor, hidden code, relatives of known malware, changes between versions, installation chain
+        KnownApps.Result who = knownApps(context).check(p.packageName, v.target, certs);
+        if (who.kind == KnownApps.Kind.UNVERIFIED && !installed && installedFromStoreWithOtherKey(p, certs))
+            who = new KnownApps.Result(KnownApps.Kind.RESIGNED, who.app, p.packageName);
+        if (who.impostor()) {
+            v.add(Verdict.Level.SUSPICIOUS, who.points(), who.text());
+            v.category = "Aplicație impostoare (se dă drept " + who.app.name() + ")";
+            v.headline = "Se dă drept " + who.app.name() + ", dar nu este";
+            v.src(SRC_IMPOSTOR);
+        } else if (who.points() > 0) v.add(Verdict.Level.INFO, who.points(), who.text());
+        else if (who.kind == KnownApps.Kind.GENUINE)
+            v.add(Verdict.Level.CLEAN, 0, "Semnătura este cea publicată de producător (" + who.app.site + "): este aplicația adevărată, nu o imitație.");
+        else if (!installed && otherKeyThanInstalled(p, certs))
+            v.add(Verdict.Level.INFO, 20, "Are același nume tehnic ca aplicația deja instalată, dar e semnată de altcineva. Nu e o actualizare a ei: ia actualizările doar din locul de unde ai instalat aplicația.");
+
+        PackerDetector.Result pack = packing(p, apkPath, installed);
+        boolean codeHidden = pack != null && (pack.codeHidden() || pack.tampered != null || pack.disguised != null);
+        if (pack != null) for (PackerDetector.Line l : PackerDetector.lines(pack, accessibility || smsRead || notifListener || deviceAdmin || installs))
+            v.add(l.suspicious ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO, l.points, l.text);
+
+        if (known == null) {
+            CodePrint.Match m = relative(p, apkPath, installed);
+            if (m != null) {
+                if (m.family()) { v.add(Verdict.Level.SUSPICIOUS, 70, "Rudă cu un virus cunoscut: " + m.percent() + "% din cod este la fel ca la " + m.name + ". Probabil e o versiune nouă a lui."); v.category = "Asemănătoare cu " + m.name; }
+                else v.add(Verdict.Level.INFO, 25, "Are cod în comun (" + m.percent() + "%) cu un virus cunoscut: " + m.name + ". Poate fi o coincidență: verifică de unde ai aplicația.");
+                v.src(SRC_RELATIVE);
+            }
+        }
+        if (installed) {
+            versionChanges(p, v, ruleIds, codeHidden, false);
+            InstallChain.Result chain = InstallChain.judge(AppWatch.facts(context, p, auditInput(p, true), installerOf(p.packageName), hidden, codeHidden, who.impostor()));
+            if (chain.suspicious()) v.add(Verdict.Level.SUSPICIOUS, 50, chain.text());
+            else if (chain.notable()) v.add(Verdict.Level.INFO, 15, chain.text());
+        }
 
         List<String> caps = new ArrayList<String>();
         if (accessibility) caps.add("Accesibilitate (poate vedea și controla ecranul)");
@@ -365,6 +415,159 @@ public final class AppScanner {
         if (v.level != Verdict.Level.CLEAN && v.level != Verdict.Level.ERROR && v.isThreat() && !v.sources.contains(Verdict.SRC_RULES)) v.src(Verdict.SRC_HEURISTIC);
         else if (v.level == Verdict.Level.INFO && v.sources.isEmpty()) v.src(Verdict.SRC_HEURISTIC);
         return v;
+    }
+
+    static final String SRC_IMPOSTOR = "Lista Kira de aplicații reale (semnături publicate de producători)", SRC_RELATIVE = "Asemănarea codului (Kira)";
+    private static final String SPY = "Aplicație de spionaj (stalkerware)";
+
+    // ------------------------------------------------------------------ 2.8.0
+
+    private static KnownApps knownApps;
+    private static CodePrint.Book prints;
+
+    /** Forgets the lists read from files: called when a Knowledge Pack changes them. */
+    static synchronized void reloadLists() { knownApps = null; prints = null; }
+
+    static synchronized KnownApps knownApps(Context c) {
+        if (knownApps == null) {
+            File pack = KnowledgePacks.activeFile(c, "lists/known_apps.txt");
+            try (InputStream in = c.getAssets().open("lists/known_apps.txt"); InputStream extra = pack == null ? null : new FileInputStream(pack)) { knownApps = new KnownApps(in, extra); }
+            catch (Exception e) { try { knownApps = new KnownApps(); } catch (java.io.IOException ignored) {} }
+        }
+        return knownApps;
+    }
+
+    private static File printsFile(Context c) { return new File(c.getFilesDir(), "code_prints.txt"); }
+
+    private static synchronized CodePrint.Book prints(Context c) {
+        if (prints == null) {
+            CodePrint.Book b = new CodePrint.Book();
+            for (File f : new File[]{KnowledgePacks.activeFile(c, "lists/code_prints.txt"), printsFile(c)})
+                if (f != null && f.isFile()) try (InputStream in = new FileInputStream(f)) { b.load(in); } catch (Exception ignored) {}
+            prints = b;
+        }
+        return prints;
+    }
+
+    /** Confirmed malware met on this phone: its code print stays here (never sent), so its next versions are recognised. */
+    private void learnPrint(String apkPath, String name) {
+        synchronized (AppScanner.class) {
+            CodePrint.Book b = prints(context);
+            if (b.size() >= 2000) return;
+            CodePrint p = CodePrint.of(new File(apkPath));
+            CodePrint.Match m = p == null ? null : b.best(p);
+            if (p == null || m != null && m.score >= 0.98) return;
+            try (java.io.FileOutputStream o = new java.io.FileOutputStream(printsFile(context), true)) {
+                o.write((p.hex() + "|" + name.replaceAll("[\\p{Cntrl}|]", " ") + "\n").getBytes("UTF-8"));
+                prints = null;
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private CodePrint.Match relative(PackageInfo p, String apkPath, boolean installed) {
+        CodePrint.Book b = prints(context);
+        if (b.size() == 0 || apkPath == null || cancelled) return null;
+        String key = installed ? "cp1:" + p.packageName + "@" + p.lastUpdateTime : null, hex = key == null ? null : cache.get(key);
+        CodePrint mine;
+        if (hex != null) mine = CodePrint.parse(hex);
+        else {
+            mine = CodePrint.of(new File(apkPath));
+            if (key != null) cache.put(key, mine == null ? "-" : mine.hex());
+        }
+        return mine == null ? null : b.best(mine);
+    }
+
+    private PackerDetector.Result packing(PackageInfo p, String apkPath, boolean installed) {
+        if (apkPath == null || cancelled) return null;
+        String key = installed ? "pk1:" + p.packageName + "@" + p.lastUpdateTime : null;
+        PackerDetector.Result r = key == null ? null : PackerDetector.Result.decode(cache.get(key));
+        if (r != null) return r;
+        List<File> apks = new ArrayList<File>();
+        apks.add(new File(apkPath));
+        if (installed && p.applicationInfo != null && p.applicationInfo.splitSourceDirs != null) for (String s : p.applicationInfo.splitSourceDirs) apks.add(new File(s));
+        Set<String> comps = new HashSet<String>();
+        if (p.activities != null) for (ActivityInfo a : p.activities) comps.add(a.targetActivity != null ? a.targetActivity : a.name);
+        if (p.receivers != null) for (ActivityInfo a : p.receivers) comps.add(a.name);
+        if (p.services != null) for (ServiceInfo s : p.services) comps.add(s.name);
+        // a bundle installed only in part (.apks / .xapk piece) really lacks some classes: do not judge the missing ones
+        if (!installed && isSplitPiece(p)) comps.clear();
+        r = PackerDetector.scan(apks, comps);
+        if (key != null && !cancelled) cache.put(key, r.encode());
+        return r;
+    }
+
+    private static boolean isSplitPiece(PackageInfo p) {
+        return p.splitNames != null && p.splitNames.length > 0
+            || p.applicationInfo != null && p.applicationInfo.metaData != null && p.applicationInfo.metaData.containsKey("com.android.vending.splits.required");
+    }
+
+    /** Compares with the previous version of the app. Store apps: only a note, never a warning by itself. */
+    private void versionChanges(PackageInfo p, Verdict v, Set<String> ruleIds, boolean packed, boolean store) {
+        AppHistory.Snapshot s = new AppHistory.Snapshot();
+        s.code = Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode;
+        s.time = p.lastUpdateTime; s.name = p.versionName;
+        List<String> c = certHashes(p);
+        s.cert = c.isEmpty() ? "" : c.get(0);
+        s.store = store; s.packed = packed;
+        s.a11y = hasService(p, Manifest.permission.BIND_ACCESSIBILITY_SERVICE);
+        s.notif = hasService(p, Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE);
+        s.admin = hasReceiver(p, Manifest.permission.BIND_DEVICE_ADMIN);
+        s.hidden = !hasLauncher(p, true);
+        if (p.requestedPermissions != null) for (String x : p.requestedPermissions) if (AppHistory.watched(x)) s.perms.add(x);
+        s.rules.addAll(ruleIds);
+        AppHistory.Snapshot old = AppWatch.remember(context, p.packageName, s);
+        AppHistory.Diff d = AppHistory.compare(old, s);
+        if (d.changes.isEmpty()) return;
+        String text = d.text(old);
+        if (store) v.changes = text;
+        else if (d.points >= 45) v.add(Verdict.Level.SUSPICIOUS, 40, text + " Unii viruși vin curați și devin periculoși printr-o actualizare: verifică dacă funcția nouă are sens.");
+        else if (d.points >= 15) v.add(Verdict.Level.INFO, 15, text);
+        else v.changes = text;
+    }
+
+    private boolean otherKeyThanInstalled(PackageInfo p, List<String> certs) {
+        PackageInfo mine = installed(p.packageName);
+        return mine != null && !certs.isEmpty() && Collections.disjoint(certHashes(mine), certs);
+    }
+
+    /** The real app is on the phone, from an official store, and this file is signed by somebody else. */
+    private boolean installedFromStoreWithOtherKey(PackageInfo p, List<String> certs) { return otherKeyThanInstalled(p, certs) && !isSideloaded(p.packageName); }
+
+    /** Installed by the user from outside the official stores (not part of the phone). */
+    boolean outsideStores(PackageInfo p) {
+        boolean system = p.applicationInfo != null && (p.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
+        return !system && isSideloaded(p.packageName) && !isOemPreinstall(p, certHashes(p));
+    }
+
+    /**
+     * App from the Echap list. A certificate is strong evidence; a package name alone can be a coincidence. Tools that many people
+     * install knowingly (anti-theft, GPS trackers) are only mentioned. @return true when it is confirmed stalkerware
+     */
+    private static boolean spyApp(Verdict v, String name, String source, boolean byCert, boolean trustedSource) {
+        if (KiraDatabase.SPY_DUAL.equals(source)) {
+            v.add(Verdict.Level.INFO, 20, "Aplicație de urmărire sau control de la distanță (" + name + "). E legitimă dacă ai instalat-o chiar tu; dacă nu știi de ea, cineva o poate folosi ca să te urmărească.");
+            v.category = "Aplicație de urmărire (poate fi legitimă)";
+            return false;
+        }
+        String care = " Dacă bănuiești că cineva apropiat te urmărește, gândește-te întâi la siguranța ta: acea persoană poate afla când o dezinstalezi. Ajutor: stopstalkerware.org.";
+        if (byCert && !trustedSource) {
+            v.add(Verdict.Level.MALWARE, 90, "Aplicație de spionaj (stalkerware): " + name + ". Trimite pe ascuns altcuiva mesajele, locația sau apelurile tale." + care);
+            v.confirmed = true; v.stalkerware = true; v.category = SPY;
+            return true;
+        }
+        if (byCert || !trustedSource) {
+            v.add(Verdict.Level.SUSPICIOUS, 60, (byCert ? "Făcută de producătorul aplicației de spionaj " : "Are același nume tehnic ca aplicația de spionaj ") + name + "." + care);
+            v.stalkerware = true; v.category = SPY;
+        } else v.add(Verdict.Level.INFO, 20, "Are același nume tehnic ca o aplicație de urmărire cunoscută (" + name + "). Dacă nu ai instalat-o tu, verifică cine a făcut-o.");
+        return false;
+    }
+
+    private static List<String> certSha1(PackageInfo p) {
+        List<String> out = new ArrayList<String>();
+        try {
+            for (Signature s : signatures(p)) if (s != null) out.add(Hashing.hex(java.security.MessageDigest.getInstance("SHA-1").digest(s.toByteArray())));
+        } catch (Exception ignored) {}
+        return out;
     }
 
     private static final int ENGINE = 6;
@@ -832,6 +1035,7 @@ public final class AppScanner {
             }
         } catch (Exception ignored) {}
 
+        if (v.changes != null) b.append("\n## Ce s-a schimbat la ultima actualizare\n").append(v.changes).append('\n');
         b.append("\n## Permisiuni (").append(in.requested.size()).append(" cerute)\n");
         b.append("Tipul aplicației: ").append(rep.type == null ? "necunoscut (nu pot spune ce e neobișnuit)"
             : rep.type.name + " (după " + rep.typeSource + ")").append('\n');
