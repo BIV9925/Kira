@@ -69,7 +69,7 @@ public final class FileScanner {
 
     /** 2.6.1: was 150 MB. Hashing only streams (no memory), so big files are read whole; the rules read a sample. */
     private static final long MAX_HASH_BYTES = 4L * 1024 * 1024 * 1024;
-    private static final long MAX_APK_COPY = 200L * 1024 * 1024;
+    private static final long MAX_APK_COPY = 200L * 1024 * 1024, MAX_ARCHIVE_COPY = 300L * 1024 * 1024;
     private static final long MAX_RULE_BYTES = 8L * 1024 * 1024;
     private static final Pattern HARMLESS_EXT = Pattern.compile(
         "(?i).*\\.(pdf|jpe?g|png|gif|webp|heic|docx?|xlsx?|pptx?|txt|mp3|m4a|wav|mp4|mov|mkv|avi)$");
@@ -374,6 +374,8 @@ public final class FileScanner {
 
         analyzer.applyMatches(m.matches(), ys.matches(size, head, headLen), kind, null, head, headLen, size, v);
 
+        String openable = ContentAnalyzer.openableArchive(head, headLen);
+        if (openable != null) scanArchive(uri, openable, name, size, v);
         String fmt = ContentAnalyzer.unsupportedArchive(head, headLen);
         if (fmt != null) v.incomplete(Verdict.Status.PARTIAL, "Arhivă " + fmt + ": Kira nu poate deschide acest format, așa că fișierele din interior NU au fost verificate (doar amprenta arhivei).");
 
@@ -410,6 +412,20 @@ public final class FileScanner {
         }
     }
 
+    /** 2.8.0: 7z and RAR need to jump around in the file, so content Uris are first copied to Kira's cache. */
+    private void scanArchive(Uri uri, String format, String name, long size, Verdict v) {
+        File f = "file".equals(uri.getScheme()) && uri.getPath() != null ? new File(uri.getPath()) : null, tmp = null;
+        try {
+            if (f == null || !f.canRead()) {
+                if (size > MAX_ARCHIVE_COPY) { v.incomplete(Verdict.Status.PARTIAL, "Arhivă foarte mare (peste " + (MAX_ARCHIVE_COPY >> 20) + " MB): fișierele din ea nu au fost verificate, doar amprenta arhivei."); return; }
+                f = tmp = copyToCache(uri);
+            }
+            analyzer.scanArchive(f, format, name, v, new ContentAnalyzer.ZipState());
+        } catch (Exception e) {
+            v.incomplete(Verdict.Status.PARTIAL, "Arhiva nu a putut fi copiată pentru verificarea fișierelor din ea (spațiu liber insuficient?).");
+        } finally { if (tmp != null) tmp.delete(); }
+    }
+
     private boolean looksLikeApk(Uri uri) {
         String type = resolver.getType(uri);
         return "application/vnd.android.package-archive".equals(type);
@@ -419,11 +435,17 @@ public final class FileScanner {
         File dir = new File(context.getCacheDir(), "scan");
         dir.mkdirs();
         File tmp = File.createTempFile("scan_", ".apk", dir);
+        boolean ok = false;
         try (InputStream in = resolver.openInputStream(uri); OutputStream out = new FileOutputStream(tmp)) {
             if (in == null) throw new IllegalStateException("cannot open");
-            byte[] buf = new byte[65536]; int n;
-            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
-        }
+            byte[] buf = new byte[65536]; int n; long total = 0;
+            while ((n = in.read(buf)) > 0) {
+                total += n;
+                if (total > MAX_ARCHIVE_COPY) throw new java.io.IOException("too big");
+                out.write(buf, 0, n);
+            }
+            ok = true;
+        } finally { if (!ok) tmp.delete(); }
         return tmp;
     }
 

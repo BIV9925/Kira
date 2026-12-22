@@ -224,7 +224,7 @@ final class KnowledgePacks {
             File f;
             if ((f = activeFile(c, "lists/hashes.txt")) != null) for (String l : KnowledgePack.lines(f)) {
                 String[] p = l.split("\\|", 2);
-                KiraDatabase.putHash(w, p[0].trim(), p.length > 1 ? p[1].trim() : "Malware (pachet Kira)", DB_SOURCE);
+                KiraDatabase.packHash(w, p[0].trim(), p.length > 1 ? p[1].trim() : "Malware (pachet Kira)", DB_SOURCE);
             }
             if ((f = activeFile(c, "lists/domains.txt")) != null) for (String l : KnowledgePack.lines(f)) {
                 String[] p = l.split("\\|", 2);
@@ -232,11 +232,11 @@ final class KnowledgePacks {
             }
             if ((f = activeFile(c, "lists/packages.txt")) != null) for (String l : KnowledgePack.lines(f)) {
                 String[] p = l.split("\\|", 2);
-                KiraDatabase.putPackage(w, p[0].trim(), p.length > 1 ? p[1].trim() : "Aplicație malware (pachet Kira)", DB_SOURCE);
+                KiraDatabase.packPackage(w, p[0].trim(), p.length > 1 ? p[1].trim() : "Aplicație malware (pachet Kira)", DB_SOURCE);
             }
             if ((f = activeFile(c, "lists/certs.txt")) != null) for (String l : KnowledgePack.lines(f)) {
                 String[] p = l.split("\\|", 2);
-                KiraDatabase.putCert(w, p[0].trim().replace(":", ""), p.length > 1 ? p[1].trim() : "Certificat folosit de malware (pachet Kira)", DB_SOURCE);
+                KiraDatabase.packCert(w, p[0].trim().replace(":", ""), p.length > 1 ? p[1].trim() : "Certificat folosit de malware (pachet Kira)", DB_SOURCE);
             }
             KnowledgePack a = active(c);
             KiraDatabase.putMeta(w, "pack", a == null ? "" : a.id + " " + a.version);
@@ -245,6 +245,7 @@ final class KnowledgePacks {
         clearCaches();
         ContentRules.reload(c);
         LinkAnalyzer.reloadRules();
+        AppScanner.reloadLists();
         ScanCache.get(c).clear();
         KiraDatabase.invalidateStats(c);
     }
@@ -261,6 +262,9 @@ final class KnowledgePacks {
             if ((f = activeFile(c, "lists/hashes.txt")) != null) parts.add(KnowledgePack.lines(f).size() + " semnături de fișiere");
             if ((f = activeFile(c, "lists/domains.txt")) != null) parts.add(KnowledgePack.lines(f).size() + " domenii");
             if ((f = activeFile(c, "lists/packages.txt")) != null) parts.add(KnowledgePack.lines(f).size() + " pachete Android");
+            if ((f = activeFile(c, "lists/certs.txt")) != null) parts.add(KnowledgePack.lines(f).size() + " certificate");
+            if ((f = activeFile(c, "lists/known_apps.txt")) != null) parts.add(KnowledgePack.lines(f).size() + " aplicații reale (anti-impostori)");
+            if ((f = activeFile(c, "lists/code_prints.txt")) != null) parts.add(KnowledgePack.lines(f).size() + " amprente de cod");
             int ex = 0;
             for (String n : new String[]{"lists/allow_hashes.txt", "lists/allow_domains.txt", "lists/allow_packages.txt", "rules/disabled_rules.txt"})
                 if ((f = activeFile(c, n)) != null) ex += KnowledgePack.lines(f).size();

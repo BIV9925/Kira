@@ -54,6 +54,13 @@ final class AutoQuarantine {
     /** Installed app with confirmed malware: strong notification whose button opens Android's uninstall screen. */
     static void appFound(Context c, Verdict v, String pkg) {
         if (pkg == null || !v.autoIsolate() || !enabled(c)) return;
+        if (v.stalkerware) {
+            // 2.8.0: removing a spy app can alert the person who installed it: explain first, do not push the uninstall button
+            Notifier.threat(c, pkg.hashCode() ^ 0x51, "Aplicație de spionaj: " + v.target,
+                "Cineva poate vedea mesajele sau locația ta. Deschide Kira și citește detaliile înainte să o dezinstalezi: persoana care a pus-o poate afla.", "apps", true);
+            History.add(c, History.DETECTION, "Aplicație de spionaj: " + v.target, ScanEngine.firstReason(v), ScanEngine.sourcesOf(v));
+            return;
+        }
         Intent del = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         Notifier.threatAction(c, pkg.hashCode() ^ 0x51, "Malware confirmat: " + v.target,
             "Atinge ca să o dezinstalezi acum. Android nu permite nici unei aplicații să șteargă singură alta, așa că trebuie să confirmi tu. "

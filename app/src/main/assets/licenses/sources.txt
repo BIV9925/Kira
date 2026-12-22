@@ -5,11 +5,11 @@ Site-uri false / înșelătorii: HaGeZi DNS Blocklists – Fake
   https://github.com/hagezi/dns-blocklists (licență GPL-3.0)
 Filtre opționale (incluse, folosite doar dacă le activezi): HaGeZi NSFW, HaGeZi Gambling medium
 Semnături de fișiere malware (opțional, cu Auth-Key gratuit): MalwareBazaar, abuse.ch
-  https://bazaar.abuse.ch (date CC0)
+  https://bazaar.abuse.ch (nu sunt incluse în Kira: le descarci tu, cu cheia ta, după termenii abuse.ch)
   Bazele HaGeZi (GPL-3.0) sunt incluse ca date separate (agregare), nemodificate în conținut.
 Reguli YARA-lite: subset al limbajului YARA (VirusTotal, licență BSD-3-Clause), reimplementat în Java de Kira;
   regulile din assets/rules/yara sunt scrise pentru Kira.
-URLhaus și ThreatFox (abuse.ch): date CC0, doar la actualizare cu cheia ta.
+URLhaus și ThreatFox (abuse.ch): nu sunt incluse; doar la actualizare, cu cheia ta, după termenii abuse.ch.
 Fișier de test: EICAR, https://www.eicar.org
 Verificare online opțională: Google Safe Browsing API v5 (hashes:search, doar prefixe de 4 octeți)
 
@@ -36,3 +36,11 @@ Model AI offline pentru mesaje (assets/ml/kira_text.bin, doar ponderi numerice, 
     (GhostBroker/DarkSwordBroker, BadBazaar, GravityRAT, NGate, AridSpy, SpyLoan, TzRAT, VajraSpy și altele: domenii C2, amprente)
     Textul complet al licenței: assets/licenses/ESET-malware-ioc-LICENSE.txt
   AOSP build/target/product/security (Apache-2.0): certificatele publice de test (platform, testkey, shared, media, networkstack)
+
+2.8.0 – Aplicații de spionaj (stalkerware), incluse în baza de semnături (amprente, certificate, pachete, domenii):
+  Echap, stalkerware-indicators, https://github.com/AssoEchap/stalkerware-indicators
+  Licență: Creative Commons Attribution 4.0 (CC BY 4.0), https://creativecommons.org/licenses/by/4.0/
+  Modificări făcute de Kira: convertite în baza locală; păstrate doar aplicațiile de tip „stalkerware”; cele folosite și pe față (antifurt, GPS) sunt doar semnalate.
+2.8.0 – Aplicații des imitate (assets/lists/known_apps.txt): listă Kira; certificatele sunt cele publicate de fiecare firmă pe site-ul ei
+  (Digital Asset Links, /.well-known/assetlinks.json), citite cu tools/known_apps.py. Mărcile aparțin firmelor respective.
+2.8.0 – „Unde ajung datele” (assets/lists/data_places.txt): listă Kira cu firme și țări, din informații publice.

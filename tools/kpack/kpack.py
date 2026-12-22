@@ -14,6 +14,7 @@ FOLDER holds the files to ship, with the same paths as inside the pack, for exam
   rules/message_rules.txt   rules/content_rules.txt   rules/disabled_rules.txt   rules/yara/*.yar
   lists/hashes.txt  lists/domains.txt  lists/packages.txt  lists/certs.txt
   lists/allow_hashes.txt  lists/allow_domains.txt  lists/allow_packages.txt  README.txt
+  lists/known_apps.txt  lists/code_prints.txt   (only for Kira 2.8.0 or newer: use --min-app 280)
 
 The private key never leaves your phone: never send it, never put it on GitHub.
 """
@@ -21,7 +22,7 @@ import argparse, datetime, hashlib, io, os, re, subprocess, sys, tempfile, zipfi
 
 FORMAT = "kira-pack-1"
 PATH = re.compile(r"^(rules/(message_rules|content_rules|disabled_rules)\.txt|rules/yara/[A-Za-z0-9_.-]{1,64}\.yar"
-                  r"|lists/(hashes|domains|packages|certs|allow_hashes|allow_domains|allow_packages)\.txt|README\.txt)$")
+                  r"|lists/(hashes|domains|packages|certs|allow_hashes|allow_domains|allow_packages|known_apps|code_prints)\.txt|README\.txt)$")
 KEYDIR = os.path.expanduser("~/chei")
 PRIV = os.path.join(KEYDIR, "kira-pack.key.pem")
 PUB = os.path.join(KEYDIR, "kira-pack.pub.pem")

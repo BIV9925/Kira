@@ -6,9 +6,11 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.security.MessageDigest;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -79,7 +81,7 @@ final class ContentAnalyzer {
             }
             if (h[0] == '%' && h[1] == 'P' && h[2] == 'D' && h[3] == 'F') return Kind.DOCUMENT;
             if (h[0] == '#' && h[1] == '!') return Kind.SCRIPT;
-            if (unsupportedArchive(h, n) != null) return Kind.ARCHIVE;
+            if (openableArchive(h, n) != null || unsupportedArchive(h, n) != null) return Kind.ARCHIVE;
         }
         if (EXT_SCRIPT.matcher(base).matches()) return Kind.SCRIPT;
         if (EXT_SOURCE.matcher(base).matches()) return Kind.SOURCE;
@@ -91,10 +93,15 @@ final class ContentAnalyzer {
         return Kind.OTHER;
     }
 
-    /** Formats Kira cannot open. Returns the format name, or null. */
-    static String unsupportedArchive(byte[] h, int n) {
+    /** 7z and RAR, opened by {@link ArchiveSource}. Returns the format name, or null. */
+    static String openableArchive(byte[] h, int n) {
         if (n >= 6 && h[0] == '7' && h[1] == 'z' && (h[2] & 255) == 0xBC && (h[3] & 255) == 0xAF && h[4] == 0x27 && h[5] == 0x1C) return "7z";
         if (n >= 6 && h[0] == 'R' && h[1] == 'a' && h[2] == 'r' && h[3] == '!' && h[4] == 0x1A && h[5] == 0x07) return "RAR";
+        return null;
+    }
+
+    /** Formats Kira cannot open. Returns the format name, or null. */
+    static String unsupportedArchive(byte[] h, int n) {
         if (n >= 3 && (h[0] & 255) == 0x1F && (h[1] & 255) == 0x8B) return "GZIP";
         if (n >= 3 && h[0] == 'B' && h[1] == 'Z' && h[2] == 'h') return "BZIP2";
         if (n >= 6 && (h[0] & 255) == 0xFD && h[1] == '7' && h[2] == 'z' && h[3] == 'X' && h[4] == 'Z') return "XZ";
@@ -245,37 +252,64 @@ final class ContentAnalyzer {
     }
 
     /**
-     * Walks a ZIP without extracting it to storage. Limits protect against zip bombs: depth 3, 5000 entries,
+     * Walks an archive (ZIP, and since 2.8.0 also 7z and RAR) without extracting it to storage. Limits protect against zip bombs: depth 3, 5000 entries,
      * 300 MB uncompressed in total, 100 MB per entry. A damaged archive is reported as "Corupt", a password
      * protected one and too-deep nesting as "Analiză parțială": never as "Curat".
      */
     void scanZip(InputStream raw, String archiveName, long archiveSize, int depth, Verdict v, ZipState st, boolean office) {
-        java.util.zip.ZipInputStream zin = new java.util.zip.ZipInputStream(raw);
-        boolean top = depth == 0;
+        scan(ArchiveSource.zip(new java.util.zip.ZipInputStream(raw)), archiveName, archiveSize, depth, v, st, office);
+    }
+
+    /** 2.8.0: 7z or RAR file. {@code format} comes from {@link #openableArchive}. */
+    void scanArchive(File f, String format, String archiveName, Verdict v, ZipState st) {
+        try (ArchiveSource src = ArchiveSource.open(f, format)) { scan(src, archiveName, f.length(), 0, v, st, false); }
+        catch (Exception e) { explain(e, archiveName, v); }
+    }
+
+    private void scan(ArchiveSource src, String archiveName, long archiveSize, int depth, Verdict v, ZipState st, boolean office) {
         try {
-            walk(zin, archiveName, archiveSize, depth, v, st, office);
-        } catch (java.util.zip.ZipException e) {
+            walk(src, archiveName, archiveSize, depth, v, st, office);
+        } catch (Exception e) {
+            explain(e, archiveName, v);
+        } catch (OutOfMemoryError e) {
+            v.incomplete(Verdict.Status.PARTIAL, "Arhiva „" + abbreviate(archiveName) + "” cere prea multă memorie ca să fie verificată complet pe acest telefon.");
+        }
+        if (depth == 0) finishArchive(v, st);
+    }
+
+    private static void explain(Exception e, String archiveName, Verdict v) {
+        if (e instanceof ArchiveSource.Locked)
+            v.incomplete(Verdict.Status.PARTIAL, "Arhiva „" + abbreviate(archiveName) + "” este protejată cu parolă, inclusiv lista de fișiere: conținutul NU a fost verificat.");
+        else if (e instanceof ArchiveSource.Unsupported)
+            v.incomplete(Verdict.Status.PARTIAL, "Arhiva „" + abbreviate(archiveName) + "” folosește o variantă pe care Kira nu o poate deschide (" + e.getMessage() + "): fișierele din ea NU au fost verificate.");
+        else if (e instanceof java.util.zip.ZipException) {
             String m = String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT);
             if (m.contains("encrypt")) v.incomplete(Verdict.Status.PARTIAL, "Arhiva „" + abbreviate(archiveName) + "” este protejată cu parolă: fișierele criptate din ea nu pot fi verificate.");
             else v.incomplete(Verdict.Status.CORRUPT, "Arhiva „" + abbreviate(archiveName) + "” este coruptă sau incompletă (" + e.getMessage() + "). Ce s-a putut citi a fost verificat.");
-        } catch (java.io.EOFException e) {
+        } else if (e instanceof java.io.EOFException)
             v.incomplete(Verdict.Status.CORRUPT, "Arhiva „" + abbreviate(archiveName) + "” se termină brusc (descărcare incompletă?). Ce s-a putut citi a fost verificat.");
-        } catch (Exception e) {
+        else
             v.incomplete(Verdict.Status.PARTIAL, "Arhiva „" + abbreviate(archiveName) + "” nu a putut fi citită complet (" + TolerantInputStream.describe(e) + ").");
-        }
-        if (top) finishArchive(v, st);
     }
 
-    private void walk(java.util.zip.ZipInputStream zin, String archiveName, long archiveSize, int depth, Verdict v, ZipState st, boolean office) throws Exception {
-        java.util.zip.ZipEntry e;
+    private void walk(ArchiveSource src, String archiveName, long archiveSize, int depth, Verdict v, ZipState st, boolean office) throws Exception {
+        Map<String, Integer> unread = new LinkedHashMap<String, Integer>();       // reason → files that could not be read
+        try { walk(src, archiveName, archiveSize, depth, v, st, office, unread); }
+        finally {
+            for (Map.Entry<String, Integer> u : unread.entrySet())
+                v.incomplete(Verdict.Status.PARTIAL, (u.getValue() == 1 ? "Un fișier" : u.getValue() + (u.getValue() < 20 ? " fișiere" : " de fișiere")) + " din „" + abbreviate(archiveName) + "” nu " + (u.getValue() == 1 ? "a" : "au") + " putut fi verificat" + (u.getValue() == 1 ? "" : "e") + ": " + u.getKey() + ".");
+        }
+    }
+
+    private void walk(ArchiveSource src, String archiveName, long archiveSize, int depth, Verdict v, ZipState st, boolean office, Map<String, Integer> unread) throws Exception {
         byte[] buf = new byte[65536];
         int seen = 0;
-        while ((e = zin.getNextEntry()) != null) {
+        while (src.next()) {
             seen++;
             if (++st.entries > MAX_ZIP_ENTRIES) { v.incomplete(Verdict.Status.PARTIAL, "Arhivă cu peste " + MAX_ZIP_ENTRIES + " de fișiere: restul nu a fost verificat."); return; }
-            String en = e.getName();
+            String en = src.name;
             if (PROJECT_MARKER.matcher(en).matches()) st.project = true;
-            if (e.isDirectory()) continue;
+            if (src.directory) continue;
             String shortName = en.substring(en.lastIndexOf('/') + 1);
             String lowerShort = shortName.toLowerCase(Locale.ROOT);
             String where = archiveName + " › " + en;
@@ -283,21 +317,32 @@ final class ContentAnalyzer {
             if (DOUBLE_EXT.matcher(shortName).matches()) v.add(Verdict.Level.SUSPICIOUS, 50, "În arhivă: fișier cu extensie dublă „" + shortName + "”.");
             if (office && lowerShort.equals("vbaproject.bin")) { v.add(Verdict.Level.INFO, 10, "Documentul conține macro-uri (cod VBA). Nu activa macro-urile dacă nu știi sigur de unde vine."); if (v.category == null) v.category = "Document cu macro-uri"; }
             boolean nestedZip = lowerShort.matches(".*\\.(zip|jar|apk|xapk|apks|aar)$");
+            String format = null;                                         // 7z or RAR inside, recognised by content
             boolean apk = lowerShort.endsWith(".apk");
             boolean devTool = DEV_TOOL.matcher(en).matches();
+            if (src.unreadable != null) {
+                count(unread, src.unreadable);
+                if (!devTool && RISKY_IN_ARCHIVE.matcher(shortName).matches()) st.programs.add(en);
+                continue;
+            }
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             ContentRules.Matcher m = rules.newMatcher();
             YaraLite.Scanner ys = yara == null ? null : yara.newScanner();
             File tmp = null; OutputStream tmpOut = null;
-            if (nestedZip && depth < MAX_ZIP_DEPTH) {
-                File dir = hooks.tempDir(); dir.mkdirs();
-                tmp = File.createTempFile("zip_", ".bin", dir);
-                tmpOut = new FileOutputStream(tmp);
-            } else if (nestedZip) st.skippedDeep++;
             byte[] head = new byte[HEAD]; int headLen = 0;
-            long n = 0; int r; long ruleFed = 0;
+            long n = 0; int r; long ruleFed = 0; boolean damaged = false, complete = false;
             try {
-                while ((r = zin.read(buf)) > 0) {
+                while ((r = src.read(buf)) > 0) {
+                    if (n == 0) {
+                        format = openableArchive(buf, r);
+                        if (nestedZip || format != null) {
+                            if (depth < MAX_ZIP_DEPTH) {
+                                File dir = hooks.tempDir(); dir.mkdirs();
+                                tmp = File.createTempFile("zip_", ".bin", dir);
+                                tmpOut = new FileOutputStream(tmp);
+                            } else st.skippedDeep++;
+                        }
+                    }
                     if (headLen < HEAD) { int c = Math.min(HEAD - headLen, r); System.arraycopy(buf, 0, head, headLen, c); headLen += c; }
                     n += r; st.expanded += r;
                     if (n > MAX_ZIP_ENTRY || st.expanded > MAX_ZIP_TOTAL) {
@@ -311,7 +356,15 @@ final class ContentAnalyzer {
                     if (ruleFed < MAX_RULE_BYTES) { m.feed(buf, r); if (ys != null) ys.feed(buf, r); ruleFed += r; }
                     if (hooks.cancelled()) { v.incomplete(Verdict.Status.PARTIAL, "Scanarea a fost oprită înainte de finalul arhivei."); return; }
                 }
-            } finally { if (tmpOut != null) tmpOut.close(); }
+                complete = true;
+            } catch (java.io.IOException ex) {
+                if (!src.skipsDamaged) throw ex;
+                damaged = complete = true;                                // what could be read is still checked by the rules
+                count(unread, ex instanceof ArchiveSource.Unsupported ? ex.getMessage() : "deteriorat");
+            } finally {
+                if (tmpOut != null) tmpOut.close();
+                if (tmp != null && (!complete || damaged)) { tmp.delete(); tmp = null; }
+            }
             String sha = Hashing.hex(md.digest());
             if (hooks.allowedHash(sha)) { if (tmp != null) tmp.delete(); continue; }
             String known = hooks.knownHash(sha);
@@ -327,7 +380,10 @@ final class ContentAnalyzer {
             else if (RISKY_IN_ARCHIVE.matcher(shortName).matches() && !apk) st.programs.add(en);
             if (tmp != null) {
                 try {
-                    if (apk) {
+                    if (format != null) {
+                        try (ArchiveSource inner = ArchiveSource.open(tmp, format)) { walk(inner, where, tmp.length(), depth + 1, v, st, false); }
+                        catch (java.io.IOException ze) { explain(ze, where, v); }
+                    } else if (apk) {
                         Verdict inner = hooks.scanApk(tmp, shortName);
                         if (inner == null) v.incomplete(Verdict.Status.PARTIAL, "Aplicația „" + shortName + "” din arhivă nu a putut fi analizată aici.");
                         else if (inner.level != Verdict.Level.CLEAN && inner.level != Verdict.Level.INFO || inner.riskScore >= 20) {
@@ -340,7 +396,7 @@ final class ContentAnalyzer {
                         if (inner != null && (inner.limited || inner.status != Verdict.Status.FULL)) v.incomplete(Verdict.Status.PARTIAL, null);
                     } else if (!devTool || !lowerShort.endsWith(".jar")) {
                         try (InputStream nested = new java.io.FileInputStream(tmp)) {
-                            walk(new java.util.zip.ZipInputStream(nested), where, tmp.length(), depth + 1, v, st, false);
+                            walk(ArchiveSource.zip(new java.util.zip.ZipInputStream(nested)), where, tmp.length(), depth + 1, v, st, false);
                         } catch (java.util.zip.ZipException ze) {
                             v.incomplete(Verdict.Status.PARTIAL, "Arhiva interioară „" + abbreviate(en) + "” este coruptă sau protejată cu parolă.");
                         }
@@ -350,6 +406,8 @@ final class ContentAnalyzer {
         }
         if (seen == 0 && depth == 0) v.incomplete(Verdict.Status.CORRUPT, "Arhiva „" + abbreviate(archiveName) + "” nu conține niciun fișier care să poată fi citit (coruptă sau în alt format).");
     }
+
+    private static void count(Map<String, Integer> m, String k) { Integer c = m.get(k); m.put(k, c == null ? 1 : c + 1); }
 
     /** One clear line for build scripts / developer tools instead of a warning per file. */
     private static void finishArchive(Verdict v, ZipState st) {

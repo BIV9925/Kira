@@ -32,6 +32,8 @@ public final class TrackerDetector {
     public static final class Tracker {
         public final String name, category;
         public final List<String> prefixes = new ArrayList<String>(), domains = new ArrayList<String>();
+        /** 2.8.0: who is behind it and the company's country (assets/lists/data_places.txt); null when not confirmed. */
+        public String company, country;
         Tracker(String name, String category) { this.name = name; this.category = category; }
         @Override public String toString() { return name + " (" + category + ")"; }
     }
@@ -40,6 +42,10 @@ public final class TrackerDetector {
         public final List<Tracker> found = new ArrayList<Tracker>();
         /** Class names that matched, one example per tracker (for the Pro report). */
         public final Map<String, String> evidence = new LinkedHashMap<String, String>();
+        /** 2.8.0: other companies whose code is inside (maps, chat, servers): not trackers, but data can go there. Example class. */
+        public final Map<Tracker, String> services = new LinkedHashMap<Tracker, String>();
+        /** 2.8.0: known company addresses written in the code (an address alone does not prove that data is sent). Example host. */
+        public final Map<Tracker, String> addresses = new LinkedHashMap<Tracker, String>();
         public int dexFiles, classes;
         /** Part of the code could not be read (too big / damaged): absence of a tracker is then not certain. */
         public boolean limited;
@@ -62,6 +68,36 @@ public final class TrackerDetector {
     private final Map<String, Tracker> byPrefix = new HashMap<String, Tracker>();
     private final Map<String, Tracker> byDomain = new HashMap<String, Tracker>();
 
+    /** Services from data_places.txt that are not trackers. */
+    private final List<Tracker> services = new ArrayList<Tracker>();
+    private final Map<String, Tracker> servicePrefix = new HashMap<String, Tracker>(), serviceDomain = new HashMap<String, Tracker>();
+    static final String SERVICE = "serviciu";
+
+    /** 2.8.0: with the companies and countries behind the names. */
+    public TrackerDetector(InputStream list, InputStream places) throws IOException {
+        this(list);
+        BufferedReader r = new BufferedReader(new InputStreamReader(places, StandardCharsets.UTF_8));
+        for (String line; (line = r.readLine()) != null; ) {
+            line = line.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            String[] p = line.split("\\|", -1);
+            if (p.length < 3) continue;
+            Tracker t = byName(p[0].trim());
+            if (t == null) {
+                services.add(t = new Tracker(p[0].trim(), SERVICE));
+                if (p.length > 3) for (String x : p[3].split(",")) { x = x.trim(); if (!x.isEmpty()) { t.prefixes.add(x); servicePrefix.put(x, t); } }
+                if (p.length > 4) for (String x : p[4].split(",")) { x = x.trim().toLowerCase(Locale.ROOT); if (!x.isEmpty()) { t.domains.add(x); serviceDomain.put(x, t); } }
+            }
+            t.company = p[1].trim(); t.country = p[2].trim();
+        }
+    }
+
+    Tracker byName(String name) {
+        for (Tracker t : all) if (t.name.equals(name)) return t;
+        for (Tracker t : services) if (t.name.equals(name)) return t;
+        return null;
+    }
+
     public TrackerDetector(InputStream list) throws IOException {
         BufferedReader r = new BufferedReader(new InputStreamReader(list, StandardCharsets.UTF_8));
         for (String line; (line = r.readLine()) != null; ) {
@@ -82,10 +118,11 @@ public final class TrackerDetector {
     public int size() { return all.size(); }
 
     /** Tracker that owns a Java class or package name ("com.appsflyer.internal.X"); the longest listed prefix wins. */
-    public Tracker forClass(String javaName) {
-        String n = javaName;
+    public Tracker forClass(String javaName) { return byClass(javaName, byPrefix); }
+
+    private static Tracker byClass(String n, Map<String, Tracker> map) {
         while (true) {
-            Tracker t = byPrefix.get(n);
+            Tracker t = map.get(n);
             if (t != null) return t;
             int dot = n.lastIndexOf('.');
             if (dot <= 0) return null;
@@ -94,11 +131,16 @@ public final class TrackerDetector {
     }
 
     /** Tracker company behind a domain the phone looked up ("t.appsflyer.com" → AppsFlyer), or null. */
-    public Tracker forDomain(String host) {
+    public Tracker forDomain(String host) { return byHost(host, byDomain); }
+
+    /** 2.8.0: any known company behind a domain, tracker or not. */
+    public Tracker companyOf(String host) { Tracker t = byHost(host, byDomain); return t != null ? t : byHost(host, serviceDomain); }
+
+    private static Tracker byHost(String host, Map<String, Tracker> map) {
         if (host == null) return null;
         String h = host.toLowerCase(Locale.ROOT);
         while (true) {
-            Tracker t = byDomain.get(h);
+            Tracker t = map.get(h);
             if (t != null) return t;
             int dot = h.indexOf('.');
             if (dot < 0 || h.indexOf('.', dot + 1) < 0) return null;   // stop at the registrable part ("example.com")
@@ -149,7 +191,7 @@ public final class TrackerDetector {
         List<String> types = dexClassNames(dex);
         if (types == null) { res.limited = true; return; }
         res.classes += types.size();
-        Map<String, Tracker> pkgCache = new HashMap<String, Tracker>();
+        Map<String, Tracker> pkgCache = new HashMap<String, Tracker>(), serviceCache = new HashMap<String, Tracker>();
         for (String d : types) {
             // "Lcom/appsflyer/internal/Foo;" → package "com.appsflyer.internal"
             int slash = d.lastIndexOf('/');
@@ -159,7 +201,45 @@ public final class TrackerDetector {
             if (pkgCache.containsKey(pkg)) t = pkgCache.get(pkg);
             else { t = forClass(pkg); pkgCache.put(pkg, t); }
             if (t != null && !hits.containsKey(t)) hits.put(t, d.substring(1, d.length() - 1).replace('/', '.'));
+            if (t == null && !servicePrefix.isEmpty()) {
+                if (serviceCache.containsKey(pkg)) continue;
+                Tracker s = byClass(pkg, servicePrefix);
+                serviceCache.put(pkg, s);
+                if (s != null && !res.services.containsKey(s)) res.services.put(s, d.substring(1, d.length() - 1).replace('/', '.'));
+            }
         }
+        if (!services.isEmpty()) addresses(dex, res);
+    }
+
+    /** Hosts of known companies among the texts of the code ("https://api.example.com/v1" → api.example.com). */
+    private void addresses(byte[] b, Result res) {
+        int count = u32(b, 0x38), off = u32(b, 0x3C);
+        StringBuilder host = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            int p = u32(b, off + 4 * i);
+            if (p < 0 || p >= b.length) continue;
+            while (p < b.length && (b[p] & 0x80) != 0) p++;
+            p++;
+            host.setLength(0);
+            boolean dot = false;
+            for (int end = Math.min(b.length, p + 600); p < end; p++) {
+                int c = b[p] & 0xff;
+                if (c >= 'A' && c <= 'Z') c += 32;
+                if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.') { host.append((char) c); dot |= c == '.'; continue; }
+                if (dot) address(host, res);
+                host.setLength(0); dot = false;
+                if (c == 0) break;
+            }
+        }
+    }
+
+    private void address(StringBuilder host, Result res) {
+        int n = host.length();
+        while (n > 0 && host.charAt(n - 1) == '.') n--;
+        if (n < 5 || n > 253) return;
+        String h = host.substring(host.charAt(0) == '.' ? 1 : 0, n);
+        Tracker t = companyOf(h);
+        if (t != null && !res.addresses.containsKey(t)) res.addresses.put(t, h);
     }
 
     /**

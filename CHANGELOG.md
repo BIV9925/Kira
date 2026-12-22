@@ -16,7 +16,21 @@ Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 - Pe un card de instalare (Fedora, Ubuntu, Windows) modulele din folderele de pornire sunt numărate separat, ca fișiere de sistem normale, nu ca „de urmărit”.
 - O aplicație dezinstalată dispare din listele Kira fără o scanare nouă.
 - Un text partajat prea lung (peste 50.000 de caractere) este refuzat cu un mesaj, nu verificat pe jumătate.
-- 335 de teste offline.
+
+**Detecții noi** (toate pe telefon, fără internet)
+- **Aplicații de spionaj**: peste 3.000 de amprente, 472 de certificate, 615 pachete și 1.270 de domenii de stalkerware, de la asociația Echap (stalkerware-indicators, CC BY 4.0). Un certificat sau o amprentă cunoscută înseamnă malware confirmat; doar numele pachetului înseamnă „Suspect”. Pentru astfel de aplicații Kira explică întâi ce poate face persoana care le-a instalat, nu te grăbește să le ștergi.
+- **Aplicații impostoare**: „BT Pay”, „George”, „WhatsApp” și alte 108 aplicații des imitate. Kira compară semnătura cu certificatul publicat de firma adevărată și vede literele false și numele de tip „BCR Actualizare”.
+- **Lanțul instalării**: „primită prin WhatsApp, a primit Accesibilitate după 4 minute, fără iconiță” cântărește mai mult decât fiecare semn separat.
+- **Alertă la acces periculos**: o aplicație din afara magazinului tocmai a primit Accesibilitate sau acces la notificări (se poate opri din Setări).
+- **Ecranul blocat**: o alertă despre o aplicație de spionaj nu apare pe el, ca persoana care a instalat-o să nu o vadă.
+- **Ce s-a schimbat la actualizare**: dacă o versiune nouă cere în plus SMS, Accesibilitate sau își ascunde codul, Kira spune.
+- **Cod ascuns sau împachetat**: componente fără cod, fișiere criptate, cod deghizat în imagini, APK-uri stricate intenționat.
+- **Rude ale unui virus cunoscut**: același cod cu alte nume. Kira învață din malware confirmat pe telefon și din pachete .kpack; nu include mostre.
+- **Unde ajung datele**: firmele și țările cu care aplicația e construită să vorbească (de ex. „Israel (AppsFlyer), Rusia (2GIS)”). Separă ce a căutat aplicația cu adevărat, ce cod are în ea și ce e doar o adresă scrisă.
+- **Arhive 7z și RAR** (RAR 3-7): deschise și verificate fișier cu fișier. Cele cu parolă sunt „Analiză parțială”, niciodată „Curat”.
+- **Primul pachet .kpack** public se pregătește cu `tools/kpack/make_extra.py`; pașii sunt în `tools/kpack/README.md`.
+- În lista surselor am corectat afirmația neverificată că datele abuse.ch ar fi CC0.
+- 391 de teste offline.
 
 ## 2.7.1
 **Întărire de securitate după raportul APK Auditor**

@@ -74,7 +74,7 @@ final class ProReport {
         StringBuilder rows = new StringBuilder();
         int shown = 0;
         for (DnsLog.Entry e : l) {
-            TrackerDetector.Tracker t = td.forDomain(e.domain);
+            TrackerDetector.Tracker t = td.forDomain(e.domain), who = td.companyOf(e.domain);
             Set<String> cats = null;
             try { cats = db.domainCategories(e.domain); } catch (Exception ignored) {}
             boolean danger = cats != null && (cats.contains("threat") || cats.contains("scam"));
@@ -83,6 +83,7 @@ final class ProReport {
             if (shown++ < 60) {
                 rows.append(danger ? "✕ " : t != null ? "🎯 " : "• ").append(e.domain).append("  ×").append(e.count);
                 if (t != null) rows.append("  — ").append(t.name).append(" (").append(t.category).append(")");
+                if (who != null && who.country != null) rows.append(t == null ? "  — " + who.company + ", " : ", ").append(who.country);
                 if (danger) rows.append("  — PERICULOS");
                 if (e.blocked > 0) rows.append("  [blocat de ").append(e.blocked).append(" ori]");
                 rows.append('\n');

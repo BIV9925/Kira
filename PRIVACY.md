@@ -16,6 +16,9 @@ un server propriu. Autorul Kira nu primește nicio dată de la aplicație.
 - (2.6.0, Kira Pro) statisticile de date per aplicație și jurnalul de domenii per aplicație: se calculează și se păstrează doar pe telefon
   (jurnalul de domenii doar dacă îl pornești, 7 zile, se poate șterge din Setări › Kira Pro); rapoartele Pro se salvează doar unde alegi tu.
 
+- (2.8.0) ce știe Kira despre aplicațiile tale ca să le compare: versiunile dinainte, de unde a venit un APK, când a primit o aplicație
+  Accesibilitate sau acces la notificări. Totul rămâne în memoria privată a lui Kira.
+
 ## Ce poate pleca, doar dacă pornești funcția respectivă
 Toate funcțiile de mai jos sunt **oprite implicit** și folosesc **cheile tale** (gratuite), introduse de tine în Setări.
 Cheile rămân pe telefon și sunt trimise doar serviciului căruia îi aparțin.

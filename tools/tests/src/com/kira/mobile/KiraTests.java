@@ -48,6 +48,8 @@ public final class KiraTests {
         bigFiles(assets);
         cases270(assets);
         auditFixes(new File(args[1]));
+        archives280(assets, new File(args[1]));
+        cases280(assets);
 
         System.out.println();
         System.out.println(passed + " teste trecute, " + failed + " picate.");
@@ -414,6 +416,13 @@ public final class KiraTests {
         a.applyMatches(m.matches(), ys.matches(data.length, head, head.length), ContentAnalyzer.kind(name, head, head.length), null, head, head.length, data.length, v);
         boolean zip = data.length > 4 && data[0] == 'P' && data[1] == 'K';
         if (zip) a.scanZip(new ByteArrayInputStream(data), name, data.length, 0, v, new ContentAnalyzer.ZipState(), name.endsWith(".docx"));
+        String open = ContentAnalyzer.openableArchive(head, head.length);
+        if (open != null) {
+            File f = File.createTempFile("kira-arhiva", ".bin");
+            java.nio.file.Files.write(f.toPath(), data);
+            a.scanArchive(f, open, name, v, new ContentAnalyzer.ZipState());
+            f.delete();
+        }
         String fmt = ContentAnalyzer.unsupportedArchive(head, head.length);
         if (fmt != null) v.incomplete(Verdict.Status.PARTIAL, "arhivă " + fmt);
         return v;
@@ -507,7 +516,7 @@ public final class KiraTests {
         check("Analiză parțială".equals(c2.levelText()) && hasReason(c2, "parolă"), "arhivă cu parolă: „Analiză parțială” (" + c2.levelText() + ")");
         byte[] sz = new byte[64]; sz[0] = '7'; sz[1] = 'z'; sz[2] = (byte) 0xBC; sz[3] = (byte) 0xAF; sz[4] = 0x27; sz[5] = 0x1C;
         Verdict c3 = scanBytes(a, assets, "arhiva.7z", sz);
-        check("Analiză parțială".equals(c3.levelText()) && hasReason(c3, "7z"), "arhivă 7z: „Analiză parțială”, nu „Curat”");
+        check(!"Curat".equals(c3.levelText()) && hasReason(c3, "arhiva.7z"), "arhivă 7z stricată: nu e „Curat” (" + c3.levelText() + " " + c3.reasons + ")");
         Verdict c4 = scanBytes(a, assets, "imbricat.zip", zip("l1.zip", zip("l2.zip", zip("l3.zip", zip("l4.zip", zip("x.txt", "deep"))))));
         check(c4.limited || c4.status == Verdict.Status.PARTIAL, "arhive imbricate peste 3 niveluri: raportat parțial");
 
@@ -1260,4 +1269,204 @@ public final class KiraTests {
         if (ok) { passed++; System.out.println("  ok  " + name); }
         else { failed++; failures.add(name); System.out.println("  XX  " + name); }
     }
+
+    // ------------------------------------------------------------------ 2.8.0: 7z and RAR
+
+    /** Real archives made by 7z and rar (tools/tests/make_archives.sh): every file inside must come out identical. */
+    static void archives280(File assets, File root) throws Exception {
+        java.util.Map<String, byte[]> arc = new java.util.LinkedHashMap<String, byte[]>();
+        java.util.Map<String, String> md5 = new java.util.HashMap<String, String>();
+        for (String l : java.nio.file.Files.readAllLines(new File(root, "tools/tests/archives.tsv").toPath(), StandardCharsets.UTF_8)) {
+            String[] p = l.split("\t");
+            if (p.length == 2) arc.put(p[0], java.util.Base64.getDecoder().decode(p[1])); else if (p.length == 3) md5.put(p[2], p[1]);
+        }
+        for (String n : new String[]{"lzma.7z", "lzma2.7z", "bcj2.7z", "delta.7z", "rar5.rar", "rar5solid.rar", "rar4.rar", "rar4solid.rar"}) {
+            java.util.Map<String, String> got = unpack(arc.get(n), null);
+            int ok = 0;
+            for (String f : md5.keySet()) if (md5.get(f).equals(got.get(f))) ok++;
+            check(ok == md5.size() && ok >= 6, "2.8.0: " + n + ": toate fișierele ies identice (" + ok + "/" + md5.size() + ")");
+        }
+        ContentAnalyzer a = analyzer(assets);
+        for (String n : new String[]{"lzma2.7z", "rar4solid.rar", "rar5solid.rar", "imbricat.7z"}) {
+            Verdict v = scanBytes(a, assets, n, arc.get(n));
+            check(v.level == Verdict.Level.MALWARE && v.confirmed && v.status == Verdict.Status.FULL, "2.8.0: virusul de test din " + n + " este găsit " + v.level + " " + v.status);
+        }
+        for (String n : new String[]{"parola.7z", "ascuns.7z", "rar5parola.rar", "rar5ascuns.rar", "rar4ascuns.rar"}) {
+            Verdict v = scanBytes(a, assets, n, arc.get(n));
+            check(v.status == Verdict.Status.PARTIAL && hasReason(v, "parolă") && !"Curat".equals(v.levelText()), "2.8.0: " + n + ": spune că are parolă, nu „Curat”");
+        }
+        Verdict pp = scanBytes(a, assets, "ppmd.7z", arc.get("ppmd.7z"));
+        check(pp.status == Verdict.Status.PARTIAL && hasReason(pp, "PPMd"), "2.8.0: compresie rară (PPMd): analiză parțială, cu motivul " + pp.reasons);
+
+        // damaged files: an error message, never a crash, an endless loop or a silent "Curat"
+        java.util.Random r = new java.util.Random(280);
+        int bad = 0, n = 0; String first = "";
+        for (String name : arc.keySet()) for (int k = 0; k < 60; k++) {
+            byte[] d = arc.get(name).clone();
+            for (int i = 0; i <= r.nextInt(4); i++) d[8 + r.nextInt(k % 2 == 0 ? Math.min(d.length - 8, 120) : d.length - 8)] = (byte) r.nextInt();
+            if (k % 7 == 0) d = java.util.Arrays.copyOf(d, 9 + r.nextInt(d.length - 9));
+            n++;
+            try { unpack(d, null); } catch (java.io.IOException e) { /* fine */ } catch (Throwable t) { bad++; first = name + ": " + t; }
+        }
+        check(bad == 0, "2.8.0: " + n + " arhive stricate intenționat, nicio blocare " + first);
+    }
+
+    /** Files inside → MD5 ("ERR" when one cannot be read). */
+    static java.util.Map<String, String> unpack(byte[] d, String unused) throws Exception {
+        File f = File.createTempFile("kira-arhiva", ".bin");
+        java.nio.file.Files.write(f.toPath(), d);
+        java.util.Map<String, String> out = new java.util.LinkedHashMap<String, String>();
+        try (ArchiveSource s = ArchiveSource.open(f, d[0] == '7' ? "7z" : "RAR")) {
+            byte[] b = new byte[32768]; long total = 0;
+            while (s.next() && out.size() < 5000) {
+                if (s.directory) continue;
+                java.security.MessageDigest m = java.security.MessageDigest.getInstance("MD5");
+                String res = s.unreadable == null ? null : "ERR";
+                if (res == null) try { for (int k; (k = s.read(b)) > 0 && total < 50_000_000; total += k) m.update(b, 0, k); } catch (java.io.IOException e) { res = "ERR"; }
+                out.put(s.name.startsWith("./") ? s.name.substring(2) : s.name, res == null ? Hashing.hex(m.digest()) : res);
+            }
+        } finally { f.delete(); }
+        return out;
+    }
+
+    // ------------------------------------------------------------------ 2.8.0: impostors, hidden code, relatives, versions, install chain, data places
+
+    static List<String> list(String... s) { return java.util.Arrays.asList(s); }
+
+    static File tempZip(Object... nameAndData) throws Exception {
+        File f = File.createTempFile("kira-apk", ".apk");
+        f.deleteOnExit();
+        java.nio.file.Files.write(f.toPath(), zip(nameAndData));
+        return f;
+    }
+
+    /** Dex with real methods: one class per name, method i of class c has a body derived from seed(c, i). */
+    static byte[] codeDex(String[] classes, int methodsEach, long[][] seeds) {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        int n = classes.length, strOff = 0x70, typeOff = strOff + 4 * n, clsOff = typeOff + 4 * n, dataOff = clsOff + 32 * n;
+        byte[] head = new byte[dataOff];
+        System.arraycopy("dex\n035\0".getBytes(StandardCharsets.US_ASCII), 0, head, 0, 8);
+        putInt(head, 0x38, n); putInt(head, 0x3C, strOff); putInt(head, 0x40, n); putInt(head, 0x44, typeOff); putInt(head, 0x60, n); putInt(head, 0x64, clsOff);
+        for (int c = 0; c < n; c++) {
+            putInt(head, strOff + 4 * c, dataOff + o.size()); putInt(head, typeOff + 4 * c, c); putInt(head, clsOff + 32 * c, c);
+            byte[] s = classes[c].getBytes(StandardCharsets.US_ASCII);
+            o.write(s.length); o.write(s, 0, s.length); o.write(0);
+        }
+        for (int c = 0; c < n; c++) {
+            int[] at = new int[methodsEach];
+            for (int m = 0; m < methodsEach; m++) {
+                while ((dataOff + o.size()) % 4 != 0) o.write(0);
+                at[m] = dataOff + o.size();
+                java.util.Random r = new java.util.Random(seeds[c][m]);
+                int units = 20 + r.nextInt(20);
+                byte[] code = new byte[16 + 2 * units];
+                putInt(code, 12, units);
+                for (int i = 0; i < units; i++) code[16 + 2 * i] = (byte) (0x7b + r.nextInt(0x90 - 0x7b));   // one-unit arithmetic instructions
+                o.write(code, 0, code.length);
+            }
+            putInt(head, clsOff + 32 * c + 24, dataOff + o.size());
+            uleb(o, 0); uleb(o, 0); uleb(o, methodsEach); uleb(o, 0);
+            for (int m = 0; m < methodsEach; m++) { uleb(o, 1); uleb(o, 0); uleb(o, at[m]); }
+        }
+        byte[] out = java.util.Arrays.copyOf(head, head.length + o.size());
+        System.arraycopy(o.toByteArray(), 0, out, head.length, o.size());
+        return out;
+    }
+    static void uleb(java.io.ByteArrayOutputStream o, int v) { while (v > 127) { o.write(v & 127 | 128); v >>>= 7; } o.write(v); }
+
+    static long[][] seeds(int classes, int methods, int changed, long base) {
+        long[][] s = new long[classes][methods];
+        for (int i = 0; i < classes * methods; i++) s[i / methods][i % methods] = i < changed ? base * 1000 + i : i;
+        return s;
+    }
+
+    static void cases280(File assets) throws Exception {
+        // impostors
+        KnownApps ka;
+        try (InputStream in = new FileInputStream(new File(assets, "lists/known_apps.txt"))) { ka = new KnownApps(in); }
+        check(ka.size() >= 100, "2.8.0: lista aplicațiilor cunoscute se citește (" + ka.size() + ")");
+        String fake = "ab" + "0".repeat(62);
+        KnownApps.App bcr = ka.byPackage("ro.bcr.georgego");
+        check(ka.check(bcr.pkg, "George", bcr.certs).kind == KnownApps.Kind.GENUINE, "2.8.0: George adevărat (semnătura BCR) e recunoscut");
+        KnownApps.Result re = ka.check(bcr.pkg, "George", list(fake));
+        check(re.kind == KnownApps.Kind.RESIGNED && re.impostor() && re.points() >= 80, "2.8.0: George semnat de altcineva: impostor");
+        check(ka.check("com.x.y", "BT Pay", list(fake)).kind == KnownApps.Kind.SAME_NAME, "2.8.0: alt pachet cu numele BT Pay: impostor");
+        check(ka.check("com.x.y", "\u0412\u0421R", list(fake)).impostor(), "2.8.0: „BCR” scris cu litere chirilice: impostor");
+        check(ka.check("com.x.y", "What\u200Bs\u00C0pp", list(fake)).impostor(), "2.8.0: WhatsApp cu semne ascunse și accente: impostor");
+        check(ka.check("com.x.y", "BCR Actualizare securitate", list(fake)).kind == KnownApps.Kind.NAME_PLUS, "2.8.0: „BCR Actualizare securitate”: impostor");
+        check(ka.check("com.whatsap", "Chat", list(fake)).kind == KnownApps.Kind.LOOKALIKE_PACKAGE, "2.8.0: com.whatsap: imită pachetul real");
+        for (String[] ok : new String[][]{{"org.example.notes", "Notițele mele"}, {"org.fdroid.fdroid", "F-Droid"}, {"com.example.bolt", "Bolt Screw Calculator"}, {"ro.example.meteo", "Vremea"},
+            {"com.kira.exemplu", "Calculator"}, {"org.example.wa", "Stickere pentru WhatsApp"}, {"com.example.bank", "Banca de alimente"}})
+            check(!ka.check(ok[0], ok[1], list(fake)).impostor(), "2.8.0: „" + ok[1] + "” nu e luată drept impostor");
+        java.lang.reflect.Field ff = KnownApps.class.getDeclaredField("FROM"), ft = KnownApps.class.getDeclaredField("TO");
+        ff.setAccessible(true); ft.setAccessible(true);
+        check(((String) ff.get(null)).length() == ((String) ft.get(null)).length(), "2.8.0: tabelul de litere asemănătoare are perechi complete");
+
+        // relatives: the same code with new names is recognised, other code is not
+        String[] c1 = {"Lcom/bad/a;", "Lcom/bad/b;"}, c2 = {"Lnet/other/x;", "Lnet/other/y;"};
+        CodePrint p1 = CodePrint.of(tempZip("classes.dex", codeDex(c1, 60, seeds(2, 60, 0, 1)))), same = CodePrint.of(tempZip("classes.dex", codeDex(c2, 60, seeds(2, 60, 4, 2)))),
+            other = CodePrint.of(tempZip("classes.dex", codeDex(c2, 60, seeds(2, 60, 120, 3))));
+        check(p1 != null && p1.similarity(same) >= CodePrint.SAME_FAMILY, "2.8.0: același cod cu alte nume și 4 funcții schimbate: rudă (" + (p1 == null ? "?" : p1.similarity(same)) + ")");
+        check(p1 != null && p1.similarity(other) < 0.2, "2.8.0: cod diferit: nu e rudă");
+        CodePrint.Book book = new CodePrint.Book();
+        book.load(new ByteArrayInputStream((p1.hex() + "|Familia Test\n# comentariu\nstricat|x\n").getBytes(StandardCharsets.UTF_8)));
+        check(book.size() == 1 && book.best(same) != null && book.best(same).family() && book.best(other) == null, "2.8.0: cartea de amprente găsește familia");
+        check(CodePrint.of(tempZip("classes.dex", codeDex(c1, 5, seeds(2, 5, 0, 1)))) == null, "2.8.0: prea puțin cod ca să fie comparat");
+
+        // hidden code
+        byte[] rnd = new byte[100_000]; new java.util.Random(5).nextBytes(rnd); rnd[0] = 1;
+        PackerDetector.Result h = PackerDetector.scan(list2(tempZip("classes.dex", codeDex(new String[]{"Lcom/shell/App;"}, 3, seeds(1, 3, 0, 1)), "assets/date.bin", rnd)),
+            list("com.shell.App", "com.real.Main", "com.real.Sms", "com.real.Overlay"));
+        check(h.codeHidden() && h.missing == 3 && "assets/date.bin".equals(h.payload), "2.8.0: cod criptat și componente lipsă: găsit");
+        check(PackerDetector.lines(h, true).get(0).suspicious && !PackerDetector.lines(h, false).get(0).suspicious, "2.8.0: codul ascuns e Suspect doar împreună cu acces sensibil");
+        check(PackerDetector.Result.decode(h.encode()).missing == 3 && PackerDetector.Result.decode("x") == null, "2.8.0: rezultatul se păstrează corect");
+        PackerDetector.Result clean = PackerDetector.scan(list2(tempZip("classes.dex", codeDex(new String[]{"Lcom/ok/Main;"}, 3, seeds(1, 3, 0, 1)), "assets/a.png", rnd)), list("com.ok.Main"));
+        check(!clean.any() && PackerDetector.lines(clean, true).isEmpty(), "2.8.0: aplicație normală: nimic ascuns");
+        check(PackerDetector.scan(list2(tempZip("classes.dex", codeDex(c1, 3, seeds(2, 3, 0, 1)), "assets/logo.png", codeDex(c2, 30, seeds(2, 30, 0, 1)))), list("com.bad.a")).disguised != null, "2.8.0: cod deghizat în imagine: găsit");
+        byte[] tz = zip("AndroidManifest.xml", "x", "classes.dex", "y");
+        for (int i = 0; i < tz.length - 4; i++) if (tz[i] == 'P' && tz[i + 1] == 'K' && tz[i + 2] == 1 && tz[i + 3] == 2) { tz[i + 8] |= 1; break; }
+        File tf = File.createTempFile("kira-apk", ".apk"); tf.deleteOnExit(); java.nio.file.Files.write(tf.toPath(), tz);
+        check(PackerDetector.tampering(tf) != null && PackerDetector.tampering(tempZip("AndroidManifest.xml", "x")) == null, "2.8.0: APK stricat intenționat ca să nu poată fi analizat: găsit");
+
+        // versions
+        AppHistory.Snapshot v1 = new AppHistory.Snapshot(), v2 = new AppHistory.Snapshot();
+        v1.code = 1; v1.name = "1.0"; v1.perms.add("android.permission.INTERNET"); v2.code = 2; v2.name = "2.0"; v2.a11y = true;
+        v2.perms.add("android.permission.READ_SMS"); v2.perms.add("android.permission.RECEIVE_SMS");
+        AppHistory.Diff d = AppHistory.compare(v1, AppHistory.Snapshot.decode(v2.encode()));
+        check(d.changes.size() == 2 && d.points == 50 && d.text(v1).contains("1.0"), "2.8.0: versiune nouă cu Accesibilitate și SMS: semnalat " + d.changes);
+        check(AppHistory.compare(v2, v1).changes.isEmpty() && AppHistory.compare(null, v1).changes.isEmpty(), "2.8.0: mai puține drepturi sau prima instalare: nimic de spus");
+
+        // install chain
+        InstallChain.Facts f = new InstallChain.Facts();
+        f.sideloaded = true; f.filePath = "/storage/emulated/0/Android/media/com.whatsapp/WhatsApp/Media/x.apk"; f.a11yOn = true; f.a11yAfterMin = 4; f.hidden = true;
+        InstallChain.Result ch = InstallChain.judge(f);
+        check(ch.suspicious() && ch.text().contains("WhatsApp") && ch.text().contains("după 4 minute"), "2.8.0: WhatsApp, Accesibilitate după 4 minute, fără iconiță: lanț de troian");
+        InstallChain.Facts g = new InstallChain.Facts(); g.sideloaded = true; g.filePath = "/storage/emulated/0/Download/app.apk"; g.notifOn = true;
+        check(!InstallChain.judge(g).suspicious() && !InstallChain.judge(g).notable(), "2.8.0: APK descărcat (de ex. F-Droid) cu acces la notificări: fără alarmă");
+        f.sideloaded = false;
+        check(InstallChain.judge(f).steps.isEmpty(), "2.8.0: aplicație din magazin: fără lanț");
+
+        // where the data goes
+        TrackerDetector td;
+        try (InputStream a = new FileInputStream(new File(assets, "lists/trackers.txt")); InputStream b = new FileInputStream(new File(assets, "lists/data_places.txt"))) { td = new TrackerDetector(a, b); }
+        TrackerDetector.Result tr = td.scanDex(fakeDex("Lcom/appsflyer/AppsFlyerLib;", "Lru/dgis/sdk/Map;", "Lio/rong/imlib/RongIMClient;", "Lcom/ogury/sdk/X;", "Lco/ogury/ads/X;",
+            "https://s3.ru-1.storage.selcdn.ru/x", "https://notselectel.ru.example.org/", "Vezi selectel"));
+        DataPlaces dp = DataPlaces.of(td, tr, list("events.appsflyer.com", "necunoscut.example"));
+        String t = dp.text(), hl = dp.headline();
+        check(tr.found.size() == 2 && tr.services.size() == 2, "2.8.0: hărțile și mesageria nu sunt numărate ca urmăritori " + tr.found + tr.services.keySet());
+        check(hl.contains("Israel (AppsFlyer)") && hl.contains("Rusia (2GIS)") && hl.contains("China (RongCloud)") && !hl.contains("Selectel"), "2.8.0: unde pot ajunge datele: " + hl);
+        check(t.contains("a căutat events.appsflyer.com") && t.contains("Selectel, Rusia: adresa s3.ru-1.storage.selcdn.ru") && t.contains("Ogury, țara neconfirmată"), "2.8.0: raportul separă ce a văzut, ce e în cod și ce e doar scris");
+        check(t.indexOf("Căutate cu adevărat") < t.indexOf("Cod al firmei") && t.contains("nu neapărat locul serverului"), "2.8.0: raportul spune limitele");
+        check(DataPlaces.of(td, td.scanDex(fakeDex("Lcom/ok/Main;")), null).headline() == null, "2.8.0: aplicație fără firme cunoscute: niciun rând în plus");
+        check(td.companyOf("selectel.ru.evil.com") == null, "2.8.0: domeniu care doar conține numele: nu se potrivește");
+        java.util.Set<String> names = new java.util.HashSet<String>();
+        for (TrackerDetector.Tracker x : td.all()) names.add(x.name);
+        for (String l : java.nio.file.Files.readAllLines(new File(assets, "lists/data_places.txt").toPath(), StandardCharsets.UTF_8)) {
+            if (l.isEmpty() || l.startsWith("#")) continue;
+            String[] p = l.split("\\|", -1);
+            if (p.length != 5 || p[2].trim().isEmpty() || p[3].trim().isEmpty() && p[4].trim().isEmpty() && !names.contains(p[0].trim())) check(false, "2.8.0: linie greșită în data_places.txt: " + l);
+        }
+    }
+
+    static List<File> list2(File f) { return java.util.Collections.singletonList(f); }
 }

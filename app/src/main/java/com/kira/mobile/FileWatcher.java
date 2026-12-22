@@ -265,6 +265,7 @@ final class FileWatcher {
                 if ("missing".equals(fs.lastError) && !trashed) vanished(f);
                 return;
             }
+            if (shown.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) AppWatch.apkArrived(c, f);   // 2.8.0: remember where the app came from
             if (trashed) v.reasons.add("Fișierul fusese mutat la coș (" + f.getName() + ") imediat după descărcare; Kira l-a verificat totuși.");
             Prefs.of(c).edit().putInt("watch_count", Prefs.of(c).getInt("watch_count", 0) + 1)
                 .putString("watch_last", shown + " · " + v.levelText()).apply();
