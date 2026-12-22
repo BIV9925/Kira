@@ -12,7 +12,7 @@ trap 'rm -rf "$OUT"' EXIT
 javac -encoding UTF-8 -nowarn -d "$OUT" \
   $(find "$ROOT/tools/tests/stubs" -name '*.java') \
   "$SRC/LinkAnalyzer.java" "$SRC/MessageEngine.java" "$SRC/TextModel.java" "$SRC/YaraLite.java" "$SRC/Verdict.java" "$SRC/TolerantInputStream.java" "$SRC/StreamFeeder.java" "$SRC/ContentRules.java" \
-  "$SRC/ContentAnalyzer.java" "$SRC/Hashing.java" "$SRC/TrackerDetector.java" "$SRC/PermissionAudit.java" "$SRC/KnowledgePack.java" "$SRC/UsbHeuristics.java" "$SRC/SystemDefense.java" "$SRC/IntentGuard.java" \
+  "$SRC/ContentAnalyzer.java" "$SRC/FileClues.java" "$SRC/Hashing.java" "$SRC/TrackerDetector.java" "$SRC/PermissionAudit.java" "$SRC/KnowledgePack.java" "$SRC/UsbHeuristics.java" "$SRC/SystemDefense.java" "$SRC/IntentGuard.java" \
   "$SRC/KnownApps.java" "$SRC/Dex.java" "$SRC/CodePrint.java" "$SRC/PackerDetector.java" "$SRC/AppHistory.java" "$SRC/InstallChain.java" "$SRC/SideloadRisk.java" "$SRC/DataPlaces.java" \
   "$SRC/ArchiveSource.java" "$SRC/Lzma.java" "$SRC/SevenZip.java" "$SRC/Rar.java" \
   "$ROOT/tools/tests/src/com/kira/mobile/KiraTests.java"

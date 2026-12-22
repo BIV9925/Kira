@@ -29,7 +29,7 @@ final class FindingsStore {
     /** Package name of an app result (the detail is "package  vVersion"). */
     static String pkg(Verdict v) { String d = String.valueOf(v.detail); int i = d.indexOf(' '); return i < 0 ? d : d.substring(0, i); }
 
-    /** 2.8.1: an app checked again after an update: its older result (another version) no longer counts. */
+    /** 2.9.0: an app checked again after an update: its older result (another version) no longer counts. */
     static synchronized void updateApp(Context c, Verdict v) {
         if (v.level != Verdict.Level.CLEAN) { addApp(c, v); return; }
         List<Verdict> l = load(c, "app");
@@ -38,7 +38,7 @@ final class FindingsStore {
         if (changed) save(c, "app", l);
     }
 
-    /** 2.8.1: results of a scan that did not cover the whole storage (stopped, or one folder): the older results of files it did not reach stay. */
+    /** 2.9.0: results of a scan that did not cover the whole storage (stopped, or one folder): the older results of files it did not reach stay. */
     static synchronized void mergeFiles(Context c, List<Verdict> found) {
         List<Verdict> out = new ArrayList<Verdict>(found);
         java.util.Set<String> seen = new java.util.HashSet<String>();

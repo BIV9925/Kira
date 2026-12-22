@@ -108,7 +108,7 @@ public final class KiraDatabase extends SQLiteOpenHelper {
             new File(parent, NAME + "-wal").delete();
             new File(parent, NAME + "-shm").delete();
             if (!tmp.renameTo(target)) throw new IllegalStateException("cannot rename db");
-            // 2.8.1: the lists of the installed Knowledge Pack live in the replaced file: copied again at the first use
+            // 2.9.0: the lists of the installed Knowledge Pack live in the replaced file: copied again at the first use
             p.edit().remove("db_stats").remove("db_updated_at").putBoolean("pack_reapply", KnowledgePacks.active(context) != null)
                 .putString("bundled_db_marker", marker).apply();
         } catch (Exception e) {
@@ -118,7 +118,7 @@ public final class KiraDatabase extends SQLiteOpenHelper {
         }
     }
 
-    /** 2.8.1: an update of Kira brings a new database; what the user imported or downloaded with their own key moves into it. */
+    /** 2.9.0: an update of Kira brings a new database; what the user imported or downloaded with their own key moves into it. */
     private static void keepUserRows(File fresh, File old) {
         try (SQLiteDatabase db = SQLiteDatabase.openDatabase(fresh.getPath(), null, SQLiteDatabase.OPEN_READWRITE)) {
             db.execSQL("ATTACH DATABASE ? AS old", new Object[]{old.getPath()});

@@ -259,8 +259,8 @@ public final class YaraLite {
                 for (Rule x : rules) if (x.name.equals(r.name)) throw new ParseError("regula " + r.name + " există deja");
                 for (Str s : r.strings) { s.index = allStrings.size(); allStrings.add(s); }
                 rules.add(r);
-            } catch (ParseError e) {
-                errors.add("regula " + (start + 1 < toks.size() ? toks.get(start + 1).t : "?") + " (rândul " + toks.get(start).line + "): " + e.getMessage());
+            } catch (RuntimeException e) {                    // also "\x" + letters and other text that is not what the grammar expects: only this rule is lost
+                errors.add("regula " + (start + 1 < toks.size() ? toks.get(start + 1).t : "?") + " (rândul " + toks.get(start).line + "): " + (e instanceof ParseError ? e.getMessage() : "scrisă greșit (" + e.getMessage() + ")"));
             }
             i = end;
         }

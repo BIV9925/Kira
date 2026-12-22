@@ -111,8 +111,12 @@ public final class FileScanner {
             @Override public Verdict scanApk(File apk, String n) { return apps.scanArchive(apk, n); }
             @Override public File tempDir() { return new File(context.getCacheDir(), "scan"); }
             @Override public boolean cancelled() { return cancelled; }
+            @Override public Verdict link(String url) { return links().analyze(url, false); }
         });
     }
+
+    private LinkAnalyzer links;
+    private synchronized LinkAnalyzer links() { if (links == null) links = new LinkAnalyzer(context); return links; }
 
     public Summary scanTree(Uri treeUri, Listener l) {
         Summary s = new Summary();
@@ -369,10 +373,18 @@ public final class FileScanner {
         }
         if ((isElf || isDex || isPe || (isZip && apkName)) && HARMLESS_EXT.matcher(name).matches())
             { v.add(Verdict.Level.SUSPICIOUS, 50, "Fișier deghizat: are extensie de document/media, dar conține cod executabil."); v.src(Verdict.SRC_HEURISTIC); }
+        FileClues.Finding trick = FileClues.name(name);
+        if (trick != null) { v.add(trick.level, trick.points, trick.text); v.src(Verdict.SRC_HEURISTIC); }
+        if (isPe) v.add(Verdict.Level.INFO, 10, "Program pentru Windows. Pe telefon nu pornește, dar pe calculator deschide-l doar dacă știi de unde vine.");
         if (isElf) v.add(Verdict.Level.INFO, 10, "Program executabil Linux/Android (ELF) găsit în stocare.");
         if (isDex) v.add(Verdict.Level.INFO, 10, "Cod Android (DEX) separat găsit în stocare.");
 
         analyzer.applyMatches(m.matches(), ys.matches(size, head, headLen), kind, null, head, headLen, size, v);
+
+        if (FileClues.wants(name, head, headLen)) try (InputStream in = resolver.openInputStream(uri)) {
+            byte[] data = in == null ? new byte[0] : readStart(in, FileClues.MAX_BYTES);
+            analyzer.applyClues(name, data, data.length, null, v);
+        } catch (java.io.IOException e) { v.incomplete(Verdict.Status.PARTIAL, "Linkurile din fișier nu au putut fi verificate (fișierul nu a mai putut fi citit)."); }
 
         String openable = ContentAnalyzer.openableArchive(head, headLen);
         if (openable != null) scanArchive(uri, openable, name, size, v);
@@ -381,12 +393,13 @@ public final class FileScanner {
 
         boolean zipName = lower.matches(".*\\.(zip|jar|aar|xapk|apks|apkm)$");
         boolean office = lower.matches(".*\\.(docx|docm|xlsx|xlsm|pptx|pptm|odt|ods|odp)$");
-        if (isZip && !apkName && !looksLikeApk(uri) && (zipName || office || !lower.contains("."))) {
+        // 2.9.0: every ZIP is opened, whatever its name says (an archive renamed "poza.txt" was only called "format ZIP")
+        if (isZip && !apkName && !looksLikeApk(uri)) {
+            if (!zipName && !office && HARMLESS_EXT.matcher(name).matches())
+                v.add(Verdict.Level.INFO, 15, "Fișierul este de fapt o arhivă ZIP, nu " + (lower.endsWith(".txt") ? "un text" : "ce spune numele") + ". Kira a verificat fișierele din ea.");
             try (InputStream in = resolver.openInputStream(uri)) {
                 if (in != null) analyzer.scanZip(in, name, size, 0, v, new ContentAnalyzer.ZipState(), office);
             } catch (Exception e) { v.incomplete(Verdict.Status.PARTIAL, "Arhiva nu a putut fi redeschisă pentru verificarea fișierelor din ea."); }
-        } else if (isZip && !apkName && !looksLikeApk(uri)) {
-            v.add(Verdict.Level.CLEAN, 0, "Fișier în format ZIP (" + ContentAnalyzer.kindName(kind) + ").");
         }
         if (isZip && (apkName || looksLikeApk(uri))) {
             if (size > MAX_APK_COPY) { v.incomplete(Verdict.Status.PARTIAL, "Aplicație foarte mare (peste 200 MB): s-a verificat doar amprenta."); return; }
@@ -424,6 +437,13 @@ public final class FileScanner {
         } catch (Exception e) {
             v.incomplete(Verdict.Status.PARTIAL, "Arhiva nu a putut fi copiată pentru verificarea fișierelor din ea (spațiu liber insuficient?).");
         } finally { if (tmp != null) tmp.delete(); }
+    }
+
+    private static byte[] readStart(InputStream in, int max) throws java.io.IOException {
+        java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream();
+        byte[] b = new byte[32768]; int n;
+        while (o.size() < max && (n = in.read(b, 0, Math.min(b.length, max - o.size()))) > 0) o.write(b, 0, n);
+        return o.toByteArray();
     }
 
     private boolean looksLikeApk(Uri uri) {

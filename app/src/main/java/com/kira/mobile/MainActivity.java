@@ -1013,15 +1013,20 @@ public final class MainActivity extends Activity {
             openScan(ScanEngine.USB);
         }
         else if (req == REQ_RESTORE && pendingRestoreId != null) {
-            try {
-                new Quarantine(this).restoreTo(pendingRestoreId, uri);
-                Toast.makeText(this, "Restaurat", Toast.LENGTH_SHORT).show();
-                final String rid = pendingRestoreId;
-                Workers.MISC.execute(new Runnable() { @Override public void run() { History.add(MainActivity.this, History.ACTION, "Restaurat din carantină", rid, null); } });
-            }
-            catch (Exception e) { Toast.makeText(this, "Restaurarea a eșuat: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+            final String rid = pendingRestoreId;
             pendingRestoreId = null;
-            if (on("quarfile")) back(); else rerender();
+            Workers.MISC.execute(() -> {                      // a big file takes a while to decrypt: never on the screen's thread
+                String error = null;
+                try {
+                    new Quarantine(this).restoreTo(rid, uri);
+                    History.add(this, History.ACTION, "Restaurat din carantină", rid, null);
+                } catch (Exception e) { error = String.valueOf(e.getMessage()); }
+                final String shown = error;
+                ui(() -> {
+                    Toast.makeText(this, shown == null ? "Restaurat" : "Restaurarea a eșuat: " + shown, shown == null ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+                    if (on("quarfile")) back(); else rerender();
+                });
+            });
         } else if (req == REQ_IMPORT) {
             updating = true; updateRan = true; updateStep = "Se importă…"; rerender();
             Workers.UPDATE.execute(new Runnable() {

@@ -926,7 +926,7 @@ public final class LinkAnalyzer {
     /** Kept for older callers: only the final address. */
     public String resolveShortLink(String url) { return resolveRedirects(url).finalUrl; }
 
-    private static String hostOf(String urlOrHost) {
+    static String hostOf(String urlOrHost) {
         ParsedUrl p = ParsedUrl.parse(urlOrHost);
         return p == null ? String.valueOf(urlOrHost) : p.host;
     }
@@ -995,6 +995,23 @@ public final class LinkAnalyzer {
     private static String normalizeDigits(String s) {
         return s.replace('0', 'o').replace('1', 'l').replace('3', 'e').replace('4', 'a').replace('5', 's').replace('7', 't')
             .replace('8', 'b').replace("rn", "m").replace("vv", "w");
+    }
+
+    /** 2.9.0: the brand a page title speaks of ("FAN Courier - plata"), or null. Whole words only. */
+    static String brandNamed(String title) {
+        String[] w = java.text.Normalizer.normalize(title.toLowerCase(Locale.ROOT), java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").split("[^a-z0-9]+");
+        for (int len = 3; len >= 1; len--) for (int i = 0; i + len <= w.length; i++) {
+            StringBuilder b = new StringBuilder();
+            for (int j = i; j < i + len; j++) b.append(w[j]);
+            if (b.length() >= 3 && BRANDS.containsKey(b.toString())) return b.toString();
+        }
+        return null;
+    }
+
+    static boolean belongsTo(String host, String brand) {
+        String[] d = BRANDS.get(brand);
+        if (d != null) for (String x : d) if (host.equals(x) || host.endsWith("." + x)) return true;
+        return ownCountrySite(registrable(host)) && host.contains(brand);
     }
 
     private static String officialOf(String brand) { String[] d = BRANDS.get(brand); return d == null ? brand : d[0]; }

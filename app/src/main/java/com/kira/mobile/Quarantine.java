@@ -36,7 +36,7 @@ final class Quarantine {
     /** @return true if the original was deleted as well. */
     boolean isolate(Uri source, String name, String sha256, String reason) throws Exception {
         synchronized (Quarantine.class) {
-            // 2.8.1: the original could not be deleted last time and was found again: one copy is enough
+            // 2.9.0: the original could not be deleted last time and was found again: one copy is enough
             if (!has(name, sha256)) copyIn(source, name, sha256, reason);
         }
         try {

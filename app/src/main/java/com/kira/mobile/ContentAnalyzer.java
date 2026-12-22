@@ -38,13 +38,15 @@ final class ContentAnalyzer {
         Verdict scanApk(File apk, String name);
         File tempDir();
         boolean cancelled();
+        /** 2.9.0: offline verdict for an address written inside a file; null when it cannot be judged here (tests). */
+        default Verdict link(String url) { return null; }
     }
 
     enum Kind { EXECUTABLE, LIBRARY, APK, ARCHIVE, SCRIPT, SOURCE, DOCUMENT, DATA, MEDIA, OTHER }
 
     static final String SRC_YARA = "Reguli YARA (Kira)";
     static final long MAX_RULE_BYTES = 8L * 1024 * 1024;
-    static final int HEAD = 256;
+    static final int HEAD = 512;
 
     private final ContentRules rules;
     private final YaraLite yara;
@@ -93,16 +95,17 @@ final class ContentAnalyzer {
         return Kind.OTHER;
     }
 
-    /** 7z and RAR, opened by {@link ArchiveSource}. Returns the format name, or null. */
+    /** 7z, RAR, GZIP and TAR, opened by {@link ArchiveSource}. Returns the format name, or null. */
     static String openableArchive(byte[] h, int n) {
         if (n >= 6 && h[0] == '7' && h[1] == 'z' && (h[2] & 255) == 0xBC && (h[3] & 255) == 0xAF && h[4] == 0x27 && h[5] == 0x1C) return "7z";
+        if (n >= 3 && (h[0] & 255) == 0x1F && (h[1] & 255) == 0x8B && h[2] == 8) return "GZIP";
+        if (n >= 263 && h[257] == 'u' && h[258] == 's' && h[259] == 't' && h[260] == 'a' && h[261] == 'r') return "TAR";
         if (n >= 6 && h[0] == 'R' && h[1] == 'a' && h[2] == 'r' && h[3] == '!' && h[4] == 0x1A && h[5] == 0x07) return "RAR";
         return null;
     }
 
     /** Formats Kira cannot open. Returns the format name, or null. */
     static String unsupportedArchive(byte[] h, int n) {
-        if (n >= 3 && (h[0] & 255) == 0x1F && (h[1] & 255) == 0x8B) return "GZIP";
         if (n >= 3 && h[0] == 'B' && h[1] == 'Z' && h[2] == 'h') return "BZIP2";
         if (n >= 6 && (h[0] & 255) == 0xFD && h[1] == '7' && h[2] == 'z' && h[3] == 'X' && h[4] == 'Z') return "XZ";
         if (n >= 4 && (h[0] & 255) == 0x28 && (h[1] & 255) == 0xB5 && (h[2] & 255) == 0x2F && (h[3] & 255) == 0xFD) return "Zstandard";
@@ -231,6 +234,35 @@ final class ContentAnalyzer {
         }
     }
 
+    // ================================================================== what the file would do when opened (2.9.0)
+
+    /** Adds the findings of {@link FileClues} and judges the links written in the file. */
+    void applyClues(String name, byte[] data, int len, String where, Verdict v) {
+        String pre = where == null ? "" : "În arhivă („" + abbreviate(where) + "”): ";
+        FileClues.Result c = FileClues.look(name, data, len);
+        for (FileClues.Finding f : c.findings) {
+            boolean said = false;
+            if (f.same != null) for (String r : v.reasons) if (r.contains("(regula " + f.same + ")")) said = true;
+            if (said) { v.raise(f.level); continue; }
+            v.add(f.level, f.points, pre + f.text);
+            v.src(Verdict.SRC_HEURISTIC);
+        }
+        int bad = 0; String shown = null; Verdict worst = null;
+        for (String u : c.links) {
+            if (hooks.cancelled()) break;
+            Verdict l = hooks.link(u);
+            if (l == null || l.level != Verdict.Level.SUSPICIOUS && l.level != Verdict.Level.MALWARE) continue;
+            bad++;
+            if (worst == null || l.level.ordinal() > worst.level.ordinal() || l.level == worst.level && l.riskScore > worst.riskScore) { worst = l; shown = u; }
+        }
+        if (worst == null) return;
+        String why = worst.reasons.isEmpty() ? "" : " " + worst.reasons.get(0);
+        v.add(worst.level, Math.max(45, Math.min(90, worst.riskScore)), pre + (bad == 1 ? "Conține un link periculos" : "Conține " + bad + " linkuri periculoase, de exemplu")
+            + " („" + abbreviate(shown) + "”)." + why + " Nu îl deschide.");
+        v.sources.addAll(worst.sources);
+        if (v.category == null) v.category = "Fișier cu link periculos";
+    }
+
     // ================================================================== archives
 
     static final int MAX_ZIP_DEPTH = 3, MAX_ZIP_ENTRIES = 5000;
@@ -330,11 +362,17 @@ final class ContentAnalyzer {
             YaraLite.Scanner ys = yara == null ? null : yara.newScanner();
             File tmp = null; OutputStream tmpOut = null;
             byte[] head = new byte[HEAD]; int headLen = 0;
+            java.io.ByteArrayOutputStream clue = null;
+            FileClues.Finding trick = FileClues.name(shortName);
+            if (trick != null) { v.add(trick.level, trick.points, "În arhivă: " + trick.text); v.src(Verdict.SRC_HEURISTIC); }
             long n = 0; int r; long ruleFed = 0; boolean damaged = false, complete = false;
             try {
                 while ((r = src.read(buf)) > 0) {
                     if (n == 0) {
+                        byte[] more = r < HEAD ? new byte[HEAD] : null;           // some readers give the first bytes in small pieces
+                        for (int k; more != null && r < HEAD && (k = src.read(more)) > 0; ) { System.arraycopy(more, 0, buf, r, k); r += k; }
                         format = openableArchive(buf, r);
+                        if (FileClues.wants(shortName, buf, r)) clue = new java.io.ByteArrayOutputStream();
                         if (nestedZip || format != null) {
                             if (depth < MAX_ZIP_DEPTH) {
                                 File dir = hooks.tempDir(); dir.mkdirs();
@@ -353,6 +391,7 @@ final class ContentAnalyzer {
                     }
                     md.update(buf, 0, r);
                     if (tmpOut != null) tmpOut.write(buf, 0, r);
+                    if (clue != null && clue.size() < FileClues.MAX_BYTES) clue.write(buf, 0, (int) Math.min(r, FileClues.MAX_BYTES - clue.size()));
                     if (ruleFed < MAX_RULE_BYTES) { m.feed(buf, r); if (ys != null) ys.feed(buf, r); ruleFed += r; }
                     if (hooks.cancelled()) { v.incomplete(Verdict.Status.PARTIAL, "Scanarea a fost oprită înainte de finalul arhivei."); return; }
                 }
@@ -374,6 +413,7 @@ final class ContentAnalyzer {
             }
             Kind k = kind(en, head, headLen);
             applyMatches(m.matches(), ys == null ? null : ys.matches(n, head, headLen), k, where, head, headLen, n, v);
+            if (clue != null && !referenceProject(st, k)) applyClues(shortName, clue.toByteArray(), clue.size(), where, v);
             String fmt = unsupportedArchive(head, headLen);
             if (fmt != null) v.incomplete(Verdict.Status.PARTIAL, "Conține arhiva „" + abbreviate(en) + "” (" + fmt + "): Kira nu poate deschide acest format, fișierele din ea NU au fost verificate.");
             if (devTool) st.devTools.add(shortName);
@@ -406,6 +446,9 @@ final class ContentAnalyzer {
         }
         if (seen == 0 && depth == 0) v.incomplete(Verdict.Status.CORRUPT, "Arhiva „" + abbreviate(archiveName) + "” nu conține niciun fișier care să poată fi citit (coruptă sau în alt format).");
     }
+
+    /** Build scripts and web pages of a source project are judged as a whole ({@link #finishArchive}), not one by one. */
+    private static boolean referenceProject(ZipState st, Kind k) { return st.project && k == Kind.SCRIPT; }
 
     private static void count(Map<String, Integer> m, String k) { Integer c = m.get(k); m.put(k, c == null ? 1 : c + 1); }
 
