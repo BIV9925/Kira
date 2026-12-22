@@ -143,6 +143,7 @@ public final class MessageEngine {
         Set<String> needed = new LinkedHashSet<String>();
         for (Rule r : rules.values()) { needed.addAll(r.all); needed.addAll(r.any); needed.addAll(r.none); }
         for (String n : new String[]{"PROTECTIVE", "NOT_PROTECTIVE", "GIVES_CODE", "CLAUSE_SPLIT"}) needed.add(n);
+        if (defs.containsKey("REPORTING")) needed.add("REPORTING");
         for (String n : needed) {
             if (!defs.containsKey(n)) { errors.add("tiparul @" + n + " nu este definit"); continue; }
             try { compiled.put(n, Pattern.compile(expand(n, 0))); }
@@ -247,6 +248,8 @@ public final class MessageEngine {
             if (mr.probability >= model.suspect && !shortText)
                 signs.add(new Sign("modelul AI offline al Kira recunoaște în text tiparul mesajelor de fraudă și spam pe care a fost antrenat (" + pct + "% asemănare)",
                     sure ? 60 : 45, sure, null));
+            // news ("Bitcoin a crescut cu 4%, potrivit…") only looks like fraud: it asks for nothing and leads nowhere
+            else if (signs.isEmpty() && linkCount == 0 && find("REPORTING", t)) { }
             else if (mr.probability >= model.attention || (shortText && mr.probability >= model.suspect))
                 signs.add(new Sign("modelul AI offline găsește asemănări cu mesajele de fraudă (" + pct + "%)", 25, false, null));
         }

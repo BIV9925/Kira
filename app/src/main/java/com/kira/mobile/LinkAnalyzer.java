@@ -28,7 +28,10 @@ import java.util.regex.Pattern;
 public final class LinkAnalyzer {
     private static final Pattern URL_FINDER = Pattern.compile(
         "(?i)\\b((?:https?://|www\\.)[^\\s<>\"'`]+|(?:[a-z0-9\\u00a1-\\uffff](?:[a-z0-9\\u00a1-\\uffff-]{0,61}[a-z0-9\\u00a1-\\uffff])?\\.)+(?:[a-z]{2,24}|xn--[a-z0-9-]{2,59})(?:/[^\\s<>\"'`]*)?)");
-    private static final Set<String> FILE_SUFFIXES = set("jpg", "jpeg", "png", "gif", "pdf", "doc", "docx", "txt", "mp3", "mp4", "zip", "html", "js", "json", "xml", "csv", "webp", "heic");
+    private static final Set<String> FILE_SUFFIXES = set("jpg", "jpeg", "png", "gif", "pdf", "doc", "docx", "txt", "mp3", "mp4", "zip", "html", "js", "json", "xml", "csv", "webp", "heic",
+        "apk", "xapk", "apks", "exe", "msi", "xls", "xlsx", "ppt", "pptx", "rar", "7z", "iso", "dmg", "epub", "kpack");
+    /** Account pages of a site where other pages belong to anyone (used only for the text of a message). */
+    private static final Pattern ACCOUNT_PAGE = Pattern.compile("^https://(?:github|gitlab)\\.com/(?:settings|login|notifications|-/profile|-/user_settings)(?:[/?#].*)?$", Pattern.CASE_INSENSITIVE);
     private static final Set<String> RISKY_TLDS = set("zip", "mov", "top", "xyz", "click", "icu", "cfd", "sbs", "rest", "monster", "buzz", "cyou",
         "quest", "bond", "lol", "tk", "ml", "ga", "cf", "gq", "shop", "online", "site", "live", "support", "help", "loan", "win", "vip", "work", "fit",
         "cc", "beauty", "hair", "skin", "makeup", "autos", "boats", "bid", "men");
@@ -386,7 +389,7 @@ public final class LinkAnalyzer {
         if (linkCount > 0) for (String raw : extractUrls(text)) {
             ParsedUrl u = ParsedUrl.parse(raw);
             if (u != null && u.ipv4 == null && !u.ipv6 && u.userinfo == null && !u.encodedHost && u.nestedUrls.isEmpty() && cloudHost(u.host) == null
-                && isTrusted(u.host) && u.unicodeHost.equals(u.host)) official.add(raw);
+                && (isTrusted(u.host) || ACCOUNT_PAGE.matcher(raw).matches()) && u.unicodeHost.equals(u.host)) official.add(raw);
         }
         return e.analyze(text, linkCount, official);
     }

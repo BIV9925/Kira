@@ -46,6 +46,7 @@ final class KnownApps {
         /** Another app that shows exactly the name of a known app. */ SAME_NAME,
         /** Known name plus words such as "update", "security", "plus", "mod". */ NAME_PLUS,
         /** Package name almost identical to the real one ("com.whatsap"). */ LOOKALIKE_PACKAGE,
+        /** The name of a bank or wallet among other words ("Curs BCR Euro"): often honest, worth a look. */ MENTIONS,
         /** Weak sign only: the name is a common word. */ MAYBE
     }
 
@@ -63,6 +64,7 @@ final class KnownApps {
                 case NAME_PLUS: return m ? 60 : 45;
                 case LOOKALIKE_PACKAGE: return m ? 65 : 50;
                 case UNVERIFIED: return 15;
+                case MENTIONS: return 20;
                 case MAYBE: return 10;
                 default: return 0;
             }
@@ -84,6 +86,8 @@ final class KnownApps {
                     return "Numele tehnic (" + detail + ") imită aproape literă cu literă aplicația " + n + " (" + app.pkg + "), dar nu este ea." + steal;
                 case UNVERIFIED:
                     return "Are numele tehnic al aplicației " + n + ", dar nu e instalată dintr-un magazin oficial, iar producătorul nu își publică semnătura, deci Kira nu poate confirma că e cea adevărată. Mai sigur: dezinstaleaz-o și instaleaz-o din magazin.";
+                case MENTIONS:
+                    return "Folosește numele " + n + " („" + detail + "”), dar nu este făcută de producătorul aplicației adevărate și nu vine dintr-un magazin oficial. Nu introduce în ea date de card, parole sau coduri.";
                 case MAYBE:
                     return "Are același nume ca aplicația cunoscută " + n + ", dar e făcută de altcineva. Numele e un cuvânt obișnuit, deci poate fi o coincidență: verifică dacă e aplicația pe care o voiai.";
                 default: return "";
@@ -138,7 +142,10 @@ final class KnownApps {
     private static final Set<String> BAIT = new HashSet<String>(java.util.Arrays.asList(
         "update", "updater", "actualizare", "actualizat", "nou", "noua", "new", "security", "securitate", "secure", "protect", "protectie", "verify", "verificare",
         "token", "auth", "autentificare", "confirmare", "support", "suport", "asistenta", "bonus", "premiu", "voucher", "gold", "plus", "pro", "premium", "vip",
-        "mod", "gb", "unlocked", "hack", "free", "gratis", "app", "apk", "mobile", "mobil", "official", "oficial", "2026", "2027", "v2", "client", "login", "plati", "card", "romania", "ro"));
+        "mod", "gb", "unlocked", "hack", "free", "gratis", "app", "apk", "mobile", "mobil", "official", "oficial", "2026", "2027", "v2", "client", "login", "plati", "card", "romania", "ro",
+        "reactivare", "reactiveaza", "reactivate", "deblocare", "unlock", "validare", "validate", "restore", "restaurare", "recuperare", "recovery", "rambursare", "refund", "colet", "coletul",
+        "livrare", "delivery", "tracking", "plata", "payment", "taxa", "amenda", "alerta", "alert", "antifrauda", "protectia", "siguranta", "safe", "shield", "id", "kyc", "reward", "rewards",
+        "castig", "castiga", "cadou", "gift", "investitii", "invest", "actiuni", "wallet", "beta", "lite", "latest", "original", "2028", "v3", "ios", "android", "web", "online"));
 
     /** @param certs SHA-256 of the signing certificates (hex, any case) */
     Result check(String pkg, String label, Collection<String> certs) {
@@ -167,6 +174,8 @@ final class KnownApps {
         if (plus != null && !intersects(plus.certs, mine)) return new Result(Kind.NAME_PLUS, plus, label.trim());
         App near = lookalike(pkg);
         if (near != null && !intersects(near.certs, mine)) return new Result(Kind.LOOKALIKE_PACKAGE, near, pkg);
+        App said = mentioned(label);
+        if (said != null && !intersects(said.certs, mine)) return new Result(Kind.MENTIONS, said, label.trim());
         return NOTHING;
     }
 
@@ -186,6 +195,19 @@ final class KnownApps {
             for (int j = 0; j < w.size() && onlyBait; j++) if ((j < i || j >= i + len) && !BAIT.contains(w.get(j))) onlyBait = false;
             if (!onlyBait) continue;
             for (App a : l) if (!a.weak.contains(b.toString())) return a;
+        }
+        return null;
+    }
+
+    /** A bank or wallet named anywhere in the title, whatever the other words are. */
+    private App mentioned(String label) {
+        List<String> w = words(label);
+        if (w.size() < 2 || w.size() > 9) return null;
+        for (int len = Math.min(4, w.size() - 1); len >= 1; len--) for (int i = 0; i + len <= w.size(); i++) {
+            StringBuilder b = new StringBuilder();
+            for (int j = i; j < i + len; j++) b.append(w.get(j));
+            List<App> l = byName.get(b.toString());
+            if (l != null) for (App a : l) if (a.money() && !a.weak.contains(b.toString())) return a;
         }
         return null;
     }
