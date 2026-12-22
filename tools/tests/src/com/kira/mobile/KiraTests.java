@@ -852,12 +852,13 @@ public final class KiraTests {
         check(v != null && v.isThreat(), "2.8.0: viermele USB e găsit și pe un card de instalare");
         Verdict elf = new Verdict();
         elf.add(Verdict.Level.INFO, 10, UsbHeuristics.ELF_ONLY + ".");
-        check(UsbHeuristics.normalSystemFile(elf), "2.8.0: modul de pornire (doar ELF): normal pe un card de instalare");
+        check(UsbHeuristics.normalSystemFile(elf, "boot/grub2/i386-pc/a.mod"), "2.8.0: modul de pornire (doar ELF): normal pe un card de instalare");
+        check(!UsbHeuristics.normalSystemFile(elf, "Poze/a.mod") && !UsbHeuristics.normalSystemFile(elf, "boot"), "2.8.0: același program în afara folderelor de pornire rămâne de urmărit");
         elf.add(Verdict.Level.INFO, 5, "Alt semn.");
-        check(!UsbHeuristics.normalSystemFile(elf), "2.8.0: ELF cu încă un semn rămâne de urmărit");
+        check(!UsbHeuristics.normalSystemFile(elf, "boot/a.mod"), "2.8.0: ELF cu încă un semn rămâne de urmărit");
         Verdict bad = new Verdict();
         bad.add(Verdict.Level.MALWARE, 100, UsbHeuristics.ELF_ONLY + ".");
-        check(!UsbHeuristics.normalSystemFile(bad), "2.8.0: un ELF periculos nu e niciodată „normal”");
+        check(!UsbHeuristics.normalSystemFile(bad, "boot/a.mod"), "2.8.0: un ELF periculos nu e niciodată „normal”");
     }
 
     // ------------------------------------------------------------------ Kira must not detect its own code

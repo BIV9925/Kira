@@ -65,11 +65,22 @@ final class UsbHeuristics {
         return boot && system;
     }
 
+    /** Boot modules are only in these folders; the same kind of file anywhere else on the card stays a finding. */
+    private static final Set<String> MODULES = new HashSet<String>(java.util.Arrays.asList("efi", "boot", "isolinux", "syslinux"));
+
+    /** First folder of a path relative to the medium ("boot/grub2/a.mod" -> "boot"), "" for a file directly in the root. */
+    static String topFolder(String path) {
+        String p = path == null ? "" : path;
+        while (p.startsWith("/")) p = p.substring(1);
+        int i = p.indexOf('/');
+        return i < 0 ? "" : p.substring(0, i).toLowerCase(Locale.ROOT);
+    }
+
     static final String ELF_ONLY = "Program executabil Linux/Android (ELF)";
 
     /** The only thing Kira noticed is "this is a Linux program", which every install card is full of (boot modules). Anything else stays a finding. */
-    static boolean normalSystemFile(Verdict v) {
-        return v.level == Verdict.Level.INFO && v.riskScore <= 10 && !v.limited && v.status == Verdict.Status.FULL
+    static boolean normalSystemFile(Verdict v, String path) {
+        return MODULES.contains(topFolder(path)) && v.level == Verdict.Level.INFO && v.riskScore <= 10 && !v.limited && v.status == Verdict.Status.FULL
             && v.reasons.size() == 1 && v.reasons.get(0).startsWith(ELF_ONLY);
     }
 }

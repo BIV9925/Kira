@@ -58,6 +58,16 @@ final class ScanEngine {
 
     static void addListener(Listener l) { LISTENERS.add(l); }
     static void removeListener(Listener l) { LISTENERS.remove(l); }
+    /** Path of a scanned file relative to its stick/card, from a file or a document address ("1234-ABCD:boot/x"). */
+    static String onMedium(Uri uri, File dir) {
+        if (dir != null) {
+            String p = String.valueOf(uri.getPath()), root = dir.getPath() + "/";
+            return p.startsWith(root) ? p.substring(root.length()) : "";
+        }
+        String id = android.provider.DocumentsContract.getDocumentId(uri);
+        return id.substring(id.indexOf(':') + 1);
+    }
+
     static boolean anyRunning() { return APPS.running || FILES.running || USB.running; }
 
     /** Tells the screen and the notification that something changed (at most ~8 times a second). */
@@ -216,7 +226,7 @@ final class ScanEngine {
                     FileScanner.Listener l = new FileScanner.Listener() {
                         @Override public void onProgress(int n, String file) { USB.done = n; USB.progress = name + ": " + n + " fișiere · " + file; changed(); }
                         @Override public void onFinding(Verdict v, Uri uri) {
-                            if (install && UsbHeuristics.normalSystemFile(v)) { normal[0]++; return; }   // 2.8.0: boot modules of an install card
+                            if (install && UsbHeuristics.normalSystemFile(v, onMedium(uri, dir))) { normal[0]++; return; }   // 2.8.0: boot modules of an install card
                             v.uri = String.valueOf(uri); v.kind = "file"; USB.add(v);
                             if (v.isThreat()) History.add(c, History.DETECTION, v.levelText() + ": " + v.target, firstReason(v), sourcesOf(v));
                             changed();
