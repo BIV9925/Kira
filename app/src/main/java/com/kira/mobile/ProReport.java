@@ -64,7 +64,7 @@ final class ProReport {
     private static String domains(Context c, int uid) {
         StringBuilder b = new StringBuilder();
         if (!Prefs.dnsPerApp(c)) {
-            return "Domeniile cu care vorbește: pornește „Jurnal domenii per aplicație” din Setări › Kira Pro (merge doar cu filtrul web Kira pornit, nu în paralel cu NordVPN).\n";
+            return "Domeniile cu care vorbește: pornește „Domenii per aplicație” din Setări › Kira Pro (merge doar cu filtrul web Kira pornit, nu în paralel cu NordVPN).\n";
         }
         List<DnsLog.Entry> l = DnsLog.get(c).forUid(uid);
         if (l.isEmpty()) return "Niciun domeniu înregistrat încă pentru această aplicație (jurnalul se umple cât timp filtrul web Kira e pornit).\n";

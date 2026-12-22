@@ -1,14 +1,22 @@
 package com.kira.mobile;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.Switch;
@@ -18,13 +26,20 @@ import android.widget.TextView;
 final class Ui {
     static final int BG = Color.parseColor("#0B0B0F");
     static final int CARD = Color.parseColor("#17171E");
-    static final int CARD2 = Color.parseColor("#20202A");
+    static final int CARD2 = Color.parseColor("#24242E");
     static final int ACCENT = Color.parseColor("#E0313B");
     static final int TEXT = Color.parseColor("#F2F2F5");
-    static final int MUTED = Color.parseColor("#9A9AA6");
-    static final int GREEN = Color.parseColor("#34C77B");
+    static final int MUTED = Color.parseColor("#A6A6B2");
+    static final int GREEN = Color.parseColor("#5BD695");
     static final int AMBER = Color.parseColor("#F5A524");
-    static final int RED = Color.parseColor("#FF4D57");
+    static final int RED = Color.parseColor("#FF8188");
+    /** 2.8.0: filled buttons and switches (white text stays readable), selected tab, thin lines, icons, info window. */
+    static final int FILL = Color.parseColor("#D92B36");
+    static final int NAV_ON = Color.parseColor("#FF6A72");
+    static final int LINE = Color.parseColor("#2A2A35");
+    static final int ICON = Color.parseColor("#C9C9D2");
+    static final int SHEET = Color.parseColor("#20202A");
+    static final int BLUE = Color.parseColor("#7AA7FF");
 
     private final Context c;
     Ui(Context c) { this.c = c; }
@@ -50,9 +65,9 @@ final class Ui {
     LinearLayout card() {
         LinearLayout l = column();
         GradientDrawable g = new GradientDrawable();
-        g.setColor(CARD); g.setCornerRadius(dp(16));
+        g.setColor(CARD); g.setCornerRadius(dp(18));
         l.setBackground(g);
-        l.setPadding(dp(16), dp(14), dp(16), dp(14));
+        l.setPadding(dp(16), dp(16), dp(16), dp(16));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(0, 0, 0, dp(12));
         l.setLayoutParams(lp);
@@ -80,34 +95,41 @@ final class Ui {
 
     Button button(String s, boolean primary, View.OnClickListener l) {
         Button b = new Button(c);
-        b.setText(s); b.setAllCaps(false); b.setTextSize(15);
+        b.setText(s); b.setAllCaps(false); b.setTextSize(primary ? 17 : 16);
         b.setTextColor(primary ? Color.WHITE : TEXT);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(primary ? ACCENT : CARD2); g.setCornerRadius(dp(12));
-        b.setBackground(g);
-        b.setPadding(dp(14), dp(10), dp(14), dp(10));
+        b.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        b.setStateListAnimator(null);
+        b.setBackground(pressable(primary ? FILL : CARD2, 16));
+        b.setMinHeight(dp(52)); b.setMinimumHeight(dp(52));
+        b.setPadding(dp(16), dp(12), dp(16), dp(12));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.setMargins(0, dp(6), 0, dp(4));
+        lp.setMargins(0, 0, 0, dp(12));
         b.setLayoutParams(lp);
         b.setOnClickListener(l);
         return b;
     }
 
-    Switch toggle(String s, boolean on) {
-        Switch sw = new Switch(c);
-        sw.setText(s); sw.setTextColor(TEXT); sw.setTextSize(15); sw.setChecked(on);
-        sw.setPadding(0, dp(8), 0, dp(8));
-        return sw;
+    GradientDrawable shape(int color, int radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color); g.setCornerRadius(dp(radius));
+        return g;
+    }
+
+    /** Rounded background that lights up when touched. */
+    Drawable pressable(int color, int radius) {
+        return new RippleDrawable(ColorStateList.valueOf(Color.argb(50, 255, 255, 255)), shape(color, radius), shape(Color.WHITE, radius));
     }
 
     EditText input(String hint, boolean multiline, boolean secret) {
         EditText e = new EditText(c);
         e.setHint(hint); e.setHintTextColor(MUTED); e.setTextColor(TEXT); e.setTextSize(15);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(CARD2); g.setCornerRadius(dp(10));
+        GradientDrawable g = shape(CARD, 14);
+        g.setStroke(dp(1), Color.parseColor("#34343F"));
         e.setBackground(g);
-        e.setPadding(dp(12), dp(10), dp(12), dp(10));
-        if (multiline) { e.setMinLines(3); e.setGravity(Gravity.TOP | Gravity.START); }
+        e.setTextSize(16);
+        e.setMinHeight(dp(50));
+        e.setPadding(dp(14), dp(12), dp(14), dp(12));
+        if (multiline) { e.setMinLines(5); e.setMaxLines(10); e.setGravity(Gravity.TOP | Gravity.START); }
         else e.setSingleLine(true);
         if (secret) e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         return e;
@@ -150,60 +172,211 @@ final class Ui {
         return c;
     }
 
-    /** Big score tile: animated arc gauge + label, tappable. pending = still being calculated. */
-    LinearLayout scoreTile(String label, int score, String hint, boolean pending, View.OnClickListener l) {
-        LinearLayout t = card();
-        t.setGravity(Gravity.CENTER_HORIZONTAL);
-        t.setPadding(dp(10), dp(14), dp(10), dp(14));
-        int col = pending ? MUTED : ScoreRing.colorFor(score);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(CARD); g.setCornerRadius(dp(18));
-        g.setStroke(dp(1), Color.argb(110, Color.red(col), Color.green(col), Color.blue(col)));
-        t.setBackground(g);
-        t.addView(new ScoreRing(c, label, score, pending), new LinearLayout.LayoutParams(-1, -2));
-        TextView lb = text(label, 14, TEXT); lb.setGravity(Gravity.CENTER); lb.setTypeface(Typeface.DEFAULT_BOLD);
-        lb.setPadding(0, dp(2), 0, 0);
-        t.addView(lb);
-        TextView h = muted(hint); h.setGravity(Gravity.CENTER); h.setTextSize(12);
-        t.addView(h);
-        t.setOnClickListener(l);
+    // ------------------------------------------------------------------ 2.8.0 blocks shared by every page
+
+    /** Small grey title above a group. */
+    TextView label(String s) {
+        TextView t = text(s, 14, MUTED);
+        t.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        t.setPadding(dp(4), dp(6), dp(4), dp(8));
+        if (Build.VERSION.SDK_INT >= 28) t.setAccessibilityHeading(true);
         return t;
     }
 
-    /** Pill-shaped tappable status line. */
-    TextView chip(String s, int color, View.OnClickListener l) {
-        TextView t = text(s, 15, color);
+    /** Grey explanation line between blocks. */
+    TextView note(String s) {
+        TextView t = text(s, 14, MUTED);
+        t.setPadding(dp(4), 0, dp(4), dp(12));
+        return t;
+    }
+
+    /** Card with one coloured line and one sentence: the state of the page. */
+    LinearLayout state(String title, int color, String why) {
+        LinearLayout l = card();
+        TextView t = text(title, 19, color);
         t.setTypeface(Typeface.DEFAULT_BOLD);
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(CARD2); g.setCornerRadius(dp(20)); g.setStroke(dp(1), color);
-        t.setBackground(g);
-        t.setPadding(dp(14), dp(8), dp(14), dp(8));
-        if (l != null) t.setOnClickListener(l);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.setMargins(0, dp(6), 0, dp(6));
-        t.setLayoutParams(lp);
+        l.addView(t);
+        if (why != null && !why.isEmpty()) { TextView w = text(why, 15, Color.parseColor("#D5D5DC")); w.setPadding(0, dp(6), 0, 0); l.addView(w); }
+        return l;
+    }
+
+    /** Thin progress line; max 0 = unknown length. */
+    ProgressBar bar(int done, int max) {
+        ProgressBar p = new ProgressBar(c, null, android.R.attr.progressBarStyleHorizontal);
+        p.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        p.setIndeterminateTintList(ColorStateList.valueOf(ACCENT));
+        p.setIndeterminate(max <= 0);
+        if (max > 0) { p.setMax(max); p.setProgress(done); }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, dp(14));
+        lp.setMargins(dp(2), 0, dp(2), dp(12));
+        p.setLayoutParams(lp);
+        return p;
+    }
+
+    ImageView icon(int res, int color, int size) {
+        ImageView i = new ImageView(c);
+        i.setImageResource(res);
+        i.setColorFilter(color);
+        i.setLayoutParams(new LinearLayout.LayoutParams(dp(size), dp(size)));
+        i.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return i;
+    }
+
+    /** Rows in one rounded card, separated by thin lines. */
+    LinearLayout group(Row... rows) { return group(java.util.Arrays.asList(rows)); }
+
+    LinearLayout group(java.util.List<Row> rows) {
+        LinearLayout g = column();
+        g.setBackground(shape(CARD, 18));
+        g.setClipToOutline(true);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, dp(12));
+        g.setLayoutParams(lp);
+        for (Row r : rows) {
+            if (r == null) continue;
+            if (g.getChildCount() > 0) { View line = new View(c); line.setBackgroundColor(LINE); g.addView(line, new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)))); }
+            g.addView(r.view());
+        }
+        return g;
+    }
+
+    Row row(String title) { return new Row(title); }
+
+    /** One line of a group: icon, title, short text under it, a value or a switch on the right, an arrow when it opens something. */
+    final class Row {
+        private final String title;
+        private String sub, value, badge, detail, emoji;
+        private int icon, iconColor = ICON, subColor = MUTED, valueColor = MUTED, badgeColor;
+        private Drawable picture;
+        private Boolean on;
+        private Boolean selected;
+        private Toggle toggle;
+        private Runnable tap;
+
+        Row(String title) { this.title = title == null ? "" : title; }
+        Row icon(int res) { icon = res; return this; }
+        Row icon(int res, int color) { icon = res; iconColor = color; return this; }
+        Row emoji(String e) { emoji = e; return this; }
+        /** App icon, or a coloured letter until it is known. */
+        Row app(Drawable d, boolean warn) {
+            picture = d; badge = title.isEmpty() ? "?" : new String(Character.toChars(title.codePointAt(0))).toUpperCase(java.util.Locale.ROOT);
+            badgeColor = Color.parseColor(warn ? "#6B4A12" : "#27405F"); return this;
+        }
+        Row sub(String s) { sub = s; return this; }
+        Row sub(String s, int color) { sub = s; subColor = color; return this; }
+        Row value(String s) { value = s; return this; }
+        Row value(String s, int color) { value = s; valueColor = color; return this; }
+        Row open(Runnable r) { tap = r; return this; }
+        /** Opens and closes this longer text under the row. */
+        Row detail(String s) { detail = s; return this; }
+        Row toggle(boolean isOn, Toggle t) { on = isOn; toggle = t; return this; }
+        Row choice(boolean chosen, Runnable r) { selected = chosen; tap = r; return this; }
+
+        View view() {
+            final LinearLayout box = column();
+            LinearLayout r = Ui.this.row();
+            r.setMinimumHeight(dp(58));
+            r.setPadding(dp(14), dp(9), dp(14), dp(9));
+            if (picture != null) {
+                ImageView i = new ImageView(c);
+                i.setImageDrawable(picture);
+                i.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                r.addView(i, new LinearLayout.LayoutParams(dp(36), dp(36)));
+            } else if (badge != null) {
+                TextView b = text(badge, 16, TEXT); b.setTypeface(Typeface.DEFAULT_BOLD); b.setGravity(Gravity.CENTER);
+                b.setBackground(shape(badgeColor, 11));
+                b.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                r.addView(b, new LinearLayout.LayoutParams(dp(36), dp(36)));
+            } else if (icon != 0) r.addView(Ui.this.icon(icon, iconColor, 23));
+            else if (emoji != null && !emoji.isEmpty()) { TextView e = text(emoji, 17, iconColor); e.setGravity(Gravity.CENTER); r.addView(e, new LinearLayout.LayoutParams(dp(26), -2)); }
+            LinearLayout texts = column();
+            texts.setPadding(r.getChildCount() > 0 ? dp(13) : 0, 0, dp(8), 0);
+            texts.addView(text(title, 16, TEXT));
+            if (sub != null && !sub.isEmpty()) texts.addView(text(sub, 13, subColor));
+            r.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+            if (value != null && !value.isEmpty()) {
+                TextView v = text(value, 14, valueColor);
+                v.setGravity(Gravity.END); v.setMaxWidth(dp(150));
+                r.addView(v);
+            }
+            box.addView(r);
+            if (on != null) {
+                final Switch sw = new Switch(c);
+                sw.setChecked(on);
+                sw.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+                sw.setTrackTintList(new ColorStateList(new int[][]{{android.R.attr.state_checked}, {}}, new int[]{FILL, Color.parseColor("#8A8A96")}));
+                sw.setTrackTintMode(android.graphics.PorterDuff.Mode.SRC_IN);
+                sw.setContentDescription(title);
+                r.addView(sw);
+                sw.setOnCheckedChangeListener((b, now) -> toggle.changed(sw, now));
+                r.setOnClickListener(v -> sw.toggle());
+            } else if (selected != null) {
+                if (selected) r.addView(Ui.this.icon(R.drawable.ic_k_check, GREEN, 22));
+                r.setContentDescription(title + (selected ? ", ales" : ""));
+                r.setOnClickListener(v -> tap.run());
+            } else if (detail != null) {
+                final TextView d = text(detail, 14, Color.parseColor("#D5D5DC"));
+                d.setTextIsSelectable(true);
+                d.setPadding(dp(14), 0, dp(14), dp(14));
+                d.setVisibility(View.GONE);
+                final ImageView arrow = Ui.this.icon(R.drawable.ic_k_next, MUTED, 16);
+                arrow.setRotation(90);
+                r.addView(arrow);
+                box.addView(d);
+                r.setOnClickListener(v -> {
+                    boolean open = d.getVisibility() != View.VISIBLE;
+                    d.setVisibility(open ? View.VISIBLE : View.GONE);
+                    arrow.setRotation(open ? -90 : 90);
+                });
+            } else if (tap != null) {
+                r.addView(Ui.this.icon(R.drawable.ic_k_next, Color.parseColor("#80808C"), 16));
+                r.setOnClickListener(v -> tap.run());
+            }
+            if (r.isClickable()) r.setBackground(new RippleDrawable(ColorStateList.valueOf(Color.argb(40, 255, 255, 255)), null, shape(Color.WHITE, 0)));
+            return box;
+        }
+    }
+
+    interface Toggle { void changed(Switch s, boolean on); }
+
+    /** Square button of the "panel" home screen. */
+    View tile(int icon, String title, String sub, int subColor, Runnable tap) {
+        LinearLayout t = column();
+        t.setBackground(pressable(CARD, 18));
+        t.setPadding(dp(14), dp(14), dp(14), dp(14));
+        t.setMinimumHeight(dp(112));
+        t.addView(this.icon(icon, ICON, 24));
+        t.addView(new View(c), new LinearLayout.LayoutParams(1, 0, 1f));
+        TextView a = text(title, 15, TEXT); a.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL)); a.setPadding(0, dp(10), 0, 0);
+        t.addView(a);
+        t.addView(text(sub, 13, subColor));
+        t.setOnClickListener(v -> tap.run());
         return t;
     }
 
-    /** Small coloured result row: level badge + title + first reason. */
-    LinearLayout verdictRow(Verdict v, View.OnClickListener onClick) {
-        LinearLayout box = card();
-        GradientDrawable g = new GradientDrawable();
-        g.setColor(CARD); g.setCornerRadius(dp(14)); g.setStroke(dp(1), levelColor(v.level));
-        box.setBackground(g);
-        TextView badge = text(v.plainHeadline().toUpperCase(), 12, levelColor(v.level));
-        badge.setTypeface(Typeface.DEFAULT_BOLD);
-        box.addView(badge);
-        TextView t = text(v.target, 15, TEXT); t.setTypeface(Typeface.DEFAULT_BOLD);
-        box.addView(t);
-        if (v.detail != null && !v.detail.isEmpty()) box.addView(muted(v.detail));
-        // 2.6.0: one short sentence instead of the whole first reason; details open on tap
-        String sum = v.plainSummary();
-        if (!sum.isEmpty()) { TextView r = body(sum); r.setPadding(0, dp(4), 0, 0); box.addView(r); }
-        if (v.aiNote != null) { TextView a = muted(v.aiNote); a.setPadding(0, dp(2), 0, 0); box.addView(a); }
-        for (Verdict.Item n : v.notes) if (n.tone >= 2) { TextView a = text(n.icon + "  " + n.title, 13, AMBER); a.setPadding(0, dp(2), 0, 0); box.addView(a); }
-        if (onClick != null) { TextView more = muted("Apasă pentru detalii ›"); more.setTextSize(12); more.setPadding(0, dp(4), 0, 0); box.addView(more); }
-        if (onClick != null) box.setOnClickListener(onClick);
-        return box;
+    /** The big shield of the home screen: green with a tick, red or grey with "!". */
+    View shield(int color, boolean ok, boolean halo, int size) {
+        View v = new View(c) {
+            private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas k) {
+                float s = getWidth() / (halo ? 108f : 68f);
+                k.scale(s, s);
+                if (!halo) k.translate(-20, -20);
+                p.setStyle(Paint.Style.FILL);
+                if (halo) { p.setColor(Color.argb(40, Color.red(color), Color.green(color), Color.blue(color))); k.drawCircle(54, 54, 52, p); }
+                p.setColor(color);
+                Path q = new Path();
+                q.moveTo(54, 24); q.lineTo(78, 33); q.lineTo(78, 51); q.cubicTo(78, 67, 68, 78, 54, 84); q.cubicTo(40, 78, 30, 67, 30, 51); q.lineTo(30, 33); q.close();
+                k.drawPath(q, p);
+                p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(5); p.setStrokeCap(Paint.Cap.ROUND); p.setStrokeJoin(Paint.Join.ROUND); p.setColor(BG);
+                Path m = new Path();
+                if (ok) { m.moveTo(43, 53); m.lineTo(51, 61); m.lineTo(66, 45); }
+                else { m.moveTo(54, 40); m.lineTo(54, 57); m.moveTo(54, 67); m.lineTo(54, 67.5f); }
+                k.drawPath(m, p);
+            }
+        };
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(size), dp(size)));
+        v.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return v;
     }
 }

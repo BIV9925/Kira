@@ -225,7 +225,7 @@ public final class WebFilterVpn extends VpnService {
         Notifier.threat(this, 7300 + Math.abs(key.hashCode() % 500),
             system ? "Aplicație de sistem care vorbește cu un backdoor" : "Conexiune către un server de malware blocată",
             (who == null ? "O aplicație" : who) + " a încercat să contacteze " + qname + ", server al " + ioc.family
-                + ". Kira a blocat conexiunea. " + (system ? "Deschide Kira › Aplicații › Verifică sistemul pentru pașii următori." : "Deschide Kira și scanează aplicațiile."),
+                + ". Kira a blocat conexiunea. " + (system ? "Deschide Kira › Aplicații › Sistemul telefonului pentru pașii următori." : "Deschide Kira și scanează aplicațiile."),
             "apps");
     }
 
