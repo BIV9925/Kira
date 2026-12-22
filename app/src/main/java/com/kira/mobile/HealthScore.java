@@ -20,9 +20,9 @@ final class HealthScore {
             else if (v.level == Verdict.Level.SUSPICIOUS) suspicious++;
             else if (v.level == Verdict.Level.INFO) info++;
         }
-        if (malware > 0) h.minus(Math.min(70, 35 * malware), malware + " amenințări grave (malware)");
-        if (suspicious > 0) h.minus(Math.min(40, 15 * suspicious), suspicious + " elemente suspecte");
-        if (info > 0) h.minus(Math.min(10, 2 * info), info + " elemente de urmărit");
+        if (malware > 0) h.minus(Math.min(70, 35 * malware), malware == 1 ? "1 amenințare gravă (malware)" : malware + " amenințări grave (malware)");
+        if (suspicious > 0) h.minus(Math.min(40, 15 * suspicious), suspicious == 1 ? "1 element suspect" : suspicious + " elemente suspecte");
+        if (info > 0) h.minus(Math.min(10, 2 * info), info == 1 ? "1 element de urmărit" : info + (info % 100 == 0 || info % 100 >= 20 ? " de" : "") + " elemente de urmărit");
         long last = p.getLong("last_scan", 0);
         long day = 24L * 3600 * 1000, now = System.currentTimeMillis();
         if (last == 0) h.minus(15, "Nicio scanare completă a aplicațiilor încă");
@@ -38,7 +38,7 @@ final class HealthScore {
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("^−(\\d+)\\s+(.*)$").matcher(line.trim());
             if (m.find() && devTotal < 50) { int pts = Math.min(Integer.parseInt(m.group(1)), 50 - devTotal); devTotal += pts; h.minus(pts, m.group(2)); }
         }
-        if (p.getLong("system_check_at", 0) == 0) h.lines.add("ℹ  Verificarea sistemului (firmware) nu a fost făcută încă: Aplicații › Verifică sistemul");
+        if (p.getLong("system_check_at", 0) == 0) h.lines.add("ℹ  Verificarea sistemului (firmware) nu a fost făcută încă: Aplicații › Sistemul telefonului");
         if (h.score == 100 && h.lines.size() <= 1) h.lines.add(0, "✓ Totul arată bine.");
         h.score = Math.max(0, h.score);
         return h;

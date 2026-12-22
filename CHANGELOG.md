@@ -2,6 +2,29 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 2.8.0
+**Ecrane noi, mai simple**
+- **Setări este o listă de butoane.** Fiecare buton deschide pagina lui, cu informația și cu locul pentru cheie sau link. Nimic nu a fost scos, doar mutat.
+- **Butonul i, sus în dreapta**: explicațiile lungi stau acolo, nu pe ecran.
+- **Acasă**: starea telefonului, scanarea și „Cere atenția ta”. În Setări › Ecranul Acasă poți alege „Panou”, cu șase butoane mari.
+- **Aplicații**: amenințările și cele de urmărit sunt primele, restul se caută sau se deschide cu „Arată toate”. Fiecare aplicație are pagina ei.
+- **Înapoi** merge la pagina dinainte, nu mai iese din raport.
+- **Pachete .kpack**: pagina lor spune de unde se iau (doar de pe github.com/BIV9925/Kira/releases).
+
+**Stickuri și carduri**
+- Alertele unui card dispar după ce îl scoți. Raportul rămâne doar în Fișiere › Stick USB / card SD și are buton „Șterge raportul”.
+- Pe un card de instalare (Fedora, Ubuntu, Windows) modulele din folderele de pornire sunt numărate separat, ca fișiere de sistem normale, nu ca „de urmărit”.
+- O aplicație dezinstalată dispare din listele Kira fără o scanare nouă.
+- Un text partajat prea lung (peste 50.000 de caractere) este refuzat cu un mesaj, nu verificat pe jumătate.
+- 335 de teste offline.
+
+## 2.7.1
+**Întărire de securitate după raportul APK Auditor**
+- **Fără HTTP necriptat**: Kira vorbește cu internetul doar prin HTTPS, pe orice versiune de Android, și are încredere doar în certificatele de sistem (`network_security_config.xml`). Linkurile scurte `http://` sunt întrebate prin `https://`, deci acum merg și pe Android 9+.
+- **Ce trimit alte aplicații către Kira este verificat**: textul primit e limitat, id-ul stickului USB e validat, iar un fișier `file://` care arată spre datele private ale lui Kira este refuzat. Un mesaj stricat de la altă aplicație nu mai poate opri Kira.
+- **Baza de date**: numărarea rândurilor nu mai lipește text în comenzi SQL (toate interogările folosesc parametri).
+- **Fișierele temporare** rămase după o scanare întreruptă sunt șterse la pornire (erau deja doar în memoria privată a lui Kira).
+
 ## 2.7.0
 **Apărare împotriva backdoor-urilor de sistem (firmware) și a aplicațiilor false de investiții (GhostBroker)**
 - **Verifică sistemul** (Aplicații › Sistemul telefonului, și automat o dată pe zi): fără root, Kira verifică

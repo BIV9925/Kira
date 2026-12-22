@@ -47,6 +47,7 @@ public final class KiraTests {
         cases262(assets);
         bigFiles(assets);
         cases270(assets);
+        auditFixes(new File(args[1]));
 
         System.out.println();
         System.out.println(passed + " teste trecute, " + failed + " picate.");
@@ -839,6 +840,28 @@ public final class KiraTests {
         check(v != null && v.level == Verdict.Level.INFO, "autorun.inf singur: doar de urmărit, nu amenințare");
         v = UsbHeuristics.rootCheck(d, java.util.Arrays.asList("Poze.jpg"));
         check(v == null, "fișier normal cu același nume ca un folder (Poze.jpg): nu e suspect");
+
+        check(UsbHeuristics.sameMedium("1234-ABCD", "/storage/1234-ABCD") && UsbHeuristics.sameMedium("/storage/A", "/storage/A"), "2.8.0: același card, după cod sau după folder");
+        check(!UsbHeuristics.sameMedium("/storage/12", "/storage/1234") && !UsbHeuristics.sameMedium("", "/storage/A") && !UsbHeuristics.sameMedium(null, null), "2.8.0: alt card sau card necunoscut nu e același");
+
+        // 2.8.0: an install card (Fedora…) is full of boot modules: normal; anything more than that stays a finding
+        java.util.List<String> fedora = java.util.Arrays.asList("EFI", "boot", "images", "LiveOS"), none = java.util.Arrays.asList("autorun.inf");
+        check(UsbHeuristics.installMedium(fedora, none), "2.8.0: card Fedora recunoscut ca mediu de instalare");
+        check(UsbHeuristics.installMedium(java.util.Arrays.asList("boot", "efi", "sources"), java.util.Arrays.asList("bootmgr", "setup.exe")), "2.8.0: stick Windows recunoscut ca mediu de instalare");
+        check(!UsbHeuristics.installMedium(d, none), "2.8.0: stick obișnuit: nu e mediu de instalare");
+        check(!UsbHeuristics.installMedium(java.util.Arrays.asList("boot", "Poze"), none), "2.8.0: doar un folder „boot” nu ajunge");
+        check(UsbHeuristics.rootCheck(fedora, none) == null, "2.8.0: autorun.inf pe un card de instalare: normal");
+        v = UsbHeuristics.rootCheck(fedora, java.util.Arrays.asList("boot.lnk", "images.exe"));
+        check(v != null && v.isThreat(), "2.8.0: viermele USB e găsit și pe un card de instalare");
+        Verdict elf = new Verdict();
+        elf.add(Verdict.Level.INFO, 10, UsbHeuristics.ELF_ONLY + ".");
+        check(UsbHeuristics.normalSystemFile(elf, "boot/grub2/i386-pc/a.mod"), "2.8.0: modul de pornire (doar ELF): normal pe un card de instalare");
+        check(!UsbHeuristics.normalSystemFile(elf, "Poze/a.mod") && !UsbHeuristics.normalSystemFile(elf, "boot"), "2.8.0: același program în afara folderelor de pornire rămâne de urmărit");
+        elf.add(Verdict.Level.INFO, 5, "Alt semn.");
+        check(!UsbHeuristics.normalSystemFile(elf, "boot/a.mod"), "2.8.0: ELF cu încă un semn rămâne de urmărit");
+        Verdict bad = new Verdict();
+        bad.add(Verdict.Level.MALWARE, 100, UsbHeuristics.ELF_ONLY + ".");
+        check(!UsbHeuristics.normalSystemFile(bad, "boot/a.mod"), "2.8.0: un ELF periculos nu e niciodată „normal”");
     }
 
     // ------------------------------------------------------------------ Kira must not detect its own code
@@ -1204,6 +1227,33 @@ public final class KiraTests {
         byte[] normal = "Settings.Secure enabled_accessibility_services getString".getBytes(StandardCharsets.UTF_8);
         m = rules.newMatcher(); m.feed(normal, normal.length);
         check(!hasRule(m, "SILENT_ACCESSIBILITY") && !hasRule(m, "ROOT_EXPLOIT_KERNEL"), "2.7.0: o aplicație care doar citește setarea Accesibilității nu e semnalată");
+    }
+
+    // ------------------------------------------------------------------ 2.7.1: APK Auditor report fixes
+
+    static void auditFixes(File root) throws Exception {
+        String own = "/data/user/0/com.kira.mobile";
+        check(IntentGuard.uriAllowed("content", null, own), "2.7.1: content:// (fișier trimis normal) este acceptat");
+        check(IntentGuard.uriAllowed("file", "/storage/emulated/0/Download/a.apk", own), "2.7.1: file:// din Download este acceptat");
+        check(!IntentGuard.uriAllowed("file", own + "/databases/kira.db", own, "/data/data/com.kira.mobile"), "2.7.1: file:// către datele private Kira este refuzat");
+        check(!IntentGuard.uriAllowed("file", "/data/data/com.kira.mobile/shared_prefs/x.xml", own, "/data/data/com.kira.mobile"), "2.7.1: și pe calea /data/data");
+        check(IntentGuard.uriAllowed("file", "/data/data/com.kira.mobileX/a", own, "/data/data/com.kira.mobile"), "2.7.1: alt pachet cu nume asemănător nu e confundat cu Kira");
+        check(!IntentGuard.uriAllowed("javascript", "x", own) && !IntentGuard.uriAllowed(null, null, own) && !IntentGuard.uriAllowed("file", null, own),
+            "2.7.1: alte scheme / căi lipsă sunt refuzate");
+        StringBuilder big = new StringBuilder(); for (int i = 0; i < 6000; i++) big.append("0123456789");
+        check(IntentGuard.text(big) == null && IntentGuard.tooLong(big) && IntentGuard.text(null) == null && "salut".equals(IntentGuard.text("salut")),
+            "2.7.1: textul primit de la alte aplicații este limitat");
+        check("".equals(IntentGuard.usbId("")) && "1A2B-3C4D".equals(IntentGuard.usbId("1A2B-3C4D")) && IntentGuard.usbId("../../x") == null
+            && IntentGuard.usbId(null) == null, "2.7.1: id-ul de stick USB este validat");
+        check("https://bit.ly/abc".equals(LinkAnalyzer.httpsForRequest("http://bit.ly/abc")) && "https://t.co/x".equals(LinkAnalyzer.httpsForRequest("HTTP://t.co/x"))
+            && "https://x.y".equals(LinkAnalyzer.httpsForRequest("https://x.y")), "2.7.1: link scurt http:// este întrebat prin https://");
+        String nsc = new String(java.nio.file.Files.readAllBytes(new File(root, "app/src/main/res/xml/network_security_config.xml").toPath()), StandardCharsets.UTF_8);
+        String man = new String(java.nio.file.Files.readAllBytes(new File(root, "app/src/main/AndroidManifest.xml").toPath()), StandardCharsets.UTF_8);
+        check(nsc.contains("cleartextTrafficPermitted=\"false\"") && man.contains("@xml/network_security_config") && man.contains("usesCleartextTraffic=\"false\""),
+            "2.7.1: HTTP necriptat interzis în manifest");
+        String db = new String(java.nio.file.Files.readAllBytes(new File(root, "app/src/main/java/com/kira/mobile/KiraDatabase.java").toPath()), StandardCharsets.UTF_8);
+        check(!java.util.regex.Pattern.compile("rawQuery\\(\"[^\"]*\"\\s*\\+").matcher(db).find() && !db.contains("FROM \" +"),
+            "2.7.1: nicio interogare SQL lipită din bucăți de text");
     }
 
     static void check(boolean ok, String name) {

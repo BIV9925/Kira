@@ -4,6 +4,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.database.Cursor;
+import android.database.DatabaseUtils;
 import android.database.sqlite.SQLiteDatabase;
 import android.database.sqlite.SQLiteOpenHelper;
 import android.util.Log;
@@ -190,18 +191,24 @@ public final class KiraDatabase extends SQLiteOpenHelper {
         return found;
     }
 
+    /** Rows in one of Kira's own tables. The table name is never taken from outside: only these four constants. */
     public long count(String table) {
-        if (!table.matches("hashes|certs|packages|domains")) return 0;
-        try (Cursor c = getReadableDatabase().rawQuery("SELECT COUNT(*) FROM " + table, null)) {
-            return c.moveToFirst() ? c.getLong(0) : 0;
+        final String t;
+        switch (table == null ? "" : table) {
+            case "hashes": t = "hashes"; break;
+            case "certs": t = "certs"; break;
+            case "packages": t = "packages"; break;
+            case "domains": t = "domains"; break;
+            default: return 0;
         }
+        return DatabaseUtils.queryNumEntries(getReadableDatabase(), t);
     }
 
     /** All statistics in ONE pass over the domains table. Slow on big lists: call it only from a worker thread. */
     public long[] stats() {
         long[] out = new long[6]; // hashes, threat, scam, adult, gambling, all domains
         SQLiteDatabase db = getReadableDatabase();
-        try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM hashes", null)) { if (c.moveToFirst()) out[0] = c.getLong(0); }
+        out[0] = DatabaseUtils.queryNumEntries(db, "hashes");
         try (Cursor c = db.rawQuery("SELECT category, COUNT(*) FROM domains GROUP BY category", null)) {
             while (c.moveToNext()) {
                 String cat = c.getString(0); long n = c.getLong(1);
