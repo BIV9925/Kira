@@ -203,6 +203,13 @@ final class SystemCheck {
             for (DnsLog.Entry e : dns.forUid(ai.uid)) {
                 SystemDefense.Ioc d = def.domain(e.domain);
                 if (d != null) {
+                    String[] same = pm.getPackagesForUid(ai.uid);
+                    if (same != null && same.length > 1) {      // several system apps share one identity: Android does not say which one asked
+                        a.add(Verdict.Level.SUSPICIOUS, 50, "Una dintre cele " + same.length + " aplicații de sistem care folosesc aceeași identitate cu ea a încercat să contacteze " + e.domain
+                            + ", server al " + d.text() + ". Android nu spune care.");
+                        a.src(d.source); if (family == null) family = d.family;
+                        continue;
+                    }
                     a.add(Verdict.Level.MALWARE, 95, "A încercat să contacteze " + e.domain + " (" + e.count + " ori), server al " + d.text() + ".");
                     a.confirmed = true; a.src(d.source); if (family == null) family = d.family;
                 }

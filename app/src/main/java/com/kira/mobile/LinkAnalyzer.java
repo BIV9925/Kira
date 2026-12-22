@@ -30,16 +30,20 @@ public final class LinkAnalyzer {
         "(?i)\\b((?:https?://|www\\.)[^\\s<>\"'`]+|(?:[a-z0-9\\u00a1-\\uffff](?:[a-z0-9\\u00a1-\\uffff-]{0,61}[a-z0-9\\u00a1-\\uffff])?\\.)+(?:[a-z]{2,24}|xn--[a-z0-9-]{2,59})(?:/[^\\s<>\"'`]*)?)");
     private static final Set<String> FILE_SUFFIXES = set("jpg", "jpeg", "png", "gif", "pdf", "doc", "docx", "txt", "mp3", "mp4", "zip", "html", "js", "json", "xml", "csv", "webp", "heic");
     private static final Set<String> RISKY_TLDS = set("zip", "mov", "top", "xyz", "click", "icu", "cfd", "sbs", "rest", "monster", "buzz", "cyou",
-        "quest", "bond", "lol", "tk", "ml", "ga", "cf", "gq", "shop", "online", "site", "live", "support", "help", "loan", "win", "vip", "work", "fit");
+        "quest", "bond", "lol", "tk", "ml", "ga", "cf", "gq", "shop", "online", "site", "live", "support", "help", "loan", "win", "vip", "work", "fit",
+        "cc", "beauty", "hair", "skin", "makeup", "autos", "boats", "bid", "men");
     /** Public suffixes with two parts, plus free hosting platforms where anyone can create a subdomain. */
     private static final Set<String> MULTI_SUFFIX = set("co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "co.nz", "co.jp", "com.br",
         "com.tr", "com.cn", "co.in", "co.za", "com.mx", "com.ar", "com.ro", "org.ro", "info.ro", "co.il", "com.ua", "com.pl", "co.kr",
+        "ro.com", "eu.com", "uk.com", "us.com", "de.com", "ru.com", "co.com", "gb.net", "in.net", "or.jp", "ne.jp", "go.jp", "gob.mx", "gob.es", "gouv.fr",
         "github.io", "gitlab.io", "blogspot.com", "firebaseapp.com", "web.app", "netlify.app", "vercel.app", "pages.dev", "workers.dev",
         "herokuapp.com", "glitch.me", "repl.co", "weebly.com", "wixsite.com", "000webhostapp.com", "azurewebsites.net", "appspot.com",
         "ngrok.io", "ngrok-free.app", "trycloudflare.com", "duckdns.org", "r2.dev", "sites.google.com", "s3.amazonaws.com", "translate.goog");
     private static final Set<String> FREE_HOSTING = set("github.io", "gitlab.io", "blogspot.com", "firebaseapp.com", "web.app", "netlify.app",
         "vercel.app", "pages.dev", "workers.dev", "herokuapp.com", "glitch.me", "repl.co", "weebly.com", "wixsite.com", "000webhostapp.com",
-        "azurewebsites.net", "appspot.com", "ngrok.io", "ngrok-free.app", "trycloudflare.com", "duckdns.org", "r2.dev");
+        "azurewebsites.net", "appspot.com", "ngrok.io", "ngrok-free.app", "trycloudflare.com", "duckdns.org", "r2.dev",
+        "gitbook.io", "wasmer.app", "framer.app", "framer.website", "edgeone.dev", "edgeone.app", "godaddysites.com", "lovable.app", "replit.app", "craftum.io", "onrender.com", "surge.sh",
+        "webflow.io", "canva.site", "carrd.co", "square.site", "strikingly.com", "jimdosite.com", "yolasite.com", "gamma.site", "tilda.ws", "webador.com", "webador.ro", "mystrikingly.com", "wixstudio.com");
     /**
      * 2.5.0: cloud storage / hosting that belongs to a big company, but where ANYONE can upload a page in minutes
      * (storage.googleapis.com, Firebase, Amazon S3, Azure Blob, IPFS…). The address is genuinely Google's or Amazon's,
@@ -116,56 +120,154 @@ public final class LinkAnalyzer {
     private static final String[] CREDENTIAL_WORDS = {"login", "logon", "signin", "sign-in", "verify", "verificare", "validare", "update", "actualizare",
         "secure", "security", "securitate", "account", "confirm", "confirmare", "unlock", "deblocare", "suspend", "suspendat", "invoice", "factura",
         "wallet", "password", "parola", "auth", "plata", "payment", "pay", "colet", "livrare", "awb", "refund", "rambursare", "taxa", "vamal", "card", "otp", "pin", "anulare", "cont"};
+    /** 2.9.0: bait words that, next to a known name in the SITE NAME, show an imitation ("netflix-membership", "hidroelectrica-investitii"). */
+    private static final String[] LURES = {"reactivare", "reactivate", "restore", "recovery", "recover", "membership", "airdrop", "giveaway", "bonus", "voucher",
+        "premiu", "premii", "castiga", "cadou", "gift", "nitro", "claim", "reward", "puncte", "investitii", "invest", "profit", "actiuni", "dividende", "ajutor",
+        "amenda", "amenzi", "tranzact", "transaction", "blocat", "blocked", "alert", "support", "suport", "helpdesk", "reset", "expir", "renew", "reinnoire",
+        "tracking", "parcel", "pachet", "delivery", "vama", "customs", "client", "kyc", "validat", "verificat", "appeal", "find-", "unban", "seed", "wallet",
+        "app-", "-app", "-web", "web-", "-live", "-online", "online-", "-id", "-net", "-card", "bank", "george"};
+    /** Bait that needs no known name: two of them, or one on a throw-away extension. */
+    private static final String[] MONEY_LURES = {"airdrop", "giveaway", "free-crypto", "crypto-free", "castiga", "actiuni", "investitii", "profit", "dividende", "doublebitcoin"};
+    /** Words in the address of pages on free hosting that ask for accounts ("submit-appeal-form", "accounts-center"). */
+    private static final String[] HOSTED_LURES = {"appeal", "verification", "accounts-center", "account-center", "privacy_center", "privacy-center", "webmail", "docusign",
+        "airdrop", "giveaway", "claim-", "-claim", "kyc", "reactivare", "reactivate", "recovery", "restore-", "copyright-", "helpdesk", "unlock", "validat", "office365", "sharepoint"};
+
     private static final Set<String> REDIRECT_KEYS = set("url", "u", "redirect", "redirect_uri", "redirect_url", "redir", "next", "target", "dest",
         "destination", "link", "goto", "go", "to", "out", "r", "continue", "return", "returnurl", "return_url", "q", "site", "forward", "ref");
 
     /** brand alias -> official registrable domains. Aliases of 2-3 letters only match whole tokens. */
     private static final Map<String, String[]> BRANDS = new LinkedHashMap<String, String[]>();
+    /** Brands that are also ordinary words or initials ("bolt", "booking", "digi"). */
+    private static final Map<String, String[]> WEAK = new LinkedHashMap<String, String[]>();
     static {
         brand("paypal", "paypal.com", "paypal.me");
         brand("revolut", "revolut.com", "revolut.me");
         brand("ing", "ing.ro", "ing.com", "ing.de", "ing.nl", "ing.be");
-        brand("homebank", "ing.ro");
-        brand("bt,bancatransilvania,btpay,bt24", "bancatransilvania.ro", "bt.ro", "btrl.ro");
-        brand("bcr,georgeapp", "bcr.ro");
+        brand("homebank", "ing.ro", "homebank.ro");
+        brand("bt,bancatransilvania,btpay,bt24", "bancatransilvania.ro", "bt.ro", "btrl.ro", "starbt.ro", "bt24.ro", "btpay.ro");
+        brand("bcr,mybcr,georgeapp,georgebcr", "bcr.ro");
         brand("brd,mybrd", "brd.ro");
+        brand("saltbank", "salt.bank");
+        brand("otpbank", "otpbank.ro", "otpbank.hu", "otpbank.sk", "otpgroup.info");
         brand("raiffeisen,smartmobile", "raiffeisen.ro", "raiffeisen.at", "rbinternational.com");
         brand("cec,cecbank", "cec.ro", "cecbank.ro");
         brand("unicredit", "unicredit.ro", "unicredit.it", "unicreditgroup.eu");
         brand("garanti,garantibbva", "garantibbva.ro");
-        brand("librabank", "librabank.ro", "libra.ro");
+        brand("librabank,librainternetbank", "librabank.ro", "libra.ro");
         brand("anaf", "anaf.ro");
         brand("ghiseul", "ghiseul.ro");
+        brand("erovinieta,roviniete", "erovinieta.ro", "roviniete.ro", "cnadnr.ro", "cnair.ro");
+        brand("politiaromana", "politiaromana.ro");
+        brand("hidroelectrica", "hidroelectrica.ro");
+        brand("romgaz", "romgaz.ro");
         brand("posta,postaromana", "posta-romana.ro", "postaromana.ro");
         brand("fancourier", "fancourier.ro", "fancourier.com");
-        brand("sameday,easybox", "sameday.ro");
+        brand("sameday,easybox", "sameday.ro", "sameday.hu", "sameday.bg");
         brand("cargus", "cargus.ro");
         brand("emag", "emag.ro", "emag.bg", "emag.hu");
         brand("olx", "olx.ro", "olx.com", "olx.pl", "olx.bg", "olx.pt", "olx.ua");
-        brand("orange", "orange.ro", "orange.com", "orange.fr", "oran.ge");
-        brand("vodafone", "vodafone.ro", "vodafone.com", "vodafone.de");
-        brand("digimobil", "digi.ro", "digimobil.ro");
+        brand("orange", "orange.ro", "orange.com", "orange.fr", "oran.ge", "orange.pl", "orange.es", "orange.be", "orange.sk", "orange.md");
+        brand("vodafone", "vodafone.ro", "vodafone.com", "vodafone.de", "vodafone.it", "vodafone.es", "vodafone.co.uk", "vodafone.pt", "vodafone.ie", "vodafone.cz", "vodafone.gr", "vodafone.hu");
+        brand("digimobil,digionline", "digi.ro", "digimobil.ro", "digionline.ro", "digi24.ro", "digisport.ro", "rcs-rds.ro", "digimobil.es", "digimobil.it");
         brand("telekom", "telekom.ro", "telekom.com", "telekom.de");
         brand("google,gmail", "google.com", "google.ro", "gmail.com", "youtube.com", "goo.gl", "g.co", "googleusercontent.com", "googleapis.com",
-            "gstatic.com", "withgoogle.com", "googlevideo.com", "ggpht.com", "google.nl", "google.de", "google.co.uk");
-        brand("apple,icloud,itunes", "apple.com", "icloud.com");
+            "gstatic.com", "withgoogle.com", "googlevideo.com", "ggpht.com", "google.nl", "google.de", "google.co.uk", "googleblog.com", "googlesource.com",
+            "google-analytics.com", "googletagmanager.com", "googlesyndication.com", "googleadservices.com", "googletagservices.com", "googlemail.com", "googlezip.net", "googledomains.com",
+            "googlecode.com", "googleoptimize.com", "googlehosted.com", "googlegroups.com");
+        brand("apple,icloud,itunes", "apple.com", "icloud.com", "itunes.com", "cdn-apple.com", "apple-dns.net", "apple-cloudkit.com", "icloud-content.com", "icloud-content.com.cn", "applemediaservices.com", "apple-mapkit.com", "apple-studies.com", "apple-dns.cn", "applemusic.com", "apple.news");
         brand("microsoft,outlook,office365,hotmail", "microsoft.com", "outlook.com", "live.com", "office.com", "hotmail.com", "microsoftonline.com",
-            "windows.net", "azure.com", "office.net", "sharepoint.com", "onedrive.live.com");
-        brand("amazon", "amazonaws.com", "cloudfront.net", "amazon.nl", "amazon.com", "amazon.de", "amazon.co.uk", "amazon.fr", "amazon.it", "amazon.es");
-        brand("netflix", "netflix.com");
-        brand("facebook", "facebook.com", "fb.com", "meta.com", "messenger.com");
-        brand("instagram", "instagram.com");
+            "windows.net", "azure.com", "office.net", "onmicrosoft.com", "office365.us", "microsoftonline.us", "microsoftonline.cn", "microsoftrewards.com", "microsoftstream.com", "microsoftcasualgames.com", "microsoftazuread-sso.com", "microsoftapp.net", "microsoftonline-p.net", "sharepoint.com", "onedrive.live.com", "office365.com", "microsoft365.com", "outlook.office.com", "microsoftonline-p.com");
+        brand("amazon", "amazon.com", "amazonaws.com", "cloudfront.net", "amazon.nl", "amazon.de", "amazon.co.uk", "amazon.fr", "amazon.it", "amazon.es", "amazon.jobs",
+            "amazon.science", "aboutamazon.com", "amazon-adsystem.com", "media-amazon.com", "ssl-images-amazon.com", "amazonvideo.com", "amazontrust.com", "amazonpay.com", "amazonalexa.com", "amazon.dev", "amazoncognito.com", "amazonappstream.com", "payments-amazon.com", "amazon.work", "loginwithamazon.com", "amazonwebservices.com", "amazonworkspaces.com", "amazonmusic.com", "amazongames.com");
+        brand("netflix", "netflix.com", "netflix.net", "netflixinvestor.com", "netflixstudios.com");
+        brand("facebook", "facebook.com", "fb.com", "meta.com", "messenger.com", "facebook.net", "facebookmail.com", "fbcdn.net", "facebookcorewwwi.onion");
+        brand("instagram", "instagram.com", "cdninstagram.com");
         brand("whatsapp", "whatsapp.com", "whatsapp.net", "wa.me");
         brand("dhl", "dhl.com", "dhl.ro", "dhl.de");
         brand("fedex", "fedex.com");
         brand("binance", "binance.com");
         brand("coinbase", "coinbase.com");
         brand("steamcommunity", "steampowered.com", "steamcommunity.com");
-        brand("tiktok", "tiktok.com");
+        brand("tiktok", "tiktok.com", "tiktokv.com", "tiktokcdn.com", "tiktokw.us", "tiktokv.us", "tiktokv.eu", "tiktokw.eu", "tiktokcdn-us.com", "tiktokcdn-eu.com", "tiktokglobalshop.com", "tiktokshop.com");
         brand("altex", "altex.ro");
+        // 2.9.0: names used in the messages and links that Romanians receive now
+        brand("glovo", "glovoapp.com", "glovo.com", "glovo.ro");
+        brand("vinted", "vinted.ro", "vinted.com", "vinted.fr", "vinted.de", "vinted.it", "vinted.es", "vinted.pl", "vinted.hu", "vinted.co.uk", "vinted.net", "vinted.nl", "vinted.be", "vinted.lt", "vinted.cz", "vinted.pt", "vinted.at", "vinted.sk", "vinted.hr", "vinted.gr", "vinted.se", "vinted.dk", "vinted.fi");
+        brand("metamask", "metamask.io", "metamask.zendesk.com");
+        brand("trezor", "trezor.io", "trezor.com");
+        brand("trustwallet", "trustwallet.com");
+        brand("roblox", "roblox.com", "rbxcdn.com", "robloxlabs.com");
+        brand("spotify", "spotify.com", "scdn.co", "spotifycdn.com", "spotify.link", "spotify.net", "spotifycdn.net", "pscdn.co", "byspotify.com", "atspotify.com", "spotify.design", "spotifyforbrands.com");
+        brand("linkedin", "linkedin.com", "lnkd.in", "licdn.com", "linkedin.cn");
+        brand("docusign", "docusign.com", "docusign.net", "docusign.net");
+        brand("aliexpress", "aliexpress.com", "aliexpress.ru", "aliexpress.us", "aliexpress-media.com");
+        brand("yahoo", "yahoo.com", "yahoo.co.jp", "yahoo.net", "yahoodns.net", "yahooapis.com", "yahooinc.com", "ymail.com", "yahooapis.jp", "yahoosandbox.com", "yahoodns.com");
+        // everyday words or initials: a name alone means nothing ("hotel-booking.ro"), only together with bait or a throw-away extension
+        weak("digi", "digi.ro"); weak("eon,eonenergie,eonromania", "eon.ro", "eon.com", "eon.de", "eon.hu", "eonenergy.com"); weak("ppc,ppcenergie", "ppcenergy.ro", "ppcgroup.com");
+        weak("dpd,mydpd", "dpd.com", "dpd.ro", "dpd.de", "dpd.co.uk", "dpdgroup.com", "dpd.fr", "dpd.nl", "dpd.hu"); weak("gls", "gls-group.com", "gls-group.eu", "gls-romania.ro", "glsromania.ro", "gls-romania.com");
+        weak("bolt", "bolt.eu", "bolt.com"); weak("salt", "salt.bank"); weak("libra", "libra.ro", "librabank.ro"); weak("booking", "booking.com"); weak("politia", "politiaromana.ro");
+        weak("telegram", "telegram.org", "telegram.me", "t.me", "telegram.dog"); weak("ledger", "ledger.com", "ledgerwallet.com"); weak("discord", "discord.com", "discord.gg", "discordapp.com", "discord.gift", "discordstatus.com", "discordapp.net", "discord.media");
+        weak("gov", "gov.ro"); weak("meta", "meta.com"); weak("fan", "fancourier.ro"); weak("steam", "steampowered.com", "steamcommunity.com"); weak("ubs", "ubs.com"); weak("ebay", "ebay.com", "ebay.de", "ebay.co.uk"); weak("dropbox", "dropbox.com");
     }
 
     private static void brand(String aliases, String... domains) { for (String a : aliases.split(",")) BRANDS.put(a, domains); }
+    private static void weak(String aliases, String... domains) { for (String a : aliases.split(",")) WEAK.put(a, domains); }
+
+    /** 2.9.0: companies that own their name in (nearly) every country: google.com.tw, amazon.ca, paypal.de are theirs. */
+    private static final Set<String> WORLDWIDE = set("google", "amazon", "paypal", "yahoo", "ebay", "dhl", "fedex", "netflix", "microsoft", "apple", "spotify", "linkedin", "facebook", "instagram",
+        "vodafone", "orange", "unicredit", "youtube", "tiktok", "aliexpress", "telekom", "olx");
+    /** Country extensions where a foreign company rarely holds its own name, or where anyone registers for free. */
+    private static final Set<String> NOT_WORLDWIDE = set("tk", "ml", "ga", "cf", "gq", "cc", "ws", "pw", "to", "su", "io", "co", "ai", "me", "tv", "im", "la", "st", "sh", "ac", "gg", "ly", "vc", "nu", "fm", "am");
+
+    /** "google.com.tw", "amazon.ca": the bare name of a worldwide company on an ordinary country extension. */
+    private static boolean ownCountrySite(String reg) {
+        int dot = reg.indexOf('.');
+        if (dot < 0 || !WORLDWIDE.contains(reg.substring(0, dot))) return false;
+        String ext = reg.substring(dot + 1), cc = ext.substring(ext.lastIndexOf('.') + 1);
+        return cc.length() == 2 && !NOT_WORLDWIDE.contains(cc) && (ext.length() == 2 || ext.matches("(?:com?|net|org)\\.[a-z]{2}"));
+    }
+
+    /** Extensions that belong to one company: nobody else can register a name there. */
+    private static final Set<String> BRAND_TLDS = set("google", "goog", "youtube", "gmail", "apple", "microsoft", "azure", "office", "windows", "bing", "amazon", "aws", "globo", "sap", "netflix", "orange", "ing", "vodafone",
+        "dhl", "ubs", "bnpparibas", "barclays", "hsbc", "citi", "gov", "edu", "mil");
+    /** Names of services that companies put in front of their own site ("outlook.firma.ro"): alone they are only worth a look. */
+    private static final Set<String> SERVICES = set("google", "gmail", "microsoft", "outlook", "office365", "hotmail", "apple", "icloud", "itunes", "amazon", "orange", "vodafone", "telekom", "spotify", "linkedin", "facebook",
+        "instagram", "tiktok", "whatsapp", "yahoo", "roblox", "netflix", "docusign", "dhl", "fedex", "posta");
+
+    /** Networks that deliver the sites of others and repeat the whole name of the client ("www.apple.com.edgekey.net"). */
+    private static final Set<String> DELIVERY = set("edgekey.net", "edgesuite.net", "akadns.net", "akamaized.net", "akamai.net", "akamaiedge.net", "trafficmanager.net", "cloudflare.net", "fastly.net",
+        "fastlylb.net", "cdngslb.com", "yahoodns.net", "aaplimg.com", "akamaihd.net", "footprint.net", "azurefd.net", "msedge.net", "a-msedge.net", "b-msedge.net", "l-msedge.net", "nsatc.net", "awsglobalaccelerator.com", "awsdns.com",
+        "translate.goog", "spo-msedge.net", "spov-msedge.net", "s-msedge.net", "mcas.ms", "ebaycdn.net", "ttdns2.com", "akamaitech.net", "omtrdc.net", "azureedge.net", "gvt1.com", "gvt2.com", "2mdn.net");
+
+    /** An official address used as a disguise at the start of another one: "booking.com-plata.info", "eon.ro.client-area.net". */
+    private String disguisedAs(String host, String reg) {
+        String h = host.startsWith("www.") ? host.substring(4) : host;
+        if (reg.matches(".*(?:cdn|dns|slb|edge|kunlun).*")) return null;                    // delivery networks copy the client's name too
+        for (int i = h.indexOf('.'); i > 0; i = h.indexOf('.', i + 1)) {
+            String ext = h.substring(i + 1), first = ext.split("[.-]")[0];
+            String d = h.substring(h.lastIndexOf('.', i - 1) + 1, i) + "." + first;
+            if (reg.startsWith(d) || !trusted.contains(d) || d.matches(".*(?:cdn|api|static|usercontent|tiktok[a-z]).*") || i + 1 + first.length() >= h.length() || reg.equals(d)) continue;
+            return d;
+        }
+        return null;
+    }
+
+    /** Short bank and company names glued to a helper word: "mybcr", "olxpay", "bcrlogin". */
+    private static String glued(String tok) {
+        for (String b : BRANDS.keySet()) {
+            if (b.length() < 3 || b.length() > 6 || !tok.contains(b) || tok.length() == b.length()) continue;
+            if (tok.equals("my" + b) || tok.equals("login" + b) || tok.equals("secure" + b)) return b;
+            if (tok.startsWith(b) && tok.substring(b.length()).matches("login|pay|plata|app|bank|online|romania|secure|support|card|mobile|verificare|client")) return b;
+        }
+        return null;
+    }
+
+    private static String lure(String s) {
+        String low = "-" + s.toLowerCase(Locale.ROOT) + "-";
+        for (String w : LURES) if (low.contains(w)) return w.replace("-", "");
+        return null;
+    }
+    private static String firstOf(String s, String[] words) { for (String w : words) if (s.contains(w)) return w; return null; }
 
     private static final Map<Character, Character> CONFUSABLE = new HashMap<Character, Character>();
     static {
@@ -190,7 +292,12 @@ public final class LinkAnalyzer {
         defense = SystemDefense.get(context);
         load("lists/trusted_domains.txt", trusted);
         load("lists/shorteners.txt", shorteners);
+        trustBrands();
+    }
+
+    private void trustBrands() {
         for (String[] ds : BRANDS.values()) trusted.addAll(Arrays.asList(ds));
+        for (String[] ds : WEAK.values()) trusted.addAll(Arrays.asList(ds));
     }
 
     /** Test constructor: no Android context, no database. */
@@ -203,7 +310,7 @@ public final class LinkAnalyzer {
         defense = d;
         loadFile(new java.io.File(assetsDir, "lists/trusted_domains.txt"), trusted);
         loadFile(new java.io.File(assetsDir, "lists/shorteners.txt"), shorteners);
-        for (String[] ds : BRANDS.values()) trusted.addAll(Arrays.asList(ds));
+        trustBrands();
         try (java.io.InputStream in = new java.io.FileInputStream(new java.io.File(assetsDir, "rules/message_rules.txt"))) {
             testEngine = new MessageEngine(in);
         } catch (Exception e) { testEngine = new MessageEngine(); }
@@ -371,6 +478,8 @@ public final class LinkAnalyzer {
             if (imitated != null) phish = true;
             if (imitated != null)
                 v.add(Verdict.Level.SUSPICIOUS, 80, "Litere false: „" + unicodeHost + "” imită „" + imitated + "” folosind caractere din alt alfabet.");
+            else if (latinOnly(unicodeHost))
+                v.add(Verdict.Level.CLEAN, 0, "Domeniu cu litere accentuate: " + unicodeHost + ".");
             else if (mixedScripts(unicodeHost))
                 v.add(Verdict.Level.SUSPICIOUS, 55, "Domeniul amestecă litere din alfabete diferite (ex. latin + chirilic): „" + unicodeHost + "”.");
             else
@@ -383,17 +492,40 @@ public final class LinkAnalyzer {
             List<String> credWords = credentialWords(host + " " + u.decodedPath + (u.nestedUrls.isEmpty() ? " " + u.decodedQuery : ""));
             String inSub = null, inReg = null, looksLike = null;
             // 2.5.0: on cloud storage the domain itself is genuine (storage.googleapis.com IS Google): judge the page, not the domain
-            if (cloud == null) for (String tok : tokens(sub)) if (BRANDS.containsKey(tok)) { inSub = tok; break; }
-            if (cloud == null) for (String tok : tokens(regLabel)) if (BRANDS.containsKey(tok)) { inReg = tok; break; }
-            if (inReg == null && cloud == null) inReg = brandInside(regLabel.replace("-", ""));
-            if (cloud == null) for (String tok : tokens(host)) {
+            String suffix = suffixOf(host);
+            boolean hosting = cloud != null || FREE_HOSTING.contains(suffix);
+            // the part a stranger chose himself: the whole host, or on shared hosting only what stands before the provider's name
+            String own = FREE_HOSTING.contains(suffix) ? host.substring(0, Math.max(0, host.length() - suffix.length() - 1)) : cloud == null ? host : "";
+            boolean delivery = matchesSet(host, DELIVERY);
+            String disguise = cloud == null && !delivery ? disguisedAs(host, reg) : null;
+            if (disguise == null && cloud == null && !delivery) for (String tok : tokens(sub)) if (BRANDS.containsKey(tok) && (tok.length() > 3 || hosting || !credWords.isEmpty() || lure(host) != null)) { inSub = tok; break; }
+            if (cloud == null || !own.isEmpty()) for (String tok : tokens(regLabel)) { if (BRANDS.containsKey(tok)) { inReg = tok; break; } String g = glued(tok); if (g != null) { inReg = g; break; } }
+            if (inReg == null && (cloud == null || !own.isEmpty())) inReg = brandInside(regLabel.replace("-", ""));
+            if (!own.isEmpty() && !delivery) for (String tok : tokens(own)) {
                 if (tok.length() < 4 || BRANDS.containsKey(tok)) continue;
-                String b = lookalike(tok);
+                String b = lookalike(tok, tokens(regLabel).contains(tok));
                 if (b != null) { looksLike = b + "|" + tok; break; }
             }
-            if (inSub != null || looksLike != null || (inReg != null && !credWords.isEmpty())) phish = true;
+            boolean cheap = RISKY_TLDS.contains(host.substring(host.lastIndexOf('.') + 1));
+            String bait = !credWords.isEmpty() ? credWords.get(0) : lure(own);
+            if (disguise != null) {
+                phish = true; inSub = null;
+                v.add(Verdict.Level.SUSPICIOUS, 70, "Adresă deghizată: începe cu „" + disguise + "”, ca site-ul oficial, dar domeniul real este " + reg + ".");
+            }
+            if (inReg != null && credWords.isEmpty() && (bait != null || hosting || cheap)) credWords = Arrays.asList(bait != null ? bait : hosting ? suffix : host.substring(host.lastIndexOf('.')));
+            if (inSub == null && inReg == null && looksLike == null && disguise == null && !own.isEmpty() && (bait != null || cheap)) {
+                String weak = weakName(own, regLabel, tokens(sub));
+                if (weak != null) {
+                    phish = true;
+                    v.add(Verdict.Level.SUSPICIOUS, 50, "Folosește numele „" + weak + "” împreună cu " + (bait != null ? "„" + bait + "”" : "o extensie ieftină")
+                        + ", dar domeniul (" + reg + ") nu este cel oficial (" + WEAK.get(weak)[0] + ").");
+                }
+            }
+            boolean serviceOnly = inSub != null && SERVICES.contains(inSub) && bait == null && !cheap && !hosting;
+            if (inSub != null && !serviceOnly || looksLike != null || (inReg != null && !credWords.isEmpty())) phish = true;
             if (inSub != null)
-                v.add(Verdict.Level.SUSPICIOUS, 60, "Subdomeniu înșelător: „" + inSub + "” apare doar în față; domeniul real este " + reg + ", care NU aparține lui " + inSub + ".");
+                v.add(serviceOnly ? Verdict.Level.INFO : Verdict.Level.SUSPICIOUS, serviceOnly ? 20 : 60, serviceOnly ? "Numele „" + inSub + "” apare în fața adresei, dar site-ul este al " + reg + ", nu al " + officialOf(inSub) + "."
+                    : "Subdomeniu înșelător: „" + inSub + "” apare doar în față; domeniul real este " + reg + ", care NU aparține lui " + inSub + ".");
             if (looksLike != null) {
                 String[] p = looksLike.split("\\|");
                 v.add(Verdict.Level.SUSPICIOUS, 70, "Imitație: „" + p[1] + "” seamănă cu „" + p[0] + "”, dar nu este site-ul oficial (" + officialOf(p[0]) + ").");
@@ -402,7 +534,7 @@ public final class LinkAnalyzer {
                 v.add(credWords.isEmpty() ? Verdict.Level.INFO : Verdict.Level.SUSPICIOUS, credWords.isEmpty() ? 25 : 60,
                     "Folosește numele „" + inReg + "” pe un domeniu care nu este oficial (" + reg + "; oficial: " + officialOf(inReg) + ")"
                         + (credWords.isEmpty() ? "." : ", împreună cu „" + credWords.get(0) + "”."));
-            if (inSub == null && inReg == null && looksLike == null) {
+            if (inSub == null && inReg == null && looksLike == null && disguise == null) {
                 String inPath = null;
                 String where = u.nestedUrls.isEmpty() ? u.decodedPath + " " + u.decodedQuery : u.decodedPath;
                 for (String tok : tokens(where)) if (tok.length() >= 3 && BRANDS.containsKey(tok)) { inPath = tok; break; }
@@ -415,12 +547,12 @@ public final class LinkAnalyzer {
                 v.add(Verdict.Level.INFO, 15, "Adresa ascunde text prin codificare. Decodat: „" + abbreviate(u.decodedPath, 50) + "”.");
             if (credWords.size() >= 2 && v.riskScore < 40)
                 v.add(Verdict.Level.INFO, 15, "Adresa conține cuvinte folosite în phishing („" + credWords.get(0) + "”, „" + credWords.get(1) + "”).");
-            String suffix = suffixOf(host);
-            if (cloud != null && addCloudFindings(v, u, cloud, credWords)) phish = true;
-            else if (FREE_HOSTING.contains(suffix))
-                v.add(v.riskScore >= 20 ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO, 20, "Găzduit gratuit pe " + suffix + ": oricine poate crea un astfel de site în câteva minute.");
-            String tld = host.substring(host.lastIndexOf('.') + 1);
-            if (RISKY_TLDS.contains(tld)) v.add(Verdict.Level.INFO, 15, "Extensia „." + tld + "” este ieftină și folosită des pentru site-uri de unică folosință.");
+            boolean known = v.riskScore >= 40;
+            if (FREE_HOSTING.contains(suffix)) { if (addHostingFindings(v, u, own, suffix, known)) phish = true; }
+            if (cloud != null && !(FREE_HOSTING.contains(suffix) && u.fragment.isEmpty()) && addCloudFindings(v, u, cloud, credWords)) phish = true;
+            String tld = host.substring(host.lastIndexOf('.') + 1), money = own.isEmpty() ? null : firstOf(own, MONEY_LURES);
+            if (cheap) v.add(Verdict.Level.INFO, 15, "Extensia „." + tld + "” este ieftină și folosită des pentru site-uri de unică folosință.");
+            if (money != null && (cheap || hosting)) v.add(Verdict.Level.SUSPICIOUS, 40, "Promite bani („" + money + "”) pe un site de unică folosință, tipic pentru înșelătorii cu investiții și premii.");
             if (host.split("\\.").length >= 5) v.add(Verdict.Level.INFO, 10, "Prea multe subdomenii (" + host.split("\\.").length + ").");
             if (countChar(unicodeHost.replace("xn--", ""), '-') >= 3) v.add(Verdict.Level.INFO, 8, "Multe cratime în numele site-ului.");
             if ("http".equals(u.scheme))
@@ -438,6 +570,10 @@ public final class LinkAnalyzer {
             v.add(Verdict.Level.INFO, 25, "Link scurtat: destinația reală e ascunsă. Apasă „Află destinația”.");
         }
 
+        if (!noDomain && u.decodedPath.toLowerCase(Locale.ROOT).matches(".*\\.(exe|msi|scr|bat|cmd|vbs|hta|ps1|iso|lnk|dll)$")
+            && (cloud != null || FREE_HOSTING.contains(suffixOf(host)) || RISKY_TLDS.contains(host.substring(host.lastIndexOf('.') + 1)) || matchesSet(host, FILE_DROPS)))
+            v.add(Verdict.Level.SUSPICIOUS, 45, "Linkul descarcă direct un program de calculator urcat de cineva pe un spațiu de fișiere.");
+
         // ---- 5. redirects hidden in parameters, in the path or after '#' (2.1.6: deeper, with the final destination)
         if (depth < 3) for (int i = 0; i < u.nestedUrls.size(); i++) {
             String nested = u.nestedUrls.get(i), where = u.nestedWhere.get(i);
@@ -454,8 +590,8 @@ public final class LinkAnalyzer {
             if (n.isThreat()) {
                 v.add(n.level, Math.max(50, n.riskScore), "Te trimite către " + finalDest + how + ", care este " + (n.level == Verdict.Level.MALWARE ? "periculos" : "suspect")
                     + (n.reasons.isEmpty() ? "." : ": " + stripLabel(n.reasons.get(0))));
-            } else if (official && destTrusted) {
-                v.reasons.add("Te trimite către: " + finalDest + how + " (site oficial).");
+            } else if (official && (destTrusted || n.level == Verdict.Level.CLEAN && isWrapper(host))) {
+                v.reasons.add("Te trimite către: " + finalDest + how + (destTrusted ? " (site oficial)." : "."));
             } else if (official) {
                 // a well-known site used as a springboard ("open redirect"): the address looks trusted, the destination is not
                 v.add(Verdict.Level.INFO, 20, "Linkul pare de la " + reg + ", dar te duce la " + finalDest + how + ". Judecă după destinație, nu după începutul linkului.");
@@ -511,11 +647,64 @@ public final class LinkAnalyzer {
      * 2.5.0: page on cloud storage / free hosting (anyone can upload), with a random name and a destination hidden after '#'
      * (typical casino / dating / "you won" spam: storage.googleapis.com/kqzpmx/tqwhrz.html#/redirect.html?od=…).
      */
+    private static final Set<String> FILE_DROPS = set("cdn.discordapp.com", "media.discordapp.net", "dropbox.com", "dropboxusercontent.com", "mediafire.com", "transfer.sh", "anonfiles.com", "gofile.io",
+        "catbox.moe", "file.io", "sendspace.com", "4shared.com", "mega.nz", "drive.google.com", "bitbucket.org");
+
+    /** Mail and chat services that rewrite every link they receive: what counts is the destination. */
+    private static boolean isWrapper(String host) {
+        return host.endsWith("safelinks.protection.outlook.com") || host.equals("l.facebook.com") || host.equals("lm.facebook.com") || host.equals("l.instagram.com") || host.equals("l.messenger.com");
+    }
+
+    /** First word of the site (or of its registered name) that is a common-word brand such as "bolt" or "booking". */
+    private static String weakName(String own, String regLabel, List<String> sub) {
+        List<String> a = tokens(regLabel);
+        if (a.size() >= 2 && WEAK.containsKey(a.get(0))) return a.get(0);
+        for (String s : sub) if (!"www".equals(s)) return WEAK.containsKey(s) && !"gov".equals(s) && !"meta".equals(s) && !"fan".equals(s) ? s : null;
+        return null;
+    }
+
+    /** "4oi3dg", "1z42z41aa": letters and digits mixed as a machine does. */
+    private static boolean machineToken(String t) {
+        if (t.length() < 5) return false;
+        int turns = 0, digits = 0;
+        for (int i = 0; i < t.length(); i++) {
+            boolean d = Character.isDigit(t.charAt(i));
+            if (d) digits++;
+            if (i > 0 && d != Character.isDigit(t.charAt(i - 1))) turns++;
+        }
+        return digits > 0 && digits < t.length() && turns >= 3;
+    }
+
+    /**
+     * 2.9.0: a site on free hosting (pages.dev, github.io, vercel.app…). Most are honest projects, so the hosting alone is only worth
+     * a look; an address made by a machine, or one that talks about accounts and appeals, is what throw-away phishing pages have.
+     */
+    private static boolean addHostingFindings(Verdict v, ParsedUrl u, String own, String suffix, boolean known) {
+        v.add(Verdict.Level.INFO, 20, "Găzduit gratuit pe " + suffix + ": oricine poate crea un astfel de site în câteva minute, și cine face pagini oneste, și escrocii.");
+        if (known) return false;
+        String path = u.decodedPath.toLowerCase(Locale.ROOT), label = own.substring(own.lastIndexOf('.') + 1);
+        String last = path.replaceAll("/+$", ""); last = last.substring(last.lastIndexOf('/') + 1).replaceAll("\\.(html?|php|aspx?)$", "");
+        String w = firstOf("-" + own + "-" + path, HOSTED_LURES);
+        if (w == null) { List<String> c = credentialWords(own + (last.matches("login|log-in|signin|sign-in|sign|verify|auth|password|account|payment|plata|card|otp|unlock") ? " login" : "")); if (!c.isEmpty()) w = last.length() > 0 && c.get(0).equals("login") ? last : c.get(0); }
+        if (w != null) {
+            v.add(Verdict.Level.SUSPICIOUS, 50, "Pagină despre conturi („" + w.replaceAll("^-|-$", "") + "”) pe găzduire gratuită: băncile și firmele reale nu îți cer datele pe astfel de adrese.");
+            return true;
+        }
+        int machine = 0; String[] parts = label.split("-");
+        for (String p : parts) if (machineToken(p) || p.length() >= 7 && !p.matches(".*[aeiouy].*")) machine += 2; else if (p.matches("[a-z]*[0-9]+[a-z]+[a-z0-9]*") || p.length() >= 4 && p.matches("[^aeiouy0-9]+")) machine++;
+        if (!"r2.dev".equals(suffix) && (machine >= 3 || machine == 2 && parts.length <= 2 && machineToken(parts[0])))
+            v.add(Verdict.Level.SUSPICIOUS, 40, "Numele site-ului („" + abbreviate(label, 40) + "”) este o înșiruire de litere și cifre făcută automat, ca la paginile de phishing de unică folosință.");
+        return false;
+    }
+
     private boolean addCloudFindings(Verdict v, ParsedUrl u, String cloud, List<String> credWords) {
         String owner = cloud.contains("Google") || cloud.contains("Firebase") ? "Google" : cloud.contains("Amazon") ? "Amazon"
             : cloud.contains("Microsoft") ? "Microsoft" : cloud.contains("GitHub") ? "GitHub" : null;
         boolean page = u.decodedPath.toLowerCase(Locale.ROOT).matches(".*\\.(html?|php|aspx?)$") || u.decodedPath.endsWith("/") || u.decodedPath.isEmpty();
+        if (!page) page = !u.decodedPath.substring(u.decodedPath.lastIndexOf('/') + 1).contains(".");   // "/login", "/view/bt-pay/home"
         boolean pageLike = page || !u.fragment.isEmpty();
+        String lure = firstOf(u.decodedPath.toLowerCase(Locale.ROOT), HOSTED_LURES);
+        if (credWords.isEmpty() && lure != null) credWords = Arrays.asList(lure.replaceAll("^-|-$", ""));
         v.add(pageLike ? Verdict.Level.INFO : Verdict.Level.CLEAN, pageLike ? 25 : 0, (pageLike ? "Pagină urcată pe " : "Fișier găzduit pe ") + cloud + (owner != null
             ? ": adresa este într-adevăr a " + owner + ", dar " + (pageLike ? "pagina a pus-o" : "fișierul l-a pus") + " acolo cineva oarecare, nu " + owner + "."
             : ": spațiu în cloud unde oricine poate urca o pagină.") + " Escrocii folosesc astfel de spații ca să pară de încredere și să treacă de filtre.");
@@ -532,7 +721,7 @@ public final class LinkAnalyzer {
         if (page && (hidden != null || decoded) && (!random.isEmpty() || hidden != null))
             v.add(Verdict.Level.SUSPICIOUS, 50, "Tiparul paginilor-capcană din spam (cazinouri, „ai câștigat”, întâlniri): găzduire gratuită în cloud + destinație ascunsă"
                 + (random.isEmpty() ? "" : " + nume aleatoriu") + ". Nu deschide linkul și nu introduce date.");
-        if (page && !credWords.isEmpty()) {
+        if (page && !credWords.isEmpty() && (u.decodedPath.length() > 1 || !u.fragment.isEmpty() || !cloud.startsWith("Amazon") && !cloud.startsWith("Azure") && !cloud.startsWith("Microsoft"))) {
             v.add(Verdict.Level.SUSPICIOUS, 55, "Pagină de „" + credWords.get(0) + "” urcată pe un spațiu de stocare: băncile și firmele reale nu îți cer datele pe astfel de adrese.");
             return true;
         }
@@ -582,7 +771,7 @@ public final class LinkAnalyzer {
     }
 
     static final int MAX_HOPS = 6;
-    private static final String RESOLVER_UA = "Kira-LinkCheck/2.4.0 (Android; +https://github.com/BIV9925/Kira)";
+    private static final String RESOLVER_UA = "Kira-LinkCheck (Android; +https://github.com/BIV9925/Kira)";
 
     /**
      * "Află destinația": only after the user taps the button. Asks ONLY link-shortening services where the link
@@ -743,24 +932,61 @@ public final class LinkAnalyzer {
 
     // =================================================================== helpers
 
-    private boolean isTrusted(String host) { return host != null && matchesSet(host.toLowerCase(Locale.ROOT), trusted); }
+    private boolean isTrusted(String host) {
+        if (host == null) return false;
+        String h = host.toLowerCase(Locale.ROOT);
+        return matchesSet(h, trusted) || BRAND_TLDS.contains(h.substring(h.lastIndexOf('.') + 1)) || ownCountrySite(registrable(h));
+    }
 
     /** Brand names of 5+ letters glued to other words, e.g. "paypalsecure", "revolutverify". */
     private static String brandInside(String label) {
-        for (String b : BRANDS.keySet()) if (b.length() >= 5 && label.contains(b) && !label.equals(b)) return b;
+        for (String b : BRANDS.keySet()) if (b.length() >= 5 && label.contains(b) && !label.equals(b) && !ORDINARY.matcher(label).find()) return b;
         return null;
     }
 
-    private static String lookalike(String token) {
+    /** Ordinary words that contain a brand ("orangerie", "pineapple"). */
+    private static final Pattern ORDINARY = Pattern.compile("[a-z]icloud|icloudn|pineapple|applebee|orangery|orangerie|snapple|appleton|grapple|applegate|applewood|orangetheory|orangecounty|vodafonezig");
+
+    /** Ordinary words and well-known sites one or two letters away from a brand: "mail" is not a fake "gmail". */
+    private static final Set<String> NOT_IMITATION = set(
+        "aicloud", "alex", "alte", "altei", "altem", "alten", "alter", "altes", "amazone", "amazons", "ample", "anac", "anak", "anal", "anas", "apele", "appie", "apples",
+        "appli", "apply", "argus", "armazon", "atex", "balance", "banane", "bance", "behance", "bianche", "binaire", "binare", "binarie", "bookface", "byzance", "cargas",
+        "cargos", "cargue", "cartus", "casebook", "cedex", "chimebank", "cloud", "clouds", "coinage", "comeback", "commbank", "dcloud", "docusend", "ecloud", "email", "emails",
+        "evolut", "fede", "feder", "fedez", "finance", "finances", "frange", "gail", "gameday", "garant", "garante", "garantia", "garantie", "garantii", "garantir", "garantis",
+        "garantit", "georgescu", "ghidul", "globe", "globo", "glove", "grail", "grange", "hicloud", "hinted", "homebase", "homeland", "hometalk", "hotmarket", "hotmart",
+        "hydroelectric", "idroelettrica", "ifionline", "imcloud", "instalaram", "instaurar", "instaurat", "integram", "jcloud", "kmail", "linked", "linken", "linkin", "macbook",
+        "mail", "mapple", "mcloud", "metamail", "metasky", "metatask", "minted", "mycloud", "ocloud", "onelook", "onmicrosoft", "orage", "orang", "orangen", "oranges", "oranje",
+        "osta", "outbook", "outlooks", "papal", "payday", "paypay", "pcloud", "ponta", "printed", "qcloud", "range", "ranges", "refinance", "revelat", "revocat", "revolt",
+        "revolue", "revolute", "rozwiniete", "safeway", "savedby", "scloud", "shopify", "smartcmobile", "snaf", "softbank", "someday", "specify", "spotty", "tcloud", "telco",
+        "telecom", "telekit", "telesat", "telesom", "telkom", "tinted", "tmail", "tremor", "tresor", "trevor", "tunes", "ucloud", "vcloud", "vented", "vintage", "vinte",
+        "vmail", "wcloud", "weltbank", "whatap", "xcloud", "xmail");
+
+    /**
+     * @param registered the word is in the registered name; in a subdomain ("mail.", "finance.", "cloud.") administrators use ordinary
+     *                   words, so there only a clear disguise counts (digits for letters, or one letter in a long name).
+     */
+    private static String lookalike(String token, boolean registered) {
+        if (NOT_IMITATION.contains(token)) return null;
         String norm = normalizeDigits(token);
         for (String b : BRANDS.keySet()) {
-            if (b.length() < 4) continue;
+            if (b.length() < 4 || b.equals("posta") || !token.matches(".*[a-z].*[a-z].*[a-z].*")) continue;
             if (norm.equals(b)) return b;
             int d = distance(token, b);
-            if (d == 1 || (b.length() >= 7 && d == 2)) return b;
-            if (b.length() >= 5 && distance(norm, b) == 1) return b;
+            if (b.length() == 4) { if (registered && d == 1 && token.length() == 4 && twin(token, b)) return b; continue; }
+            if (d == 1 && (registered || b.length() >= 7)) return b;
+            if (registered && b.length() >= 7 && d == 2 && !b.endsWith("bank") && token.charAt(0) == b.charAt(0) && token.charAt(token.length() - 1) == b.charAt(b.length() - 1)) return b;
+            if (b.length() >= 6 && !norm.equals(token) && !NOT_IMITATION.contains(norm) && distance(norm, b) == 1) return b;
         }
         return null;
+    }
+
+    /** Same length, one letter replaced by one that looks alike ("emaq", "anat"). */
+    private static boolean twin(String a, String b) {
+        for (int i = 0; i < a.length(); i++) if (a.charAt(i) != b.charAt(i)) {
+            String p = "" + a.charAt(i) + b.charAt(i);
+            return "qg gq il li lj ij nm mn uv vu ce ec oc co tf ft hn nh".contains(p);
+        }
+        return false;
     }
 
     private static String normalizeDigits(String s) {
@@ -775,6 +1001,14 @@ public final class LinkAnalyzer {
         StringBuilder b = new StringBuilder();
         for (char c : n.toCharArray()) { Character r = CONFUSABLE.get(c); b.append(r == null ? c : r); }
         return b.toString();
+    }
+
+    private static boolean latinOnly(String host) {
+        for (int i = 0; i < host.length(); i++) {
+            Character.UnicodeScript s = Character.UnicodeScript.of(host.codePointAt(i));
+            if (s != Character.UnicodeScript.LATIN && s != Character.UnicodeScript.COMMON) return false;
+        }
+        return true;
     }
 
     private static boolean mixedScripts(String host) {
@@ -809,16 +1043,19 @@ public final class LinkAnalyzer {
         String[] p = host.split("\\.");
         if (p.length <= 2) return host;
         for (int n = Math.min(3, p.length - 1); n >= 2; n--) {
-            if (MULTI_SUFFIX.contains(joinFrom(p, p.length - n))) return joinFrom(p, p.length - n - 1);
+            if (isSuffix(joinFrom(p, p.length - n))) return joinFrom(p, p.length - n - 1);
         }
         return joinFrom(p, p.length - 2);
     }
+
+    /** "com.tw", "co.id": in most countries names are registered under these. */
+    private static boolean isSuffix(String s) { return MULTI_SUFFIX.contains(s) || FREE_HOSTING.contains(s) || s.matches("(?:com|co|net|org|gov|edu|ac)\\.[a-z]{2}") && !s.equals("co.ro") && !s.equals("gov.ro") && !s.equals("edu.ro"); }
 
     private static String suffixOf(String host) {
         String[] p = host.split("\\.");
         for (int n = Math.min(3, p.length - 1); n >= 2; n--) {
             String suffix = joinFrom(p, p.length - n);
-            if (MULTI_SUFFIX.contains(suffix)) return suffix;
+            if (isSuffix(suffix)) return suffix;
         }
         return p[p.length - 1];
     }
@@ -899,6 +1136,7 @@ public final class LinkAnalyzer {
                 boolean urlish = vl.startsWith("http://") || vl.startsWith("https://") || vl.startsWith("//") || vl.startsWith("www.")
                     || (REDIRECT_KEYS.contains(key) && vl.matches("^[a-z0-9.-]+\\.[a-z]{2,}(/.*)?$"));
                 if (urlish) { addNested(val, where); continue; }
+                if (val.startsWith("a1") && "u".equals(key) && host.endsWith("bing.com")) { String b = base64Url(val.substring(2)); if (b != null) { addNested(b, "base64"); continue; } }
                 if (REDIRECT_KEYS.contains(key) || key.endsWith("url") || key.endsWith("uri") || "fragment".equals(where) || val.length() >= 24) {
                     String b = base64Url(pct(pair.substring(eq + 1), false).trim());
                     if (b != null) addNested(b, "base64");
@@ -995,6 +1233,8 @@ public final class LinkAnalyzer {
             String dp = u.decodedPath;
             int hp = dp.toLowerCase(Locale.ROOT).indexOf("http", 1);
             if (hp > 0 && dp.substring(hp).toLowerCase(Locale.ROOT).matches("^https?:/{1,2}[^/].*")) u.addNested(dp.substring(hp).replaceFirst("(?i)^(https?):/(?!/)", "$1://"), "path");
+            if (u.host.startsWith("www.google.") && dp.matches("/amp/(s/)?[a-z0-9-]+(\\.[a-z0-9-]+)+(/.*)?")) u.addNested("https://" + dp.replaceFirst("^/amp/(s/)?", ""), "path");
+            if (u.host.endsWith(".translate.goog")) u.addNested("https://" + u.host.substring(0, u.host.length() - 15).replace("--", "\u0000").replace('-', '.').replace('\u0000', '-') + path, "path");
             if (!frag.isEmpty()) {
                 u.fragment = pctAll(frag);
                 String fl = u.fragment.toLowerCase(Locale.ROOT);

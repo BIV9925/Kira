@@ -33,7 +33,8 @@ final class FileWatcher {
         "Movies/Telegram", "Pictures/Telegram", "Music/Telegram",
     };
     private static final int MAX_DIRS = 400, MAX_DEPTH = 4;
-    private static final int MASK = FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO | FileObserver.CREATE;
+    private static final int MASK = FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO | FileObserver.CREATE
+        | FileObserver.DELETE_SELF | FileObserver.MOVE_SELF;
 
     private final Context c;
     private final Map<String, FileObserver> observers = new HashMap<String, FileObserver>();
@@ -97,10 +98,12 @@ final class FileWatcher {
         String sel = android.provider.MediaStore.MediaColumns.DATE_MODIFIED + ">=?";
         if (Build.VERSION.SDK_INT >= 29) sel += " AND " + android.provider.MediaStore.MediaColumns.IS_PENDING + "=0";
         try (android.database.Cursor cur = c.getContentResolver().query(android.provider.MediaStore.Files.getContentUri("external"),
-                new String[]{android.provider.MediaStore.MediaColumns.DATA}, sel, new String[]{String.valueOf(since)}, null)) {
+                new String[]{android.provider.MediaStore.MediaColumns.DATA, android.provider.MediaStore.MediaColumns.DATE_MODIFIED}, sel,
+                new String[]{String.valueOf(since)}, android.provider.MediaStore.MediaColumns.DATE_MODIFIED)) {
             if (cur == null) return;
             int n = 0;
-            while (cur.moveToNext() && n < 300) {
+            while (cur.moveToNext()) {
+                if (n >= 300) { now = Math.max(lastSweepSec + 1, cur.getLong(1)); requestSweep(); break; }   // many at once: the rest right after
                 String path = cur.getString(0);
                 if (path == null || path.contains("/Android/data/") || path.contains("/Android/obb/")) continue;
                 File f = new File(path);
@@ -144,9 +147,13 @@ final class FileWatcher {
         @SuppressWarnings("deprecation")
         FileObserver o = new FileObserver(path, MASK) {
             @Override public void onEvent(int event, String name) {
+                int ev = event & FileObserver.ALL_EVENTS;
+                if (ev == FileObserver.DELETE_SELF || ev == FileObserver.MOVE_SELF) {   // a folder made again with the same name needs a new observer
+                    synchronized (FileWatcher.this) { observers.remove(path); }
+                    return;
+                }
                 if (name == null) return;
                 final File f = new File(dir, name);
-                int ev = event & FileObserver.ALL_EVENTS;
                 Handler h = handler;
                 if (h == null) return;
                 if (ev == FileObserver.CREATE) {
@@ -211,8 +218,8 @@ final class FileWatcher {
                 synchronized (FileWatcher.this) {
                     Long t = recent.get(key);
                     if (t != null && System.currentTimeMillis() - t < 10 * 60 * 1000L) return;
+                    if (recent.size() > 1000) recent.clear();
                     recent.put(key, System.currentTimeMillis());
-                    if (recent.size() > 500) recent.clear();
                 }
                 Workers.WATCH.execute(new Runnable() { @Override public void run() { scan(f); } });
             }

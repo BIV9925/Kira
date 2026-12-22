@@ -39,6 +39,10 @@ public final class KiraDatabase extends SQLiteOpenHelper {
             Context app = context.getApplicationContext();
             installBundled(app);
             instance = new KiraDatabase(app);
+            if (Prefs.of(app).getBoolean("pack_reapply", false)) Workers.UPDATE.execute(() -> {
+                try { KnowledgePacks.apply(app); Prefs.of(app).edit().remove("pack_reapply").apply(); }
+                catch (Throwable e) { Log.w(TAG, "pack not applied", e); }      // tried again at the next start
+            });
         }
         return instance;
     }
@@ -96,6 +100,7 @@ public final class KiraDatabase extends SQLiteOpenHelper {
                 if (!c.moveToFirst() || !"ok".equalsIgnoreCase(c.getString(0))) throw new IllegalStateException("integrity");
             }
             check.close(); check = null;
+            if (target.exists()) keepUserRows(tmp, target);
             new File(parent, NAME + "-journal").delete();
             new File(parent, NAME + "-wal").delete();
             new File(parent, NAME + "-shm").delete();
@@ -103,13 +108,29 @@ public final class KiraDatabase extends SQLiteOpenHelper {
             new File(parent, NAME + "-wal").delete();
             new File(parent, NAME + "-shm").delete();
             if (!tmp.renameTo(target)) throw new IllegalStateException("cannot rename db");
-            p.edit().remove("db_stats").apply();
-            p.edit().putString("bundled_db_marker", marker).apply();
+            // 2.8.1: the lists of the installed Knowledge Pack live in the replaced file: copied again at the first use
+            p.edit().remove("db_stats").remove("db_updated_at").putBoolean("pack_reapply", KnowledgePacks.active(context) != null)
+                .putString("bundled_db_marker", marker).apply();
         } catch (Exception e) {
             Log.e(TAG, "Bundled database invalid", e);
             if (check != null) check.close();
             tmp.delete();
         }
+    }
+
+    /** 2.8.1: an update of Kira brings a new database; what the user imported or downloaded with their own key moves into it. */
+    private static void keepUserRows(File fresh, File old) {
+        try (SQLiteDatabase db = SQLiteDatabase.openDatabase(fresh.getPath(), null, SQLiteDatabase.OPEN_READWRITE)) {
+            db.execSQL("ATTACH DATABASE ? AS old", new Object[]{old.getPath()});
+            String own = " WHERE source IN ('import','MalwareBazaar','ThreatFox','feed:urlhaus','feed:threatfox')";
+            db.beginTransaction();
+            try {
+                db.execSQL("INSERT OR IGNORE INTO hashes(sha256,name,source) SELECT sha256,name,source FROM old.hashes" + own);
+                db.execSQL("INSERT OR IGNORE INTO domains(domain,category,source) SELECT domain,category,source FROM old.domains" + own);
+                db.setTransactionSuccessful();
+            } finally { db.endTransaction(); }
+            db.execSQL("DETACH DATABASE old");
+        } catch (Exception e) { Log.w(TAG, "user rows not kept", e); }
     }
 
     // ---------------------------------------------------------------- lookups
@@ -281,7 +302,6 @@ public final class KiraDatabase extends SQLiteOpenHelper {
         db.insertWithOnConflict("domains", null, v, SQLiteDatabase.CONFLICT_IGNORE);
     }
 
-    /** A row that is already in the bundled database stays as it is, so that removing the pack cannot delete it. */
     /**
      * Newer lists replace older rows, except the Echap ones: a spy app found by its Echap signature gets the careful advice
      * (removing it can alert the person who installed it), and a MalwareBazaar row for the same file must not lose that.
@@ -291,6 +311,7 @@ public final class KiraDatabase extends SQLiteOpenHelper {
         if (db.update(table, v, key + "=? AND IFNULL(source,'') NOT IN (?,?)", arg) == 0) db.insertWithOnConflict(table, null, v, SQLiteDatabase.CONFLICT_IGNORE);
     }
 
+    /** Used by the pack… methods: a row that is already in the bundled database stays as it is, so that removing the pack cannot delete it. */
     private static boolean has(SQLiteDatabase db, String table, String column, String key) {
         try (Cursor c = db.query(table, new String[]{column}, column + "=?", new String[]{key}, null, null, null)) { return c.moveToFirst(); }
     }

@@ -184,10 +184,10 @@ final class ScanEngine {
                         @Override public boolean cancelled() { return FILES.cancel; }
                     };
                     FileScanner.Summary s = tree == null ? fs.scanFileTree(Environment.getExternalStorageDirectory(), l) : fs.scanTree(tree, l);
-                    FindingsStore.save(c, "file", FILES.snapshot());
+                    if (tree == null && !FILES.cancel) FindingsStore.save(c, "file", FILES.snapshot());
+                    else FindingsStore.mergeFiles(c, FILES.snapshot());
                     if (!FILES.cancel) Prefs.of(c).edit().putLong("last_files_scan", System.currentTimeMillis()).apply();
                     if (s.threats > 0) {
-                        Prefs.of(c).edit().putInt("last_threats", Prefs.of(c).getInt("last_threats", 0) + s.threats).apply();
                         Notifier.threat(c, 9102, "Fișiere periculoase găsite: " + s.threats, "Deschide Kira › Fișiere pentru carantină.", "files");
                     }
                     FILES.summary = (FILES.cancel ? "Oprită. " : "Gata. ") + s.scanned + " fișiere verificate · " + s.threats + " amenințări · "

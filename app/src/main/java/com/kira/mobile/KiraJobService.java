@@ -21,7 +21,11 @@ import java.util.List;
  */
 public final class KiraJobService extends JobService {
     static final int JOB_SCAN = 1, JOB_UPDATE = 2, JOB_DAILY = 3;
-    private static volatile boolean stopRequested;
+    /** One flag per job: Android stopping one of them must not stop (or restart) the others. */
+    private static final java.util.concurrent.atomic.AtomicBoolean[] STOP = {new java.util.concurrent.atomic.AtomicBoolean(), new java.util.concurrent.atomic.AtomicBoolean(),
+        new java.util.concurrent.atomic.AtomicBoolean(), new java.util.concurrent.atomic.AtomicBoolean()};
+    private static java.util.concurrent.atomic.AtomicBoolean stop(int job) { return STOP[job > 0 && job < STOP.length ? job : 0]; }
+    private static boolean stopRequested() { return stop(JOB_DAILY).get(); }
 
     public static void schedule(Context c) {
         JobScheduler js = c.getSystemService(JobScheduler.class);
@@ -29,7 +33,7 @@ public final class KiraJobService extends JobService {
         ComponentName cn = new ComponentName(c, KiraJobService.class);
         js.schedule(new JobInfo.Builder(JOB_SCAN, cn).setPeriodic(15L * 60 * 1000).setPersisted(true).build());
         if (Prefs.autoUpdate(c)) {
-            js.schedule(new JobInfo.Builder(JOB_UPDATE, cn).setPeriodic(24L * 3600 * 1000)
+            if (js.getPendingJob(JOB_UPDATE) == null) js.schedule(new JobInfo.Builder(JOB_UPDATE, cn).setPeriodic(24L * 3600 * 1000)
                 .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED).setRequiresBatteryNotLow(true)
                 .setPersisted(true).build());
         } else js.cancel(JOB_UPDATE);
@@ -43,7 +47,7 @@ public final class KiraJobService extends JobService {
     @Override public boolean onStartJob(final JobParameters params) {
         new Thread(new Runnable() {
             @Override public void run() {
-                stopRequested = false;
+                stop(params.getJobId()).set(false);
                 try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
                 try {
                     if (params.getJobId() == JOB_DAILY) { dailyScan(KiraJobService.this); return; }
@@ -61,7 +65,7 @@ public final class KiraJobService extends JobService {
         return true;
     }
 
-    @Override public boolean onStopJob(JobParameters params) { stopRequested = true; return true; }
+    @Override public boolean onStopJob(JobParameters params) { stop(params.getJobId()).set(true); return true; }
 
     /** The 24-hour scan: every app, then the files that changed in the watched folders since the last run. */
     static void dailyScan(Context c) {
@@ -72,7 +76,7 @@ public final class KiraJobService extends JobService {
             List<Verdict> found = new ArrayList<Verdict>();
             int threats = 0, n = 0;
             for (PackageInfo info : apps) {
-                if (stopRequested) return;          // Android asked us to stop: the job runs again later
+                if (stopRequested()) return;          // Android asked us to stop: the job runs again later
                 n++;
                 try {
                     Verdict v = s.scanInstalled(info);
@@ -83,16 +87,16 @@ public final class KiraJobService extends JobService {
             FindingsStore.save(c, "app", found);
             History.add(c, History.SCAN, "Scanare zilnică: aplicații", ScanEngine.summaryText(n, found, "aplicații"), null);
             p.edit().putInt("last_threats", threats).putInt("last_scan_count", n).putLong("last_scan", System.currentTimeMillis()).apply();
-            if (threats > 0) Notifier.threat(c, 9103, "Scanarea zilnică: " + threats + (threats == 1 ? " amenințare" : " amenințări"),
+            if (threats > 0) Notifier.threat(c, 9105, "Scanarea zilnică: " + threats + (threats == 1 ? " amenințare" : " amenințări"),
                 "Deschide Kira › Aplicații pentru detalii.", "apps");
         }
         // 2.7.0: system / firmware check (system apps are hashed once, then only after an update)
-        if (!stopRequested) try {
+        if (!stopRequested()) try {
             int before = 0;
             for (Verdict x : FindingsStore.load(c, "system")) if (x.level == Verdict.Level.MALWARE) before++;
             SystemCheck.Result r = SystemCheck.run(c, new SystemCheck.Progress() {
                 @Override public void update(String text) {}
-                @Override public boolean cancelled() { return stopRequested; }
+                @Override public boolean cancelled() { return stopRequested(); }
             });
             int after = 0;
             for (Verdict x : FindingsStore.load(c, "system")) if (x.level == Verdict.Level.MALWARE) after++;
@@ -105,7 +109,7 @@ public final class KiraJobService extends JobService {
             FileScanner fs = new FileScanner(c);
             int bad = 0;
             for (java.io.File f : FileWatcher.changedSince(since, 3000)) {
-                if (stopRequested) return;
+                if (stopRequested()) return;
                 Verdict v = fs.scanDocument(android.net.Uri.fromFile(f), f.getName(), f.length());
                 if (v == null || v.level == Verdict.Level.CLEAN || v.level == Verdict.Level.ERROR) continue;
                 v.kind = "file"; v.uri = android.net.Uri.fromFile(f).toString(); v.detail = f.getParent() + "  ·  " + v.detail;
@@ -114,7 +118,7 @@ public final class KiraJobService extends JobService {
                 if (v.isThreat()) { bad++; History.add(c, History.DETECTION, v.levelText() + ": " + v.target, ScanEngine.firstReason(v), ScanEngine.sourcesOf(v)); }
             }
             p.edit().putLong("daily_files_since", started).apply();
-            if (bad > 0) Notifier.threat(c, 9104, "Scanarea zilnică: " + bad + " fișiere periculoase", "Deschide Kira › Fișiere pentru carantină.", "files");
+            if (bad > 0) Notifier.threat(c, 9106, "Scanarea zilnică: " + bad + " fișiere periculoase", "Deschide Kira › Fișiere pentru carantină.", "files");
         }
         p.edit().putLong("daily_scan_at", System.currentTimeMillis()).apply();
     }
@@ -123,20 +127,23 @@ public final class KiraJobService extends JobService {
     static List<Verdict> scanChangedApps(Context c, boolean notify) {
         List<Verdict> threats = new ArrayList<Verdict>();
         SharedPreferences p = Prefs.of(c);
-        int seq = p.getInt("pkg_seq", 0);
+        // Android counts the changes from 0 again after every restart: an old number would hide all the apps installed since then
+        int boot = android.provider.Settings.Global.getInt(c.getContentResolver(), android.provider.Settings.Global.BOOT_COUNT, 0);
+        boolean first = !p.contains("pkg_seq");
+        int seq = p.getInt("pkg_boot", boot) == boot ? p.getInt("pkg_seq", 0) : 0;
         ChangedPackages changed = c.getPackageManager().getChangedPackages(seq);
-        if (changed == null) return threats;
+        if (changed == null) { p.edit().putInt("pkg_seq", seq).putInt("pkg_boot", boot).apply(); return threats; }
         AppScanner scanner = new AppScanner(c);
         for (String pkg : changed.getPackageNames()) {
             if (pkg.equals(c.getPackageName())) continue;
             PackageInfo info = scanner.installed(pkg);
             if (info == null) continue; // uninstalled
             Verdict v = scanner.scanInstalled(info);
-            if (seq != 0) History.add(c, History.AUTO, "Aplicație nouă verificată: " + v.target + " · " + v.levelText(),
+            if (!first) History.add(c, History.AUTO, "Aplicație nouă verificată: " + v.target + " · " + v.levelText(),
                 v.isThreat() ? ScanEngine.firstReason(v) : null, v.isThreat() ? ScanEngine.sourcesOf(v) : null);
+            FindingsStore.updateApp(c, v);
             if (v.isThreat()) {
                 threats.add(v);
-                FindingsStore.addApp(c, v);
                 if (notify && v.autoIsolate() && AutoQuarantine.enabled(c)) AutoQuarantine.appFound(c, v, pkg);
                 else if (notify) Notifier.threat(c, pkg.hashCode(),
                     (v.level == Verdict.Level.MALWARE ? "Malware detectat: " : "Aplicație suspectă: ") + v.target,
@@ -144,7 +151,7 @@ public final class KiraJobService extends JobService {
             }
         }
         ScanCache.get(c).flush();
-        p.edit().putInt("pkg_seq", changed.getSequenceNumber()).apply();
+        p.edit().putInt("pkg_seq", changed.getSequenceNumber()).putInt("pkg_boot", boot).apply();
         return threats;
     }
 }

@@ -35,6 +35,23 @@ final class Quarantine {
 
     /** @return true if the original was deleted as well. */
     boolean isolate(Uri source, String name, String sha256, String reason) throws Exception {
+        synchronized (Quarantine.class) {
+            // 2.8.1: the original could not be deleted last time and was found again: one copy is enough
+            if (!has(name, sha256)) copyIn(source, name, sha256, reason);
+        }
+        try {
+            if ("file".equals(source.getScheme())) return new File(source.getPath()).delete();
+            return DocumentsContract.deleteDocument(context.getContentResolver(), source);
+        } catch (Exception ignored) { return false; }
+    }
+
+    private boolean has(String name, String sha256) {
+        if (sha256 == null) return false;
+        for (Item i : list()) if (sha256.equalsIgnoreCase(i.sha256) && String.valueOf(name).equals(i.name) && new File(dir(), i.id + ".q").isFile()) return true;
+        return false;
+    }
+
+    private void copyIn(Uri source, String name, String sha256, String reason) throws Exception {
         String id = Long.toHexString(System.nanoTime());
         File target = new File(dir(), id + ".q");
         long size = 0;
@@ -42,19 +59,13 @@ final class Quarantine {
             if (in == null) throw new IllegalStateException("Fișierul nu poate fi deschis");
             byte[] buf = new byte[65536]; int n;
             while ((n = in.read(buf)) > 0) { for (int i = 0; i < n; i++) buf[i] ^= MASK; out.write(buf, 0, n); size += n; }
-        }
+        } catch (Exception e) { target.delete(); throw e; }     // no half copies left behind
         JSONArray all = load();
         JSONObject o = new JSONObject();
         o.put("id", id); o.put("name", name); o.put("sha256", sha256); o.put("reason", reason);
         o.put("time", System.currentTimeMillis()); o.put("size", size);
         all.put(o);
         prefs.edit().putString("items", all.toString()).apply();
-        boolean deleted = false;
-        try {
-            if ("file".equals(source.getScheme())) deleted = new File(source.getPath()).delete();
-            else deleted = DocumentsContract.deleteDocument(context.getContentResolver(), source);
-        } catch (Exception ignored) {}
-        return deleted;
     }
 
     List<Item> list() {
@@ -71,7 +82,9 @@ final class Quarantine {
         return out;
     }
 
-    void delete(String id) {
+    void delete(String id) { synchronized (Quarantine.class) { deleteItem(id); } }
+
+    private void deleteItem(String id) {
         new File(dir(), id + ".q").delete();
         JSONArray all = load(), keep = new JSONArray();
         for (int i = 0; i < all.length(); i++) {
