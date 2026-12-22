@@ -18,7 +18,6 @@ ACCESSIBILITY_ABUSE|info|Automatizează apăsări pe ecran prin Accesibilitate|a
 HIDE_ICON|info|Își poate ascunde iconița din meniul de aplicații|all=setcomponentenabledsetting;;component_enabled_state_disabled|any=|scope=apk
 DYNAMIC_CODE|info|Încarcă cod executabil descărcat sau decriptat la rulare|all=dalvik.system.dexclassloader|any=/cipher;;aes/cbc;;inmemorydexclassloader|scope=apk
 SHELL_DROPPER|suspicious|Script care descarcă și rulează programe|all=|any=wget http;;curl -o /data/local/tmp;;chmod 777 /data/local/tmp|scope=file
-PHISHING_PAGE|suspicious|Pagină HTML salvată care cere parole sau date de card|all=<form;;type="password"|any=cvv;;card number;;numar card;;pin bancar;;seed phrase|scope=file
 ROOT_EXPLOIT_KERNEL|malware|Conține un exploit de root pentru kernel: încearcă să preia controlul total al telefonului (tipic GhostBroker și troienilor cu root)|all=commit_creds;;prepare_kernel_cred|any=selinux_enforcing;;/proc/kallsyms;;init_cred;;addr_limit;;selinux_state|scope=apk
 ROOT_EXPLOIT_CVE|info|Conține referințe la exploit-uri de root cunoscute (breșe CVE folosite pentru a obține root)|all=|any=cve-2026-43499;;cve-2026-43284;;dirtycow;;dirty_cow;;dirtypipe;;dirty_pipe;;cve-2019-2215;;cve-2021-1048;;cve-2022-0847;;cve-2016-5195;;cve-2020-0041;;cve-2023-0266|scope=apk
 ROOT_SELINUX_OFF|suspicious|Încearcă să oprească protecția SELinux a sistemului (pas tipic după un exploit de root)|all=/sys/fs/selinux/enforce|any=setenforce 0;;selinux_enforcing|scope=apk

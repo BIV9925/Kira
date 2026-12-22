@@ -11,7 +11,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
@@ -23,7 +23,8 @@ import java.util.Map;
 final class ScanCache {
     private static ScanCache instance;
     private final File file;
-    private final Map<String, String> map = new HashMap<String, String>();
+    /** Oldest entry first (insertion order), so that the clean-up in {@link #flush} drops the oldest ones. */
+    private final Map<String, String> map = new LinkedHashMap<String, String>();
     private int unsaved;
 
     static synchronized ScanCache get(Context c) {
@@ -56,6 +57,7 @@ final class ScanCache {
     synchronized String get(String key) { return map.get(key); }
 
     synchronized void put(String key, String value) {
+        map.remove(key);        // written again = newest
         map.put(key, value);
         if (++unsaved >= 50) flush();
     }

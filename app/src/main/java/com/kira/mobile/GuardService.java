@@ -130,11 +130,10 @@ public final class GuardService extends Service {
             ScanCache.get(c).flush();
             History.add(c, History.AUTO, "Aplicație nouă verificată: " + v.target + " · " + v.levelText(),
                 v.isThreat() ? ScanEngine.firstReason(v) : null, v.isThreat() ? ScanEngine.sourcesOf(v) : null);
+            FindingsStore.updateApp(c, v);
             if (v.autoIsolate() && AutoQuarantine.enabled(c)) {
-                FindingsStore.addApp(c, v);
                 AutoQuarantine.appFound(c, v, pkg);   // 2.6.0: confirmed malware → ask to uninstall right away
             } else if (v.isThreat()) {
-                FindingsStore.addApp(c, v);
                 Notifier.threat(c, pkg.hashCode(), (v.level == Verdict.Level.MALWARE ? "Malware instalat: " : "Aplicație suspectă instalată: ") + v.target,
                     v.reasons.isEmpty() ? "Deschide Kira pentru detalii." : v.reasons.get(0), "apps", v.stalkerware);
             } else {

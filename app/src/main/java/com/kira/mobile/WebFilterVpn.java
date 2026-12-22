@@ -42,7 +42,7 @@ public final class WebFilterVpn extends VpnService {
     private ParcelFileDescriptor tun;
     private Thread reader;
     private FileOutputStream out;
-    private final ExecutorService pool = Executors.newFixedThreadPool(6);
+    private volatile ExecutorService pool;
     private volatile List<InetAddress> upstream = new ArrayList<InetAddress>();
     private volatile Network upstreamNet;
     private volatile long upstreamCheckedAt;
@@ -94,6 +94,7 @@ public final class WebFilterVpn extends VpnService {
         tun = b.establish();
         if (tun == null) throw new IllegalStateException("VPN permission missing");
         out = new FileOutputStream(tun.getFileDescriptor());
+        pool = Executors.newFixedThreadPool(6);      // a new one at every start: shutdown() ends the old one
         running = true;
         Prefs.of(this).edit().putBoolean("web_filter", true).apply();
         reader = new Thread(new Runnable() { @Override public void run() { loop(); } }, "kira-dns");
@@ -108,10 +109,14 @@ public final class WebFilterVpn extends VpnService {
                 if (n <= 0) continue;
                 final byte[] pkt = new byte[n];
                 System.arraycopy(buf, 0, pkt, 0, n);
-                handle(pkt);
+                try { handle(pkt); } catch (RuntimeException e) { if (running) Log.w(TAG, "packet ignored", e); }   // one bad packet must not stop the filter
             }
         } catch (Exception e) {
-            if (running) Log.w(TAG, "tunnel closed", e);
+            if (!running || Thread.currentThread() != reader) return;
+            // the tunnel broke by itself: close it, otherwise the phone would keep asking a filter that no longer answers
+            Log.w(TAG, "tunnel closed", e);
+            shutdown();
+            stopSelf();
         }
     }
 
@@ -142,7 +147,8 @@ public final class WebFilterVpn extends VpnService {
             p.edit().putLong("filter_blocked", p.getLong("filter_blocked", 0) + 1).apply();
             return;
         }
-        pool.execute(new Runnable() {
+        ExecutorService p = pool;
+        if (p != null) p.execute(new Runnable() {
             @Override public void run() { forward(pkt, ihl, dnsOff, dnsLen); }
         });
     }
@@ -158,10 +164,11 @@ public final class WebFilterVpn extends VpnService {
                 Network net = upstreamNet;
                 if (net != null) try { net.bindSocket(s); } catch (Exception ignored) {}
                 s.setSoTimeout(4000);
+                s.connect(server, 53);                    // only answers of this server are accepted
                 s.send(new DatagramPacket(pkt, dnsOff, dnsLen, server, 53));
                 byte[] resp = new byte[4096];
                 DatagramPacket r = new DatagramPacket(resp, resp.length);
-                s.receive(r);
+                do s.receive(r); while (r.getLength() < 12 || resp[0] != pkt[dnsOff] || resp[1] != pkt[dnsOff + 1]);   // same question number
                 reply(pkt, ihl, resp, r.getLength());
                 return;
             } catch (Exception e) {
@@ -321,7 +328,8 @@ public final class WebFilterVpn extends VpnService {
         try { if (tun != null) tun.close(); } catch (Exception ignored) {}
         tun = null;
         synchronized (this) { out = null; }
-        pool.shutdownNow();
+        ExecutorService p = pool; pool = null;
+        if (p != null) p.shutdownNow();
     }
 
     @Override public void onRevoke() {

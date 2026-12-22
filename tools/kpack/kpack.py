@@ -18,7 +18,7 @@ FOLDER holds the files to ship, with the same paths as inside the pack, for exam
 
 The private key never leaves your phone: never send it, never put it on GitHub.
 """
-import argparse, datetime, hashlib, io, os, re, subprocess, sys, tempfile, zipfile
+import argparse, datetime, getpass, hashlib, io, os, re, subprocess, sys, tempfile, zipfile
 
 FORMAT = "kira-pack-1"
 PATH = re.compile(r"^(rules/(message_rules|content_rules|disabled_rules)\.txt|rules/yara/[A-Za-z0-9_.-]{1,64}\.yar"
@@ -41,6 +41,42 @@ def openssl(*args, data=None):
     if r.returncode != 0:
         die("openssl a eșuat (" + " ".join(args[:2]) + ")")
     return r.stdout
+
+
+def with_password(password, *args, data=None):
+    """Runs openssl with the key password handed over through a pipe: never on the command line, never in a file."""
+    if password is None:
+        return subprocess.run(["openssl"] + list(args), input=data, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    r, w = os.pipe()
+    try:
+        os.write(w, password.encode("utf-8") + b"\n")
+        os.close(w)
+        w = None
+        return subprocess.run(["openssl"] + list(args) + ["-passin", "fd:%d" % r], input=data,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(r,))
+    except FileNotFoundError:
+        die("lipsește openssl (instalează: apt install openssl  sau  pkg install openssl)")
+    finally:
+        if w is not None:
+            os.close(w)
+        os.close(r)
+
+
+def unlock(key):
+    """Asks for the key password once (three tries) and returns (password, public key PEM)."""
+    encrypted = "ENCRYPTED" in open(key, encoding="ascii", errors="replace").read()
+    for left in (2, 1, 0):
+        password = getpass.getpass("Parola cheii pachetelor (nu se vede în timp ce scrii): ") if encrypted else None
+        if encrypted and not password:
+            print("Nu ai scris nimic.", file=sys.stderr)
+        else:
+            r = with_password(password, "pkey", "-in", key, "-pubout")
+            if r.returncode == 0:
+                return password, r.stdout.decode("ascii")
+            if not encrypted:
+                die("cheia " + key + " nu poate fi citită")
+            print("Parolă greșită." + (" Mai încearcă o dată." if left else ""), file=sys.stderr)
+    die("parola cheii pachetelor nu este bună. Este parola aleasă la „keygen” (cea din Vault), nu parola aplicației Kira.")
 
 
 def pem_to_der(pem):
@@ -97,9 +133,12 @@ def build(a):
     for rel, d in files:
         m.write("file=%s %d %s\n" % (hashlib.sha256(d).hexdigest(), len(d), rel))
     manifest = m.getvalue().encode("utf-8")
-    print("Se semnează (cere parola cheii pachetelor)…")
-    sig = openssl("dgst", "-sha256", "-sign", key, data=manifest)
-    pub_der = pem_to_der(openssl("pkey", "-in", key, "-pubout").decode("ascii"))
+    password, pub_pem = unlock(key)
+    signed = with_password(password, "dgst", "-sha256", "-sign", key, data=manifest)
+    if signed.returncode != 0:
+        die("semnarea a eșuat: " + signed.stderr.decode("utf-8", "replace").strip()[:300])
+    sig = signed.stdout
+    pub_der = pem_to_der(pub_pem)
     out = a.out or "%s-%s.kpack" % (a.id, a.version)
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("manifest.txt", manifest)

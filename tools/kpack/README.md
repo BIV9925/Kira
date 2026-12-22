@@ -24,7 +24,7 @@ Alege o parolă nouă și salveaz-o în Vault. Copiază folderul `~/chei` și î
 python3 tools/kpack/make_extra.py ~/kira-extra
 ```
 
-2. Semnează (schimbă data; cere parola cheii):
+2. Semnează (schimbă data; cere parola cheii o singură dată):
 
 ```
 python3 tools/kpack/kpack.py build ~/kira-extra --version 2026.12.22 --description "Aplicatii de spionaj (Echap, CC BY 4.0)"

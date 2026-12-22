@@ -152,7 +152,7 @@ public final class AppScanner {
             v.capabilities = permissionReport(p, installed);
             return v;
         }
-                if (KnowledgePacks.allowedPackage(context, p.packageName, firstCert)) {
+        if (KnowledgePacks.allowedPackage(context, p.packageName, firstCert)) {
             v.reasons.add("Marcată ca sigură de pachetul de cunoștințe Kira (excepție anti-fals-pozitiv).");
             v.capabilities = permissionReport(p, installed);
             return v;
@@ -224,7 +224,7 @@ public final class AppScanner {
         if (known != null && v.confirmed && apkPath != null && !cancelled) learnPrint(apkPath, known);
 
         // ---- 2. content rules
-        int infoRules = 0;
+        int infoRules = 0, riskyCode = 0;   // riskyCode: without the rules that only repeat "uses Accessibility / windows"
         List<String> infoText = new ArrayList<String>();
         boolean hasLauncherIcon = !installed || hasLauncher(p, true);
         if (!ruleIds.isEmpty()) v.src(Verdict.SRC_RULES);
@@ -258,15 +258,18 @@ public final class AppScanner {
                 continue;
             }
             if ("malware".equals(r.severity)) v.add(Verdict.Level.MALWARE, 90, r.description);
+            // a bot that only sends the app's own alerts: without access to messages or to the screen there is nothing to steal
+            else if ("TELEGRAM_C2".equals(r.id) && !reachesPrivateData(p))
+                v.add(Verdict.Level.INFO, 15, "Trimite mesaje printr-un bot Telegram. Nu cere acces la SMS-uri, contacte, notificări sau ecran, deci poate fi doar o aplicație care îți trimite alerte.");
             else if ("suspicious".equals(r.severity)) v.add(Verdict.Level.SUSPICIOUS, 35, r.description);
-            else { infoRules++; infoText.add(r.description); }
+            else { infoRules++; if (!"ACCESSIBILITY_ABUSE".equals(r.id) && !"OVERLAY_INJECT".equals(r.id)) riskyCode++; infoText.add(r.description); }
         }
         for (YaraLite.Rule y : yaraObjects(ruleIds)) {
             String text = y.description + " (regula YARA " + y.name + ")";
             if (preinstalled) { if ("malware".equals(y.severity)) v.add(Verdict.Level.SUSPICIOUS, 50, text + " (în aplicație preinstalată)"); continue; }
             if ("malware".equals(y.severity)) v.add(Verdict.Level.MALWARE, 90, text);
             else if ("suspicious".equals(y.severity)) v.add(Verdict.Level.SUSPICIOUS, 35, text);
-            else { infoRules++; infoText.add(y.description); }
+            else { infoRules++; riskyCode++; infoText.add(y.description); }
             v.src(ContentAnalyzer.SRC_YARA);
         }
 
@@ -352,11 +355,16 @@ public final class AppScanner {
 
         // 2.4.0: a sensitive permission is not proof of malware. A combination counts as "Suspect" only together with
         // another independent sign (hidden icon, administrator rights, installs apps, risky code); alone it is "Atenție".
-        boolean codeSign = infoRules > 0 || ruleIds.contains("TELEGRAM_C2") || ruleIds.contains("SMS_INTERCEPT");
+        boolean codeSign = riskyCode > 0 || ruleIds.contains("TELEGRAM_C2") || ruleIds.contains("SMS_INTERCEPT");
         boolean extra = hidden || deviceAdmin || installs || notifListener || codeSign;
+        PermissionAudit.Input shape = auditInput(p, installed);
+        PermissionAudit.Report guess = permissionAudit(context).audit(shape);
+        String typeByName = guess.type != null && "nume".equals(guess.typeSource) ? guess.type.id : null;
+        // an automation or screen reader app lives from exactly these rights; it stays "Atenție" unless it hides or its code intercepts messages
+        boolean helper = "automation".equals(typeByName) && !hidden && !ruleIds.contains("TELEGRAM_C2") && !ruleIds.contains("SMS_INTERCEPT") && !who.impostor();
         if (accessibility && (overlay || smsRead)) {
             String combo = "Combinația Accesibilitate + " + (overlay ? "ferestre suprapuse" : "citire SMS");
-            if (sideloaded && extra)
+            if (sideloaded && extra && !helper)
                 v.add(Verdict.Level.SUSPICIOUS, 45, combo + ", împreună cu " + extraText(hidden, deviceAdmin, installs, notifListener, codeSign)
                     + ", este profilul tipic al troienilor bancari (" + src + ").");
             else
@@ -367,9 +375,6 @@ public final class AppScanner {
             if (sideloaded && (ruleIds.contains("TELEGRAM_C2") || ruleIds.contains("SMS_INTERCEPT") || hidden))
                 v.add(Verdict.Level.SUSPICIOUS, 40, "Citește și trimite SMS-uri fără să fie aplicația de mesaje implicită"
                     + (hidden ? " și se ascunde" : " și are cod care le retrimite") + " (risc de furt de coduri/abonamente premium).");
-            else
-                v.add(Verdict.Level.INFO, sideloaded ? 12 : 5, "Citește și trimite SMS-uri. Unele aplicații legitime au nevoie (backup, sănătate, verificare în doi pași); "
-                    + "dacă aceasta nu are, retrage permisiunea din Setări.");
         } else if (smsRead && !defaultSms && ruleIds.contains("TELEGRAM_C2") && sideloaded) {
             v.add(Verdict.Level.SUSPICIOUS, 40, "Citește SMS-uri și are cod care trimite date către un bot Telegram (tipic pentru furtul de coduri).");
         }
@@ -377,8 +382,25 @@ public final class AppScanner {
             v.add(Verdict.Level.SUSPICIOUS, 45 + 10 * pts, "Profil de aplicație spion (stalkerware): ascunsă, cu acces la ecran/notificări, locație și " + (mic ? "microfon" : "cameră") + ".");
         if (installs && hidden && sideloaded)
             v.add(Verdict.Level.SUSPICIOUS, 30, "Aplicație ascunsă care poate instala alte aplicații (dropper).");
-        if (deviceAdmin && sideloaded && (overlay || hidden))
-            v.add(Verdict.Level.SUSPICIOUS, 35, "Cere drepturi de administrator și se ascunde/se suprapune (tipic ransomware care blochează telefonul).");
+        String costume = SideloadRisk.costume(v.target);
+        if (deviceAdmin && sideloaded && (hidden || overlay && (costume != null || ruleIds.contains("DEVICE_LOCKER") && guess.type == null)))
+            v.add(Verdict.Level.SUSPICIOUS, 35, "Cere drepturi de administrator și " + (hidden ? "nu are iconiță în meniu" : "poate acoperi ecranul") + " (tipic ransomware care blochează telefonul).");
+        else if (deviceAdmin && sideloaded && overlay)
+            v.add(Verdict.Level.INFO, 20, "Cere drepturi de administrator și poate desena peste alte aplicații. Au nevoie de ele aplicațiile care găsesc sau blochează telefonul la cererea ta; altfel, nu îi da aceste drepturi.");
+        if (sideloaded) {
+            SideloadRisk.Facts f = new SideloadRisk.Facts();
+            f.label = v.target; f.type = typeByName;
+            f.internet = perms.contains(Manifest.permission.INTERNET);
+            f.smsRead = smsRead; f.smsSend = smsSend; f.overlay = overlay; f.installs = installs; f.location = location; f.mic = mic; f.camera = camera;
+            f.contacts = perms.contains(Manifest.permission.READ_CONTACTS); f.calls = calls;
+            f.accessibility = accessibility; f.notifications = notifListener; f.admin = deviceAdmin; f.keyboard = shape.ime;
+            f.redirectCalls = perms.contains(Manifest.permission.PROCESS_OUTGOING_CALLS);
+            f.cardEmulation = hasService(p, "android.permission.BIND_NFC_SERVICE");
+            f.smsApp = defaultSms || hasReceiver(p, "android.permission.BROADCAST_SMS") && (hasReceiver(p, "android.permission.BROADCAST_WAP_PUSH") || !f.internet);
+            f.hidden = hidden; f.nestedApk = nestedApk; f.encryptedPayload = pack != null && pack.payload != null;
+            f.genuine = who.kind == KnownApps.Kind.GENUINE;
+            for (SideloadRisk.Finding x : SideloadRisk.judge(f)) v.add(x.suspicious ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO, x.points, x.text);
+        }
         if (sideloaded && target > 0 && target < 23)
             v.add(Verdict.Level.INFO, 10, "Construită pentru Android vechi (API " + target + ") ca să primească permisiuni fără să le ceară.");
 
@@ -401,10 +423,10 @@ public final class AppScanner {
                 v.add(Verdict.Level.INFO, 25, "Aplicație de investiții/tranzacționare („" + investWord + "”) instalată dintr-un link, nu din magazin. Platformele reale sunt în Magazin Play / App Store. "
                     + "Dacă ți-a trimis-o cineva cunoscut pe internet („doar pe bază de invitație”, „profit garantat”), e aproape sigur o înșelătorie.");
         }
-        if (nestedApk && sideloaded)
+        if (nestedApk && sideloaded && !installs)
             v.add(Verdict.Level.INFO, 10, "Conține o altă aplicație (APK) ascunsă în interior.");
         if (infoRules > 0) {
-            if (sideloaded && infoRules >= 2) v.add(Verdict.Level.SUSPICIOUS, 15 + 5 * infoRules, "Cod cu mai multe comportamente riscante: " + join(infoText));
+            if (sideloaded && infoRules >= 2 && riskyCode > 0 && !helper) v.add(Verdict.Level.SUSPICIOUS, 15 + 5 * infoRules, "Cod cu mai multe comportamente riscante: " + join(infoText));
             else for (String t : infoText) v.add(Verdict.Level.INFO, 3, t);
         }
         if (debugSigned) caps.add("semnată cu cheie de dezvoltare (normal pentru aplicațiile compilate de tine)");
@@ -570,7 +592,7 @@ public final class AppScanner {
         return out;
     }
 
-    private static final int ENGINE = 6;
+    private static final int ENGINE = 7;
     private static final Set<String> SERIOUS = new HashSet<String>(Arrays.asList("SMS_INTERCEPT", "ROOT_PERSIST", "TELEGRAM_C2", "ROOT_EXPLOIT_KERNEL"));
 
     /** A miner that says what it is (name / package) and has an icon is a choice of the user, not a hidden infection. */
@@ -745,6 +767,14 @@ public final class AppScanner {
         if (ids.isEmpty()) return out;
         for (ContentRules.Rule r : rules.all()) if (ids.contains(r.id)) out.add(r);
         return out;
+    }
+
+    /** Messages, contacts, notifications, the screen, the microphone: something worth sending to a stranger. */
+    private boolean reachesPrivateData(PackageInfo p) {
+        if (hasService(p, Manifest.permission.BIND_ACCESSIBILITY_SERVICE) || hasService(p, Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE)) return true;
+        if (p.requestedPermissions != null) for (String x : p.requestedPermissions)
+            if (x.endsWith("_SMS") || x.endsWith(".READ_CONTACTS") || x.endsWith("_CALL_LOG") || x.endsWith(".RECORD_AUDIO") || x.endsWith("_LOCATION") || x.endsWith("_EXTERNAL_STORAGE") || x.contains(".READ_MEDIA_")) return true;
+        return false;
     }
 
     private boolean hasService(PackageInfo p, String permission) {

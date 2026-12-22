@@ -51,6 +51,8 @@ De aici încolo, toate actualizările se instalează normal, peste versiunea exi
 | Alertă la acces periculos (2.8.0) | Notificare când o aplicație din afara magazinului primește Accesibilitate sau acces la notificări; compară versiunile și leagă semnele de la instalare. | Nu |
 | Unde ajung datele (2.8.0) | Firmele și țările cu care aplicația e construită să vorbească, separat: căutat cu adevărat, cod în aplicație, doar adresă scrisă. | Nu |
 | Arhive 7z și RAR (2.8.0) | Deschise cu cod propriu, fără biblioteci, și verificate fișier cu fișier, la fel ca ZIP. | Nu |
+| Documente, scurtături și scripturi (2.9.0) | Linkurile din PDF, Word, .url, .ics și .eml, macro-uri, pagini salvate, SVG, scripturi. Citite ca text, nimic nu este pornit. | Nu |
+| Aplicații care citesc SMS (2.9.0) | O aplicație din afara magazinului care citește SMS-urile este semnalată: „Suspect” dacă pare curier, bancă sau invitație, ori dacă este ascunsă. | Nu |
 | Pachete de cunoștințe | Fișiere `.kpack` semnate digital cu reguli și liste noi; verificare completă înainte de instalare, rezervă și rollback. | Nu (le importi tu) |
 | USB Guard | Stick USB / card SD verificat doar în citire la conectare; trucuri de viermi USB; raport parțial dacă e scos. | Nu |
 | Mod offline | Un singur comutator oprește orice conexiune; jurnal local „Ce trimite Kira pe internet”. | Nu |
@@ -76,7 +78,7 @@ Ce s-a schimbat în fiecare versiune: **[CHANGELOG.md](CHANGELOG.md)**.
 - Pe Android 11+, folderul Download și rădăcina memoriei se pot scana doar cu „Acces la toate fișierele”.
 - Analiza mesajelor și a linkurilor este o estimare locală după conținut: nu vede expeditorul real și nu deschide site-ul. Un link care nu e pe nicio listă (locală sau Google Safe Browsing) nu este automat sigur; site-urile noi de phishing apar adesea înainte să fie listate.
 - USB Guard nu poate împiedica alte aplicații să deschidă fișierele de pe stick înainte de finalul verificării (Android nu permite). Stickurile NTFS de obicei nu sunt citite deloc de Android.
-- Arhivele 7z și RAR se deschid; cele cu parolă, împărțite în mai multe fișiere sau cu compresii rare (PPMd, BZip2 în 7z, RAR 2.x) apar ca „Analiză parțială”.
+- Arhivele ZIP, 7z, RAR, GZIP și TAR se deschid; cele cu parolă, împărțite în mai multe fișiere sau cu compresii rare (PPMd, BZip2 în 7z, RAR 2.x) apar ca „Analiză parțială”.
 - „Unde ajung datele” arată firma și țara ei, nu locul serverului; Kira nu vede ce date pleacă, iar legăturile directe la o adresă IP nu apar.
 - Rudele unui virus se recunosc doar față de amprentele primite prin `.kpack` sau învățate din malware confirmat pe telefon; Kira nu include mostre de viruși.
 - YARA-lite acceptă doar un subset al limbajului YARA (fără regex, fără `??`/salturi în hex, fără module).

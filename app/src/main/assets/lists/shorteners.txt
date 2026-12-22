@@ -15,3 +15,5 @@ v.gd
 rebrand.ly
 bl.ink
 buff.ly
+goo.su
+u.gy

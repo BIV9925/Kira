@@ -214,6 +214,7 @@ public final class SignatureUpdater {
                     if (++hashes % 5000 == 0) w.yieldIfContendedSafely();
                 } else {
                     String d = cleanDomain(line);
+                    if (d == null) d = cleanDomain(first);            // "domain,comment"
                     if (d != null) { KiraDatabase.putDomain(w, d, "threat", "import"); if (++domains % 5000 == 0) w.yieldIfContendedSafely(); }
                 }
             }

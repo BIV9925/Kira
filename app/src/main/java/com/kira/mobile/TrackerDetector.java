@@ -249,7 +249,7 @@ public final class TrackerDetector {
     public static List<String> dexClassNames(byte[] b) {
         if (b == null || b.length < 0x70 || b[0] != 'd' || b[1] != 'e' || b[2] != 'x' || b[3] != '\n') return null;
         int stringsSize = u32(b, 0x38), stringsOff = u32(b, 0x3C), typesSize = u32(b, 0x40), typesOff = u32(b, 0x44);
-        if (stringsSize < 0 || typesSize < 0 || (long) typesOff + 4L * typesSize > b.length || (long) stringsOff + 4L * stringsSize > b.length) return null;
+        if (stringsSize < 0 || typesSize < 0 || stringsOff < 0 || typesOff < 0 || (long) typesOff + 4L * typesSize > b.length || (long) stringsOff + 4L * stringsSize > b.length) return null;
         List<String> out = new ArrayList<String>(typesSize);
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < typesSize; i++) {
