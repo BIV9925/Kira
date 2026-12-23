@@ -52,6 +52,9 @@ doar pentru scanarea memoriei și verificarea automată a descărcărilor. „Ac
 pentru Kira Pro: Kira citește doar câți octeți a trimis și a primit fiecare aplicație, din statisticile Android. Codul este public în acest depozit, deci oricine
 poate verifica ce face aplicația.
 
+## Contact
+Întrebări despre confidențialitate sau despre datele tale: **[B.I.Valentin@proton.me](mailto:B.I.Valentin@proton.me)** (BIV9925, autorul Kira).
+
 ---
 
 <a id="english"></a>
@@ -76,3 +79,5 @@ is noted locally under "Ce trimite Kira pe internet" (time, site, purpose, what 
 Knowledge Packs (imported from a file) and USB Guard (read-only) never use the internet.
 
 These services see your IP address when a request is made, as with any internet connection.
+
+**Contact:** privacy questions go to [B.I.Valentin@proton.me](mailto:B.I.Valentin@proton.me) (BIV9925, the author of Kira).
