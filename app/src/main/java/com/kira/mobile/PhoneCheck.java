@@ -87,6 +87,9 @@ final class PhoneCheck {
     }
 
     /** Apps with Accessibility or notification access now, the ones installed by the user first. */
+    /** false when Android did not let Kira read who has these accesses: then an empty list says nothing. */
+    static boolean readable(Context c) { return AppWatch.holders(c, AppWatch.A11Y) != null && AppWatch.holders(c, AppWatch.NOTIF) != null; }
+
     static List<Holder> holders(Context c) {
         java.util.Map<String, Holder> m = new java.util.LinkedHashMap<String, Holder>();
         java.util.Set<String> a11y = AppWatch.holders(c, AppWatch.A11Y), notif = AppWatch.holders(c, AppWatch.NOTIF);       // null = Android did not let Kira read it

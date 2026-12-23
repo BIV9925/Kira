@@ -96,10 +96,16 @@ rule Kira_PDF_JavaScript
     strings:
         $js1 = "/JavaScript"
         $open = "/OpenAction"
-        $aa = "/AA<<"
+        $act1 = "/JS("
+        $act2 = "/JS ("
+        $act3 = "/JS<"
+        $act4 = "/JS <"
+        $aa1 = "/AA<<"
         $aa2 = "/AA <<"
+        $aa3 = "/AA\n<<"
+        $aa4 = "/AA\r\n<<"
     condition:
-        uint32(0) == 0x46445025 and $js1 and ($open or $aa or $aa2)
+        uint32(0) == 0x46445025 and ($js1 or 1 of ($act*)) and ($open or 1 of ($aa*))
 }
 
 rule Kira_HTML_Smuggling

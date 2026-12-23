@@ -138,13 +138,16 @@ final class ScanEngine {
                         changed();
                     }
                     ScanCache.get(c).flush();
+                    if (!APPS.cancel) {
+                        FindingsStore.save(c, "app", APPS.snapshot());
+                        FindingsStore.prune(c);                 // uninstalled while the scan was running: before counting, so that no alert speaks about it
+                    }
                     List<Verdict> found = APPS.snapshot();
                     int threats = 0;
                     for (Verdict v : found) if (v.isThreat()) threats++;
                     if (!APPS.cancel) {
                         Prefs.of(c).edit().putInt("last_threats", threats).putInt("last_scan_count", APPS.done)
                             .putLong("last_scan", System.currentTimeMillis()).apply();
-                        FindingsStore.save(c, "app", found);
                         if (threats > 0) Notifier.threat(c, 9101, "Scanare terminată: " + threats + (threats == 1 ? " amenințare" : " amenințări"),
                             "Deschide Kira › Aplicații pentru detalii.", "apps");
                     }
@@ -193,8 +196,10 @@ final class ScanEngine {
                     FileScanner.Summary s = tree == null ? fs.scanFileTree(Environment.getExternalStorageDirectory(), l) : fs.scanTree(tree, l);
                     if (tree == null && !FILES.cancel) FindingsStore.save(c, "file", FILES.snapshot());
                     else FindingsStore.mergeFiles(c, FILES.snapshot());
+                    FindingsStore.prune(c);
                     if (!FILES.cancel) Prefs.of(c).edit().putLong("last_files_scan", System.currentTimeMillis()).apply();
-                    int left = Math.max(0, s.threats - isolated[0]);
+                    int left = 0;                               // what is still on the phone: not isolated, not deleted meanwhile
+                    for (Verdict v : FILES.snapshot()) if (v.isThreat()) left++;
                     String moved = isolated[0] == 0 ? "" : isolated[0] == 1 ? "un fișier mutat în carantină" : isolated[0] + " fișiere mutate în carantină";
                     if (left > 0) Notifier.threat(c, 9102, "Fișiere periculoase găsite: " + left, "Deschide Kira › Fișiere pentru carantină." + (moved.isEmpty() ? "" : " Deja izolate: " + moved + "."), "files");
                     else if (isolated[0] > 0) Notifier.info(c, 9102, "Kira a izolat malware confirmat", "Scanare terminată: " + moved + ". Nu mai ai nimic de făcut.", "files");

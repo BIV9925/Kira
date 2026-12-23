@@ -297,7 +297,7 @@ public final class AppScanner {
             v.add(Verdict.Level.INFO, 20, "Are același nume tehnic ca aplicația deja instalată, dar e semnată de altcineva. Nu e o actualizare a ei: ia actualizările doar din locul de unde ai instalat aplicația.");
 
         boolean codeHidden = pack != null && (pack.codeHidden() || pack.tampered != null || pack.disguised != null);
-        if (pack != null) for (PackerDetector.Line l : PackerDetector.lines(pack, accessibility || smsRead || notifListener || deviceAdmin || installs))
+        if (pack != null) for (PackerDetector.Line l : PackerDetector.lines(pack, accessibility || smsRead || notifListener || deviceAdmin || installs, overlay))
             v.add(l.suspicious ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO, l.points, l.text);
 
         if (known == null) {
@@ -363,6 +363,10 @@ public final class AppScanner {
         String costume = SideloadRisk.costume(v.target);
         if (deviceAdmin && sideloaded && (hidden || overlay && (costume != null || ruleIds.contains("DEVICE_LOCKER") && guess.type == null)))
             v.add(Verdict.Level.SUSPICIOUS, 35, "Cere drepturi de administrator și " + (hidden ? "nu are iconiță în meniu" : "poate acoperi ecranul") + " (tipic ransomware care blochează telefonul).");
+        else if (deviceAdmin && sideloaded && costume != null && ruleIds.contains("DEVICE_LOCKER"))
+            v.add(Verdict.Level.SUSPICIOUS, 40, "Pare " + costume + ", dar cere drepturi de administrator și are cod care blochează telefonul sau îi schimbă parola. O astfel de aplicație nu are nevoie de asta (tipic ransomware).");
+        else if (deviceAdmin && sideloaded && ruleIds.contains("DEVICE_LOCKER"))
+            v.add(Verdict.Level.INFO, 20, "Cere drepturi de administrator și poate bloca telefonul sau schimba parola lui. Au nevoie de asta aplicațiile care îți găsesc telefonul; altfel, nu îi da aceste drepturi.");
         else if (deviceAdmin && sideloaded && overlay)
             v.add(Verdict.Level.INFO, 20, "Cere drepturi de administrator și poate desena peste alte aplicații. Au nevoie de ele aplicațiile care găsesc sau blochează telefonul la cererea ta; altfel, nu îi da aceste drepturi.");
         if (sideloaded) {
@@ -406,7 +410,7 @@ public final class AppScanner {
             v.add(Verdict.Level.INFO, 10, "Conține o altă aplicație (APK) ascunsă în interior.");
         if (!code.info.isEmpty()) {
             // 3.0.0: two different kinds of risky code AND access worth stealing; many honest apps have one of them
-            boolean reach = accessibility || smsRead || notifListener || deviceAdmin || hidden || installs && rf.hiddenCode;
+            boolean reach = accessibility || smsRead || notifListener || deviceAdmin || hidden || installs && (rf.hiddenCode || nestedApk || costume != null);      // app stores and browsers install apps too
             if (sideloaded && !helper && reach && !code.risky.isEmpty() && code.topics.size() >= 2)
                 v.add(Verdict.Level.SUSPICIOUS, 15 + 5 * code.info.size(), "Cod cu mai multe comportamente riscante: " + join(code.info));
             else for (String t : code.info) v.add(Verdict.Level.INFO, 3, t);

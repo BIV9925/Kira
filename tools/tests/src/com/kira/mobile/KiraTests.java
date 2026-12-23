@@ -58,6 +58,7 @@ public final class KiraTests {
         rules300(assets);
         permissions300(assets);
         safety300(assets);
+        pdf300(assets);
         messages300();
         qr300();
 
@@ -1491,6 +1492,7 @@ public final class KiraTests {
         check(ioc.contains("domain|bnbnhura.top|") && ioc.contains("domain|tvtap-hd.app|"), "3.0.0: domeniile RemControl sunt în listă");
 
         PackerDetector.Result dz = new PackerDetector.Result(); dz.disguised = "assets/logo.png";
+        check(PackerDetector.lines(dz, false, true).get(0).suspicious, "3.0.0: cod deghizat + ferestre peste alte aplicații: Suspect");
         check(PackerDetector.lines(dz, true).get(0).suspicious && !PackerDetector.lines(dz, false).get(0).suspicious, "3.0.0: cod deghizat: Suspect doar împreună cu acces sensibil");
     }
 
@@ -1519,6 +1521,14 @@ public final class KiraTests {
         TrackerDetector.Result none = new TrackerDetector.Result();
         List<PermissionAudit.Line> l = PermissionAudit.privacyLines(null, none);
         check(l.size() == 1 && l.get(0).text.startsWith("Nu am putut citi codul"), "3.0.0: fără cod citit nu spune „Nu am găsit urmăritori”");
+    }
+
+    static void pdf300(File assets) throws Exception {
+        YaraLite base;
+        try (InputStream in = new FileInputStream(new File(assets, "rules/yara/kira_base.yar"))) { base = new YaraLite(in); }
+        String[] bad = { "/OpenAction<</S/JavaScript/JS(x)>>", "/OpenAction<</S/J#61vaScript/JS(x)>>", "/AA\n<</O<</S/JavaScript/JS 5 0 R>>>>", "/AA\r\n<</O<</S/J#61vaScript/JS <78>>>>>" };
+        for (String b : bad) check(yaraHits(base, ("%PDF-1.5\n1 0 obj<<" + b + ">>").getBytes(StandardCharsets.ISO_8859_1)).contains("Kira_PDF_JavaScript"), "3.0.0: PDF cu JavaScript pornit singur: " + b.replaceAll("\\s", "·"));
+        check(!yaraHits(base, "%PDF-1.5\n1 0 obj<</OpenAction 3 0 R>> a/JSb /AAz".getBytes(StandardCharsets.ISO_8859_1)).contains("Kira_PDF_JavaScript"), "3.0.0: PDF obișnuit cu litere întâmplătoare: nesemnalat");
     }
 
     static byte[] drain(InputStream in) throws Exception { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[999]; for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n); return o.toByteArray(); }
