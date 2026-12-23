@@ -126,7 +126,7 @@ final class Quarantine {
         if (!q.isFile()) throw new IllegalStateException("copia nu mai există");
         final boolean before = wasRestored(context, it.sha256);
         allowRestored(it.sha256, true);                       // before the file appears: the automatic check sees it at once
-        boolean written = false;
+        boolean verified = false;
         try {
             SafeCopy.Done d;
             try (android.os.ParcelFileDescriptor p = context.getContentResolver().openFileDescriptor(destination, "w")) {
@@ -139,12 +139,12 @@ final class Quarantine {
             if (it.size > 0 && it.size != d.size) throw new IllegalStateException("copia din carantină e deteriorată");
             String back;
             try (InputStream in = context.getContentResolver().openInputStream(destination)) {
-                if (in == null) { written = true; return false; }
+                if (in == null) return false;
                 back = Hashing.sha256(in, null, null, null);
-            } catch (Exception e) { written = true; return false; }
+            } catch (Exception e) { return false; }
             if (!back.equals(d.sha256)) throw new IllegalStateException("fișierul scris nu este identic cu cel din carantină. Copia a rămas în carantină");
-            written = true;
-        } finally { if (!written && !before) allowRestored(it.sha256, false); }       // a restore that failed must not switch off the protection for this file
+            verified = true;
+        } finally { if (!verified && !before) allowRestored(it.sha256, false); }       // a restore that failed or could not be checked must not switch off the protection for this file
         delete(it.id);
         return true;
     }
