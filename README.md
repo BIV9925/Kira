@@ -8,10 +8,10 @@ nu trimite lista de aplicații, fișierele sau mesajele utilizatorului nicăieri
 Versiunea curentă: **3.0.0** · Android 8.0+ (minSdk 26, targetSdk 34) · pachet `com.kira.mobile`
 
 ## Descărcare
-**[Kira-2.9.0.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.9.0.apk)** · pachet `com.kira.mobile`, versiunea 2.9.0
+**[Kira-3.0.0.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-3.0.0.apk)** · pachet `com.kira.mobile`, versiunea 3.0.0
 
-SHA-256: `106d42a8c180bd8fee5eabacdc194432d76635d7defd2503b7e96086bd933dde`
-(verifici cu `sha256sum Kira-2.9.0.apk`; amprenta e și în [`apk/SHA256SUMS.txt`](apk/SHA256SUMS.txt)).
+SHA-256: `fe66a50df74417f4f25a6e58b1732e15dff44d417ebacb240be87b76a633d0e7`
+(verifici cu `sha256sum Kira-3.0.0.apk`; amprenta e și în [`apk/SHA256SUMS.txt`](apk/SHA256SUMS.txt)).
 
 APK-ul este semnat cu cheia de release a autorului (certificat `CN=Kira, O=BIV9925`, SHA-256 `A8:62:5B:0A:5C:E7:5D:94:84:25:E6:A4:D1:21:10:A5:B3:8B:14:F0:25:A0:7A:C3:A5:BF:5E:E8:3B:D3:90:A2`).
 Cheia s-a schimbat la 2.1.6: 2.1.5 era semnată cu o cheie mai veche, retrasă, iar versiunile până la 2.1.4 cu o cheie de dezvoltare (debug).
@@ -121,7 +121,7 @@ No account, no analytics, and it never uploads your app list, files or messages.
 **Signing:** from 2.1.6 Kira is signed with the author's new release key (certificate SHA-256 `A8:62:5B:0A:5C:E7:5D:94:84:25:E6:A4:D1:21:10:A5:B3:8B:14:F0:25:A0:7A:C3:A5:BF:5E:E8:3B:D3:90:A2`).
 If you have 2.1.5 or older, uninstall it once before installing 2.1.6 or newer; later updates install normally.
 
-**Download:** [Kira-2.9.0.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.9.0.apk) (release-signed), SHA-256 `106d42a8c180bd8fee5eabacdc194432d76635d7defd2503b7e96086bd933dde`.
+**Download:** [Kira-3.0.0.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-3.0.0.apk) (release-signed), SHA-256 `fe66a50df74417f4f25a6e58b1732e15dff44d417ebacb240be87b76a633d0e7`.
 
 **Build:** `bash build-termux-debian.sh` in Termux/Debian or any Debian/Ubuntu machine (OpenJDK 17+, Gradle 8.13+,
 Android SDK platform 34). Details in [BUILD.md](BUILD.md) (Romanian).
