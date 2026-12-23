@@ -634,8 +634,10 @@ public final class AppScanner {
         YaraLite.Scanner ys = yara.newScanner();
         long fed = 0;
         long budget = MAX_CONTENT_BYTES;
+        Set<File> raw = new HashSet<File>();
         for (int round = 0; round < 2; round++) for (File apk : apks) {
             if (cancelled || budget <= 0) break;
+            if (raw.contains(apk)) continue;
             String part = apks.size() > 1 && apk != apks.get(0) ? apk.getName() + " › " : "";
             try (ZipFile zip = new ZipFile(apk)) {
                 Enumeration<? extends ZipEntry> en = zip.entries();
@@ -656,7 +658,14 @@ public final class AppScanner {
                     m.source(part + e.getName());
                     try (InputStream in = zip.getInputStream(e)) { long k = StreamFeeder.feed(m, ys, in, budget, cancelCheck); budget -= k; fed += k; }
                 }
-            } catch (Exception e) { v.limited = true; }
+            } catch (Exception e) {
+                // damaged on purpose or not: what can still be read is checked byte by byte, and the result says that it is not complete
+                v.limited = true;
+                if (cancelled || budget <= 0 || !raw.add(apk)) continue;
+                m.source(apk.getName());
+                try (InputStream in = new java.io.FileInputStream(apk)) { long k = StreamFeeder.feed(m, ys, in, budget, cancelCheck); budget -= k; fed += k; }
+                catch (Exception ignored) {}
+            }
         }
         if (budget <= 0) v.limited = true;
         for (ContentRules.Rule r : m.matches()) if (!"file".equals(r.scope)) { ids.add(r.id); if (evidence != null) evidence.put(r.id, m.evidence(r)); }
