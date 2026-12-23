@@ -970,7 +970,7 @@ public final class MainActivity extends Activity {
                     if (what != null) out.add(what);
                     List<String> urls = LinkAnalyzer.extractUrls(text);
                     for (String u : urls) out.add(a.analyze(u, true));
-                    if (what == null && (urls.isEmpty() || urls.size() > 1 || text.trim().indexOf(' ') > 0 || text.trim().indexOf('\n') > 0)) {       // a text, not only a link
+                    if (what == null && (urls.size() != 1 || !text.trim().matches("[^\\s\\p{Z}]+"))) {       // a text, not only a link
                         Verdict m = a.analyzeMessage(text, urls.size());
                         if (m != null && m.level != Verdict.Level.CLEAN) out.add(m);
                     }
