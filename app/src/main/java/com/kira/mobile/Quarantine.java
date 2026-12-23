@@ -124,22 +124,27 @@ final class Quarantine {
     boolean restoreTo(Item it, Uri destination) throws Exception {
         File q = new File(dir(), it.id + ".q");
         if (!q.isFile()) throw new IllegalStateException("copia nu mai există");
+        final boolean before = wasRestored(context, it.sha256);
         allowRestored(it.sha256, true);                       // before the file appears: the automatic check sees it at once
-        SafeCopy.Done d;
-        try (android.os.ParcelFileDescriptor p = context.getContentResolver().openFileDescriptor(destination, "w")) {
-            if (p == null) throw new IllegalStateException("destinația nu poate fi scrisă");
-            try (OutputStream out = new FileOutputStream(p.getFileDescriptor())) {
-                d = SafeCopy.unmask(q, MASK, out);
-                try { p.getFileDescriptor().sync(); } catch (java.io.IOException ignored) {}      // not every destination can do this
+        boolean written = false;
+        try {
+            SafeCopy.Done d;
+            try (android.os.ParcelFileDescriptor p = context.getContentResolver().openFileDescriptor(destination, "w")) {
+                if (p == null) throw new IllegalStateException("destinația nu poate fi scrisă");
+                try (OutputStream out = new FileOutputStream(p.getFileDescriptor())) {
+                    d = SafeCopy.unmask(q, MASK, out);
+                    try { p.getFileDescriptor().sync(); } catch (java.io.IOException ignored) {}      // not every destination can do this
+                }
             }
-        }
-        if (it.size > 0 && it.size != d.size) throw new IllegalStateException("copia din carantină e deteriorată");
-        String back;
-        try (InputStream in = context.getContentResolver().openInputStream(destination)) {
-            if (in == null) return false;
-            back = Hashing.sha256(in, null, null, null);
-        } catch (Exception e) { return false; }
-        if (!back.equals(d.sha256)) throw new IllegalStateException("fișierul scris nu este identic cu cel din carantină. Copia a rămas în carantină");
+            if (it.size > 0 && it.size != d.size) throw new IllegalStateException("copia din carantină e deteriorată");
+            String back;
+            try (InputStream in = context.getContentResolver().openInputStream(destination)) {
+                if (in == null) { written = true; return false; }
+                back = Hashing.sha256(in, null, null, null);
+            } catch (Exception e) { written = true; return false; }
+            if (!back.equals(d.sha256)) throw new IllegalStateException("fișierul scris nu este identic cu cel din carantină. Copia a rămas în carantină");
+            written = true;
+        } finally { if (!written && !before) allowRestored(it.sha256, false); }       // a restore that failed must not switch off the protection for this file
         delete(it.id);
         return true;
     }

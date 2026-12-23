@@ -363,6 +363,10 @@ public final class AppScanner {
         String costume = SideloadRisk.costume(v.target);
         if (deviceAdmin && sideloaded && (hidden || overlay && (costume != null || ruleIds.contains("DEVICE_LOCKER") && guess.type == null)))
             v.add(Verdict.Level.SUSPICIOUS, 35, "Cere drepturi de administrator și " + (hidden ? "nu are iconiță în meniu" : "poate acoperi ecranul") + " (tipic ransomware care blochează telefonul).");
+        else if (deviceAdmin && sideloaded && costume != null && ruleIds.contains("DEVICE_LOCKER"))
+            v.add(Verdict.Level.SUSPICIOUS, 40, "Pare " + costume + ", dar cere drepturi de administrator și are cod care blochează telefonul sau îi schimbă parola. O astfel de aplicație nu are nevoie de asta (tipic ransomware).");
+        else if (deviceAdmin && sideloaded && ruleIds.contains("DEVICE_LOCKER"))
+            v.add(Verdict.Level.INFO, 20, "Cere drepturi de administrator și poate bloca telefonul sau schimba parola lui. Au nevoie de asta aplicațiile care îți găsesc telefonul; altfel, nu îi da aceste drepturi.");
         else if (deviceAdmin && sideloaded && overlay)
             v.add(Verdict.Level.INFO, 20, "Cere drepturi de administrator și poate desena peste alte aplicații. Au nevoie de ele aplicațiile care găsesc sau blochează telefonul la cererea ta; altfel, nu îi da aceste drepturi.");
         if (sideloaded) {
