@@ -145,6 +145,7 @@ final class ScanEngine {
                         Prefs.of(c).edit().putInt("last_threats", threats).putInt("last_scan_count", APPS.done)
                             .putLong("last_scan", System.currentTimeMillis()).apply();
                         FindingsStore.save(c, "app", found);
+                        FindingsStore.prune(c);                 // uninstalled while the scan was running
                         if (threats > 0) Notifier.threat(c, 9101, "Scanare terminată: " + threats + (threats == 1 ? " amenințare" : " amenințări"),
                             "Deschide Kira › Aplicații pentru detalii.", "apps");
                     }
@@ -193,6 +194,7 @@ final class ScanEngine {
                     FileScanner.Summary s = tree == null ? fs.scanFileTree(Environment.getExternalStorageDirectory(), l) : fs.scanTree(tree, l);
                     if (tree == null && !FILES.cancel) FindingsStore.save(c, "file", FILES.snapshot());
                     else FindingsStore.mergeFiles(c, FILES.snapshot());
+                    FindingsStore.prune(c);
                     if (!FILES.cancel) Prefs.of(c).edit().putLong("last_files_scan", System.currentTimeMillis()).apply();
                     int left = Math.max(0, s.threats - isolated[0]);
                     String moved = isolated[0] == 0 ? "" : isolated[0] == 1 ? "un fișier mutat în carantină" : isolated[0] + " fișiere mutate în carantină";
