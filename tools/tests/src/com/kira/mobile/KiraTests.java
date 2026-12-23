@@ -1492,6 +1492,7 @@ public final class KiraTests {
         check(ioc.contains("domain|bnbnhura.top|") && ioc.contains("domain|tvtap-hd.app|"), "3.0.0: domeniile RemControl sunt în listă");
 
         PackerDetector.Result dz = new PackerDetector.Result(); dz.disguised = "assets/logo.png";
+        check(PackerDetector.lines(dz, false, true).get(0).suspicious, "3.0.0: cod deghizat + ferestre peste alte aplicații: Suspect");
         check(PackerDetector.lines(dz, true).get(0).suspicious && !PackerDetector.lines(dz, false).get(0).suspicious, "3.0.0: cod deghizat: Suspect doar împreună cu acces sensibil");
     }
 

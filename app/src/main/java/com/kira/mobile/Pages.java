@@ -649,7 +649,7 @@ final class Pages {
         List<PhoneCheck.Holder> holders = PhoneCheck.holders(a);
         int own = 0; for (PhoneCheck.Holder x : holders) if (!x.system && x.a11y) own++;
         int cas = PhoneCheck.strange(a);
-        add(ui.group(nav(R.drawable.ic_k_eye, "Cine are Accesibilitate?", "access").sub(own == 0 ? "Nicio aplicație instalată de tine" : num(own, "aplicație instalată", "aplicații instalate") + " de tine", own == 0 ? Ui.MUTED : Ui.AMBER),
+        add(ui.group(nav(R.drawable.ic_k_eye, "Cine are Accesibilitate?", "access").sub(!PhoneCheck.readable(a) ? "Nu am putut verifica" : own == 0 ? "Nicio aplicație instalată de tine" : num(own, "aplicație instalată", "aplicații instalate") + " de tine", own == 0 ? Ui.MUTED : Ui.AMBER),
             nav(R.drawable.ic_k_lock, "Certificate adăugate în telefon", "certs").sub(cas == 0 ? "Niciunul necunoscut" : num(cas, "necunoscut", "necunoscute"), cas == 0 ? Ui.MUTED : Ui.AMBER)));
         List<Verdict> all = new ArrayList<Verdict>(bad); all.addAll(watch);
         findings("Ce am găsit", all, 20);
@@ -666,7 +666,8 @@ final class Pages {
             List<Ui.Row> rows = new ArrayList<Ui.Row>();
             for (PhoneCheck.Holder h : l) if (h.system == (s == 1)) rows.add(ui.row(h.label).app(icon(h.pkg), s == 0 && h.a11y)
                 .sub(h.a11y && h.notif ? "Accesibilitate și notificări" : h.a11y ? "Accesibilitate: vede ecranul și poate apăsa" : "Citește notificările", s == 0 && h.a11y ? Ui.AMBER : Ui.MUTED).open(() -> a.openApp(null, h.pkg, h.label)));
-            if (s == 0) add(ui.state(rows.isEmpty() ? "Nicio aplicație instalată de tine" : num(rows.size(), "aplicație", "aplicații") + " cu acces mare", rows.isEmpty() ? Ui.GREEN : Ui.TEXT,
+            if (s == 0 && !PhoneCheck.readable(a)) add(ui.state("Nu am putut verifica tot", Ui.AMBER, "Telefonul nu lasă Kira să citească lista completă. Uită-te chiar în setările de mai jos."));
+            else if (s == 0) add(ui.state(rows.isEmpty() ? "Nicio aplicație instalată de tine" : num(rows.size(), "aplicație", "aplicații") + " cu acces mare", rows.isEmpty() ? Ui.GREEN : Ui.TEXT,
                 rows.isEmpty() ? "Nicio aplicație pusă de tine nu vede ecranul și nu citește notificările." : "Păstrează accesul doar la cele pe care le cunoști și le folosești."));
             if (rows.isEmpty()) continue;
             add(ui.label(s == 0 ? "Instalate de tine" : "Venite cu telefonul"));
