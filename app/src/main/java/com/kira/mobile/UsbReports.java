@@ -108,6 +108,20 @@ final class UsbReports {
         write(c, l);
     }
 
+    /** 3.0.0: this file was isolated or deleted. @return true when a report changed */
+    static synchronized boolean forget(Context c, String uri) {
+        List<Report> l = list(c);
+        boolean changed = false;
+        for (Report r : l) for (int i = r.findings.size() - 1; i >= 0; i--) {
+            Verdict v = r.findings.get(i);
+            if (!uri.equals(v.uri)) continue;
+            r.findings.remove(i); changed = true;
+            if (v.isThreat()) r.threats = Math.max(0, r.threats - 1); else if (v.level == Verdict.Level.INFO) r.warnings = Math.max(0, r.warnings - 1);
+        }
+        if (changed) write(c, l);
+        return changed;
+    }
+
     private static void clearCurrent(Context c) {
         FindingsStore.save(c, "usb", new ArrayList<Verdict>());
         Prefs.of(c).edit().remove("usb_current").apply();

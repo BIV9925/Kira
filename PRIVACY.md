@@ -19,6 +19,10 @@ un server propriu. Autorul Kira nu primește nicio dată de la aplicație.
 - (2.8.0) ce știe Kira despre aplicațiile tale ca să le compare: versiunile dinainte, de unde a venit un APK, când a primit o aplicație
   Accesibilitate sau acces la notificări. Totul rămâne în memoria privată a lui Kira.
 
+- (3.0.0) pozele cu coduri QR: poza și textul codului sunt citite doar în memorie, nu se salvează și nu se trimit; linkul din cod nu este deschis.
+  Dacă ai pornit verificarea online a linkurilor, pentru el se trimit doar primii 4 octeți din hash, ca la orice link;
+- (3.0.0) lista certificatelor adăugate și a aplicațiilor cu Accesibilitate.
+
 ## Ce poate pleca, doar dacă pornești funcția respectivă
 Toate funcțiile de mai jos sunt **oprite implicit** și folosesc **cheile tale** (gratuite), introduse de tine în Setări.
 Cheile rămân pe telefon și sunt trimise doar serviciului căruia îi aparțin.
@@ -43,7 +47,7 @@ Ca la orice conexiune la internet, serviciile de mai sus văd adresa IP a telefo
 Fiecare are propria politică de confidențialitate: Google, VirusTotal (Google), abuse.ch, GitHub.
 
 ## Permisiuni
-Kira **nu** cere acces la SMS, la notificări sau la Accesibilitate. „Acces la toate fișierele” este opțional și e folosit
+Kira **nu** cere acces la cameră, la SMS, la notificări sau la Accesibilitate. „Acces la toate fișierele” este opțional și e folosit
 doar pentru scanarea memoriei și verificarea automată a descărcărilor. „Acces la datele de utilizare” (2.6.0) este opțional,
 pentru Kira Pro: Kira citește doar câți octeți a trimis și a primit fiecare aplicație, din statisticile Android. Codul este public în acest depozit, deci oricine
 poate verifica ce face aplicația.

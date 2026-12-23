@@ -19,7 +19,7 @@
 #
 # Nicio regulă nu se bazează pe un singur cuvânt izolat: fiecare cere o combinație de indicii.
 
-version = 2.9.0-1
+version = 3.0.0-1
 
 %otp = Furt de cont prin cod (OTP)
 %banca = Fraudă bancară
@@ -307,6 +307,29 @@ CALLBACK_PAYMENT | banca | 40 | group=callback | all=@PENDING_PAYMENT,@CALL_US n
 @AWARENESS = \batentie la (?:fraud\w*|inselator\w*|tentativ\w*|mesaj\w*|apelur\w*)|\b(?:nu (?:va|te|iti|vom|va vom) (?:va |iti |te )?(?:suna|cere|solicita|contacta)\w*|niciodata nu (?:va |iti )?(?:cere|suna|solicita)\w*)\b.{0,15}?\bniciodata\b|\bcampanie de (?:informare|constientizare)\b
 # știri și relatări: vorbesc despre ceva, nu cer nimic
 @REPORTING = \b(?:potrivit|conform (?:unui|unei|datelor|agentiei|bnr)|a (?:declarat|anuntat|precizat|scris|crescut cu|scazut cu)|au (?:declarat|anuntat|crescut|scazut)|according to|reported that|said (?:on|that|in)|rose \d|fell \d)\b
+
+# ------------------------------------------------------------------ 3.0.0: valul din România, noiembrie-decembrie 2026 (alertele DNSC)
+
+@CYBER_ORG = \bdnsc\b|\bdirectorat\w* (?:national )?(?:de|pentru) securitate cibernetica\b|\bcert-?ro\b
+@PERSONAL_DATA = \bcnp\w*\b|\bcod(?:ul)? numeric personal\b|\bbuletin\w*\b|\bcarte\w* de identitate\b|\bdatele (?:personale|bancare|cardului|de card|contului)\b|\bparola de (?:convorbire|conversatie|siguranta)\b|\bcod(?:ul)? (?:de )?angajat\w*\b
+@GIVE_VERB = \b(?:trimite\w*|transmite\w*|comunica(?:ti|-?ne|-?mi)?|furniza(?:ti)?|furnizeaza|confirma(?:ti)?|introdu\w*|completa(?:ti)?|completeaza|spune(?:ti)?-?(?:mi|ne)|dati-?(?:mi|ne)|da-?(?:mi|ne)|pregati(?:ti|t)|avem nevoie de|am nevoie de|verifica(?:m|rea)?)\b
+FAKE_DNSC | autoritate | 80 | strong | all=@CYBER_ORG,@PERSONAL_DATA,@GIVE_VERB none=@AWARENESS,@REPORTING | se dă drept DNSC (Directoratul de Securitate Cibernetică) și îți cere date personale. DNSC nu sună și nu scrie ca să ceară CNP, buletin, coduri sau date bancare. Verifică la 1911
+FAKE_DNSC_ACTION | autoritate | 60 | strong | all=@CYBER_ORG,@FRAUD_ALERT any=@CALL_US,@REMOTE_APP,@MOVE_MONEY,@SIDELOAD,@LINK_ACTION none=@AWARENESS,@REPORTING | „DNSC a detectat o fraudă pe numele tău” urmat de un număr, un link, o aplicație sau un transfer: așa continuă înșelătoria cu operatorul telefonic fals. Verifică la 1911
+
+@TELECOM = \b(?:orange|vodafone|telekom|digi|rcs|operator(?:ul|ului)? (?:tau |dvs |dumneavoastra )?(?:de telefonie|telefonic|mobil|de telefon|telecom))\b
+@CONTRACT = \b(?:prelungi\w*|reinnoi\w*|actualiza\w*|expira\w*|semna\w*|modifica\w*)\b.{0,40}?\b(?:contract\w*|abonament\w*|datele contractuale)\b|\b(?:contract\w*|abonament\w*)\b.{0,40}?\b(?:prelungi\w*|reinnoi\w*|expira\w*|semna\w*)\b
+@TELL_CODE = \b(?:comunica\w*|spune\w*|citi(?:ti|ti-?ne)|citeste\w*|dicta\w*|dicteaza|trimite\w*|transmite\w*|retrimite\w*|dati-?(?:mi|ne)|da-?(?:mi|ne))\b.{0,50}?\bcod(?:ul|uri|urile|rile)?\b
+TELECOM_CODE | otp | 60 | strong | all=@TELECOM,@CONTRACT,@TELL_CODE none=@AWARENESS | „prelungirea contractului” prin telefon sau mesaj, cu un cod SMS pe care trebuie să-l spui. Codul poate activa o semnătură electronică pe numele tău, cu care se semnează contracte sau credite. Sună tu operatorul, la numărul oficial
+@ESIGN = \bsemnatur\w* (?:electronic\w*|digital\w*|calificat\w*)\b
+ESIGN_CODE | otp | 55 | strong | all=@ESIGN,@TELL_CODE none=@AWARENESS | îți cere codul unei semnături electronice. Cu el se pot semna acte și credite în numele tău: nu-l spune nimănui, nici dacă cel care sună pare de la operator sau de la bancă
+
+@HOLIDAY = \b(?:craciun\w*|sarbator\w*|sarbatori\w*|anul nou|revelion\w*|mos(?:ul)? (?:craciun|nicolae)|christmas|new year|paste(?:le|lui)?|martisor\w*|dragobete|valentine\w*)\b
+@GREETING = \b(?:felicitar\w*|e-?card|greeting card|urare|colind\w*|mesaj\w* (?:special|surpriza|personal\w*|video|vocal))\b
+@OPEN_GREETING = \b(?:deschide\w*|vezi|vizualiz\w*|acceseaza|accesati|apasa\w*|click|asculta\w*|descarca\w*|instal\w*|open|view)\b
+GREETING_CARD | premiu | 35 | link group=holiday | all=@HOLIDAY,@GREETING,@OPEN_GREETING none=@AWARENESS | felicitare de sărbători care se deschide dintr-un link. DNSC a avertizat în decembrie 2026 că așa se trimit pagini false și aplicații periculoase. Întreabă persoana dacă ți-a trimis-o, înainte să apeși
+@HOLIDAY_GIFT = \b(?:cadou\w*|surpriz\w*|premi(?:u|ul|i|ile)|voucher\w*|tombol\w*|concurs\w*|gift|bonus)\b
+@CLAIM = \b(?:revendica\w*|ridica\w*|ai (?:primit|castigat|fost ales)|ati (?:primit|castigat|fost ales)|te asteapta|va asteapta|completeaza\w*|raspunde\w* la (?:cateva )?intrebari|chestionar|sondaj|claim|you (?:won|received))\b
+HOLIDAY_GIFT | premiu | 45 | link group=holiday | all=@HOLIDAY,@HOLIDAY_GIFT,@CLAIM none=@AWARENESS | cadou sau premiu „de sărbători” care te așteaptă la un link: urmează de obicei cererea datelor de card pentru o „taxă de livrare”
 
 # ------------------------------------------------------------------ semne slabe (contează doar lângă un semn real)
 

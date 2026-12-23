@@ -31,6 +31,8 @@ final class HealthScore {
         if (dbAge == 0) dbAge = BuildInfo.lastUpdate(c);
         if (dbAge > 0 && now - dbAge > 30 * day) h.minus(10, "Baza de semnături nu a fost actualizată de peste 30 de zile");
         if (!p.getBoolean("web_filter", false)) h.minus(5, "Filtrul web (blocarea site-urilor periculoase) este oprit");
+        int cas = PhoneCheck.strange(c);
+        if (cas > 0) h.minus(10, cas == 1 ? "Un certificat de securitate adăugat în telefon" : cas + " certificate de securitate adăugate în telefon");
         // 2.7.0: device security from the last system check (bootloader, security patch, root, test keys, USB debugging)
         String dev = p.getString("device_minus", "");
         int devTotal = 0;

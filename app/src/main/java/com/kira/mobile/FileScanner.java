@@ -63,6 +63,8 @@ public final class FileScanner {
         if ("missing".equals(code)) return "dispărute în timpul scanării";
         if ("cancelled".equals(code)) return "neverificate (scanare oprită)";
         if ("removed".equals(code)) return "neverificate (mediul a fost deconectat)";
+        if ("deep".equals(code)) return "foldere prea adânci";
+        if ("many".equals(code)) return "limita de un milion de fișiere a fost atinsă, restul nu a fost verificat";
         if ("folder".equals(code)) return "foldere care nu au putut fi deschise";
         return "care nu au putut fi citite";
     }
@@ -84,6 +86,12 @@ public final class FileScanner {
     private final ContentAnalyzer analyzer;
     /** Why the last scanDocument() returned null: "missing", "denied", "too_big", "internal:<Type>" or null. */
     volatile String lastError;
+    /** 3.0.0 "Scanare completă", for one file: the content rules read all of it, not a sample. */
+    boolean deep;
+    /** 3.0.0: the result says that only a part was read by the rules, so "Scanare completă" makes sense. */
+    boolean sampledOnly;
+    /** Bytes read so far, for the progress text of one big file. */
+    volatile long readSoFar;
     /** Set by "Oprește scanarea": long reads stop in the middle of a file. */
     volatile boolean cancelled;
     private final StreamFeeder.Cancel cancelCheck = new StreamFeeder.Cancel() { @Override public boolean cancelled() { return cancelled; } };
@@ -118,13 +126,19 @@ public final class FileScanner {
     private LinkAnalyzer links;
     private synchronized LinkAnalyzer links() { if (links == null) links = new LinkAnalyzer(context); return links; }
 
+    /** 3.0.0: far above any real phone; they only stop a folder structure made to never end. */
+    private static final int MAX_DEPTH = 60, MAX_ENTRIES = 1000000;
+
     public Summary scanTree(Uri treeUri, Listener l) {
         Summary s = new Summary();
-        Deque<String> dirs = new ArrayDeque<String>();
-        dirs.push(DocumentsContract.getTreeDocumentId(treeUri));
+        Deque<Object[]> dirs = new ArrayDeque<Object[]>();         // {folder, depth}
+        java.util.Set<String> been = new java.util.HashSet<String>();
+        dirs.push(new Object[]{DocumentsContract.getTreeDocumentId(treeUri), 0});
         while (!dirs.isEmpty()) {
             if (l.cancelled()) break;
-            String dirId = dirs.pop();
+            Object[] at = dirs.pop();
+            String dirId = (String) at[0]; int depth = (Integer) at[1];
+            if (!been.add(dirId)) continue;                          // 3.0.0: a folder that contains itself is read once
             Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, dirId);
             try (Cursor c = resolver.query(children, new String[]{
                     DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME,
@@ -134,7 +148,8 @@ public final class FileScanner {
                     if (l.cancelled()) break;
                     String id = c.getString(0), name = c.getString(1), mime = c.getString(2);
                     long size = c.isNull(3) ? -1 : c.getLong(3);
-                    if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) { dirs.push(id); continue; }
+                    if (DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) { if (depth >= MAX_DEPTH) s.skip("deep"); else dirs.push(new Object[]{id, depth + 1}); continue; }
+                    if (s.scanned + s.skipped >= MAX_ENTRIES) { s.skip("many"); s.incomplete++; return s; }
                     Uri doc = DocumentsContract.buildDocumentUriUsingTree(treeUri, id);
                     l.onProgress(s.scanned + s.skipped, name);
                     Verdict v = scanDocument(doc, name, size);
@@ -159,19 +174,28 @@ public final class FileScanner {
     /** Full storage scan (needs "All files access" on Android 11+, or storage permission on Android 8-10). */
     public Summary scanFileTree(File root, Listener l) {
         Summary s = new Summary();
-        Deque<File> dirs = new ArrayDeque<File>();
-        dirs.push(root);
+        Deque<Object[]> dirs = new ArrayDeque<Object[]>();         // {folder, depth}
+        java.util.Set<String> been = new java.util.HashSet<String>();
+        dirs.push(new Object[]{root, 0});
         while (!dirs.isEmpty() && !l.cancelled()) {
-            File[] list = dirs.pop().listFiles();
+            Object[] at = dirs.pop();
+            File dir = (File) at[0]; int depth = (Integer) at[1];
+            String real;
+            try { real = dir.getCanonicalPath(); } catch (java.io.IOException e) { real = dir.getAbsolutePath(); }
+            if (!been.add(real)) continue;                           // 3.0.0: links between folders cannot make the scan go round
+            File[] list = dir.listFiles();
             if (list == null) continue;
             for (File f : list) {
                 if (l.cancelled()) break;
                 String n = f.getName();
                 if (f.isDirectory()) {
                     String p = f.getPath();
-                    if (!n.startsWith(".thumbnails") && !p.endsWith("/Android/data") && !p.endsWith("/Android/obb")) dirs.push(f);
+                    if (!n.startsWith(".thumbnails") && !p.endsWith("/Android/data") && !p.endsWith("/Android/obb")) {
+                        if (depth >= MAX_DEPTH) s.skip("deep"); else dirs.push(new Object[]{f, depth + 1});
+                    }
                     continue;
                 }
+                if (s.scanned + s.skipped >= MAX_ENTRIES) { s.skip("many"); s.incomplete++; return s; }
                 l.onProgress(s.scanned + s.skipped, n);
                 Verdict v = scanDocument(Uri.fromFile(f), n, f.length());
                 if (v == null) { s.skip(lastError); continue; }
@@ -186,7 +210,8 @@ public final class FileScanner {
     /** Scans one document. Returns null when the file was skipped (too large / unreadable). */
     public Verdict scanDocument(Uri uri, String name, long size) {
         if (name == null) name = displayName(uri);
-        if (size < 0) size = querySize(uri);
+        if (size <= 0) size = querySize(uri);
+        sampledOnly = false; readSoFar = 0;
         Verdict v = new Verdict();
         v.target = name;
         v.detail = humanSize(size);
@@ -200,6 +225,7 @@ public final class FileScanner {
         TolerantInputStream tin = null;
         String firstFailure = null;
         long sampled = 0;
+        SafeCopy.Capped cap = null;
         // 2.1.6: two ways to open the file. Some providers fail with openInputStream but work through a file descriptor.
         for (int attempt = 0; attempt < 2 && tin == null; attempt++) {
             if (attempt == 1 && "file".equals(uri.getScheme())) break;
@@ -211,17 +237,20 @@ public final class FileScanner {
                     if (pfd != null) raw = new android.os.ParcelFileDescriptor.AutoCloseInputStream(pfd);
                 }
                 if (raw == null) { if (attempt == 0) { lastError = "missing"; return null; } break; }
-                TolerantInputStream t = new TolerantInputStream(raw);
+                TolerantInputStream t = new TolerantInputStream(raw) {
+                    @Override public int read(byte[] b, int off, int len) throws java.io.IOException { int n = super.read(b, off, len); readSoFar = count(); return n; }
+                };
+                cap = new SafeCopy.Capped(t, MAX_HASH_BYTES);           // 3.0.0: counts what really arrives, not the size the file claims
                 java.util.Arrays.fill(head, (byte) 0);
                 m = rules.newMatcher();
                 ys = yara.newScanner();
                 MessageDigest md = MessageDigest.getInstance("SHA-256");
-                DigestInputStream in = new DigestInputStream(t, md);
+                DigestInputStream in = new DigestInputStream(cap, md);
                 int h = 0, n;
                 while (h < head.length && (n = in.read(head, h, head.length - h)) > 0) h += n;
                 headLen = h;
-                if (size <= MAX_RULE_BYTES) StreamFeeder.feed(m, ys, new java.io.SequenceInputStream(
-                    new java.io.ByteArrayInputStream(head, 0, h), in), MAX_RULE_BYTES, cancelCheck);
+                if (deep || size <= MAX_RULE_BYTES) StreamFeeder.feed(m, ys, new java.io.SequenceInputStream(
+                    new java.io.ByteArrayInputStream(head, 0, h), in), deep ? Long.MAX_VALUE : MAX_RULE_BYTES, cancelCheck);
                 else {
                     // 2.6.1 (Kyoto): big files are no longer checked only at the start: the rules read the start, the end
                     // and 1 MB pieces from all over the file, at least a quarter of it; the fingerprint covers every byte.
@@ -261,6 +290,20 @@ public final class FileScanner {
                 + "). Kira a analizat ce s-a putut citi.");
             if (size > 0 && tin.count() < size) v.sha256 = null;   // the fingerprint of a partial file means nothing
         }
+        long real = tin.count();
+        if (cap != null && cap.cut) {
+            v.sha256 = null;
+            v.incomplete(Verdict.Status.PARTIAL, "Fișierul are mai mult de 4 GB, deși aplicația care îl oferă nu a spus asta. Kira a citit doar primii 4 GB, iar amprenta lui nu a putut fi verificată.");
+        }
+        if (!deep && real > MAX_RULE_BYTES && size <= MAX_RULE_BYTES) {
+            // the size was unknown or wrong, so no sample could be planned
+            sampledOnly = true;
+            v.incomplete(Verdict.Status.PARTIAL, "Verificat parțial: mărimea fișierului nu a fost cunoscută de la început, iar regulile de conținut au citit doar primii 8 MB din "
+                + humanSize(real) + "." + (v.sha256 == null ? "" : " Amprenta SHA-256 a verificat tot fișierul."));
+        }
+        if (size <= 0 && real > 0) { size = real; v.detail = humanSize(real); }
+        if (deep && !v.limited) v.add(Verdict.Level.CLEAN, 0, "Scanare completă: regulile de conținut au citit tot fișierul (" + humanSize(real) + ").");
+        if (size > MAX_RULE_BYTES && sampled > 0) sampledOnly = true;
         if (size > MAX_RULE_BYTES && sampled > 0 && !v.limited)
             v.add(Verdict.Level.CLEAN, 0, "Fișier mare: amprenta SHA-256 a verificat tot fișierul, iar regulile de conținut au citit "
                 + humanSize(sampled) + " din " + humanSize(size) + " (" + Math.round(100.0 * sampled / size) + "%): începutul, sfârșitul și bucăți luate la întâmplare din tot fișierul.");
@@ -481,6 +524,8 @@ public final class FileScanner {
         try (Cursor c = resolver.query(uri, new String[]{OpenableColumns.SIZE}, null, null, null)) {
             if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
         } catch (Exception ignored) {}
+        try (android.os.ParcelFileDescriptor p = resolver.openFileDescriptor(uri, "r")) { if (p != null) return Math.max(0, p.getStatSize()); }   // 3.0.0
+        catch (Exception ignored) {}
         return 0;
     }
 

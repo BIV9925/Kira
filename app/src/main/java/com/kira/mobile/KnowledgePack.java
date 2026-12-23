@@ -39,7 +39,7 @@ import java.util.zip.ZipFile;
  */
 final class KnowledgePack {
     static final String FORMAT = "kira-pack-1";
-    static final long MAX_PACK = 60L * 1024 * 1024, MAX_FILE = 40L * 1024 * 1024;
+    static final long MAX_PACK = 60L * 1024 * 1024, MAX_FILE = 40L * 1024 * 1024, MAX_TOTAL = 200L * 1024 * 1024;
     static final int MAX_FILES = 400;
     private static final Pattern PATH = Pattern.compile("(?:rules/(?:message_rules\\.txt|content_rules\\.txt|disabled_rules\\.txt|yara/[A-Za-z0-9_.-]+\\.yara?)"
         + "|lists/(?:hashes|domains|packages|certs|allow_hashes|allow_domains|allow_packages|known_apps|code_prints)\\.txt|README\\.txt)");
@@ -86,9 +86,17 @@ final class KnowledgePack {
             }
             if (p.minApp > appVersionCode) throw new PackException("Pachetul are nevoie de o versiune mai nouă a Kira (cod " + p.minApp + ").");
 
+            // 3.0.0: all files together, before anything is written
+            long total = 0;
+            for (String[] f : p.files.values()) total += Long.parseLong(f[1]);
+            if (total > MAX_TOTAL) throw new PackException("Pachetul se dezarhivează la peste " + (MAX_TOTAL >> 20) + " MB: nu se instalează.");
+            if (total > 20L * 1024 * 1024 && total / Math.max(1, packFile.length()) > 100) throw new PackException("Pachetul e comprimat neobișnuit de mult (posibilă „bombă ZIP”): nu se instalează.");
+            if (p.files.size() > MAX_FILES) throw new PackException("Prea multe fișiere în pachet.");
+
             // 2. exactly the listed files, each with the right fingerprint
             if (dest.exists()) deleteTree(dest);
             if (!dest.mkdirs()) throw new PackException("Nu pot crea folderul temporar.");
+            if (SafeCopy.room(dest) < total + SafeCopy.RESERVE) throw new PackException("Nu e destul spațiu liber pentru pachet.");
             int count = 0;
             for (Enumeration<? extends ZipEntry> en = zip.entries(); en.hasMoreElements(); ) {
                 ZipEntry e = en.nextElement();

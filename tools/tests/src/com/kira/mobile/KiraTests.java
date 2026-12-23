@@ -11,6 +11,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Offline tests for the link, message, score and file-reading engines (no Android, no internet, no libraries).
@@ -54,6 +55,11 @@ public final class KiraTests {
         messages290();
         apps290(assets);
         files290(assets);
+        rules300(assets);
+        permissions300(assets);
+        safety300(assets);
+        messages300();
+        qr300();
 
         System.out.println();
         System.out.println(passed + " teste trecute, " + failed + " picate.");
@@ -1418,6 +1424,182 @@ public final class KiraTests {
         check(FileClues.name("factura\u202egpj.exe").level == Verdict.Level.SUSPICIOUS && FileClues.name("factură 2026.pdf") == null, "2.9.0: nume întors cu semn invizibil");
         YaraLite y = new YaraLite("rule Bad { strings: $a = \"\\xZZ\" condition: $a }\nrule Good { strings: $a = \"ok\" condition: $a }");
         check(y.size() == 1 && y.errors.size() == 1, "2.9.0: o regulă YARA cu \\x greșit nu le oprește pe celelalte");
+    }
+
+    // ------------------------------------------------------------------ 3.0.0
+
+    static AppRules.Hit hit(String id, String severity) { return new AppRules.Hit(id, severity, "text", "„cuvânt” în classes.dex", false); }
+    static boolean threat(AppRules.Result r) { for (AppRules.Line l : r.lines) if (l.level == Verdict.Level.SUSPICIOUS || l.level == Verdict.Level.MALWARE) return true; return false; }
+
+    static Set<String> ruleIds(File assets, String text) throws Exception {
+        ContentRules rules;
+        try (InputStream in = new FileInputStream(new File(assets, "rules/kira_rules.txt"))) { rules = new ContentRules(in); }
+        ContentRules.Matcher m = rules.newMatcher();
+        byte[] b = text.getBytes(StandardCharsets.ISO_8859_1); m.feed(b, b.length);
+        Set<String> out = new java.util.HashSet<String>();
+        for (ContentRules.Rule r : m.matches()) out.add(r.id);
+        return out;
+    }
+
+    static void rules300(File assets) throws Exception {
+        // the Xiaomi Gallery case: one miner word, no code, put there by the maker of the phone
+        Set<String> one = ruleIds(assets, "zgomot xmrig zgomot"), two = ruleIds(assets, "xmrig --donate-level 1 stratum+tcp://pool.invalid:3333");
+        check(!one.contains("MINER_XMRIG") && one.contains("MINER_WORD"), "3.0.0: un singur cuvânt de miner nu e regula de miner " + one);
+        check(two.contains("MINER_XMRIG"), "3.0.0: două semne de miner: regula se aprinde " + two);
+        AppRules.Facts maker = new AppRules.Facts(); maker.preinstalled = true;
+        AppRules.Result g = AppRules.judge(java.util.Arrays.asList(hit("MINER_WORD", "hint")), maker);
+        check(g.lines.isEmpty(), "3.0.0: Galeria preinstalată cu un cuvânt întâmplător: nicio alarmă");
+        AppRules.Facts f = new AppRules.Facts();
+        check(!threat(AppRules.judge(java.util.Arrays.asList(hit("MINER_WORD", "hint")), f)), "3.0.0: aplicație obișnuită cu un cuvânt de miner: nicio alarmă");
+        f.minerFile = true;
+        AppRules.Result mf = AppRules.judge(java.util.Arrays.asList(hit("MINER_WORD", "hint")), f);
+        check(threat(mf) && mf.lines.get(0).text.contains("cuvânt"), "3.0.0: cuvânt + fișier de miner: Suspect, cu locul în care a fost găsit");
+        AppRules.Facts h = new AppRules.Facts(); h.hidden = true;
+        check(AppRules.judge(java.util.Arrays.asList(hit("MINER_XMRIG", "malware")), h).lines.get(0).level == Verdict.Level.MALWARE, "3.0.0: miner ascuns fără iconiță: tot malware");
+        check(threat(AppRules.judge(java.util.Arrays.asList(hit("MINER_STRATUM", "suspicious")), new AppRules.Facts())), "3.0.0: miner nedeclarat: tot Suspect");
+        AppRules.Facts d = new AppRules.Facts(); d.declaredMiner = true;
+        check(!threat(AppRules.judge(java.util.Arrays.asList(hit("MINER_STRATUM", "suspicious")), d)), "3.0.0: miner care spune că e miner: doar informare");
+
+        // Telegram bot: alone it can be the owner's alert app, with messages or notifications it is a thief
+        AppRules.Facts t = new AppRules.Facts();
+        check(!threat(AppRules.judge(java.util.Arrays.asList(hit("TELEGRAM_C2", "suspicious")), t)), "3.0.0: bot Telegram fără acces la date: doar informare");
+        t.notifications = true;
+        check(threat(AppRules.judge(java.util.Arrays.asList(hit("TELEGRAM_C2", "suspicious")), t)), "3.0.0: bot Telegram + notificări: Suspect");
+        AppRules.Facts r = new AppRules.Facts();
+        check(!threat(AppRules.judge(java.util.Arrays.asList(hit("SILENT_ACCESSIBILITY", "suspicious")), r)), "3.0.0: o comandă din ajutorul unei aplicații: doar informare");
+        r.hiddenCode = true;
+        check(threat(AppRules.judge(java.util.Arrays.asList(hit("SILENT_ACCESSIBILITY", "suspicious")), r)), "3.0.0: aceeași comandă + cod ascuns: Suspect");
+        check(threat(AppRules.judge(java.util.Arrays.asList(hit("ROOT_EXPLOIT_KERNEL", "suspicious")), maker)), "3.0.0: exploit de root și într-o aplicație preinstalată: Suspect");
+
+        check(ruleIds(assets, "tonutils-proxy abc.adnl").contains("TUNNEL_TON") && !ruleIds(assets, "tonutils").contains("TUNNEL_TON"), "3.0.0: proxy TON: numai cu două semne");
+        check(!ruleIds(assets, "socks5 ssh-rsa").contains("TUNNEL_SOCKS") && ruleIds(assets, "Lcom/jcraft/jsch/Session; setPortForwardingR ssh-rsa").contains("TUNNEL_SOCKS"), "3.0.0: tunel SSH: numai cu două semne");
+
+        // RemControl, TrickMo C
+        SideloadRisk.Facts s = facts("Filme HD"); s.vpn = true;
+        check(!suspicious(s), "3.0.0: VPN singur: nu e suspect");
+        s.accessibility = true;
+        check(suspicious(s), "3.0.0: VPN propriu + Accesibilitate, din afara magazinului: Suspect");
+        s.genuine = true; check(!suspicious(s), "3.0.0: aceeași, semnată de firma adevărată: nimic");
+        SideloadRisk.Facts ad = facts("AdGuard"); ad.vpn = true; ad.accessibility = true; ad.type = "security";
+        check(!suspicious(ad) && !SideloadRisk.judge(ad).isEmpty(), "3.0.0: blocator de reclame cu VPN + Accesibilitate: doar Atenție");
+        ad.label = "Super VPN Antivirus";
+        check(suspicious(ad), "3.0.0: „Super VPN Antivirus” cu VPN + Accesibilitate: Suspect, numele singur nu îl scuză");
+        SideloadRisk.Facts tn = facts("Terminal SSH"); tn.tunnel = true;
+        check(SideloadRisk.judge(tn).isEmpty(), "3.0.0: tunel fără Accesibilitate: nimic");
+        tn.accessibility = true; check(suspicious(tn), "3.0.0: tunel + Accesibilitate: Suspect");
+        String ioc = new String(java.nio.file.Files.readAllBytes(new File(assets, "lists/backdoor_iocs.txt").toPath()), StandardCharsets.UTF_8);
+        check(ioc.contains("domain|bnbnhura.top|") && ioc.contains("domain|tvtap-hd.app|"), "3.0.0: domeniile RemControl sunt în listă");
+
+        PackerDetector.Result dz = new PackerDetector.Result(); dz.disguised = "assets/logo.png";
+        check(PackerDetector.lines(dz, true).get(0).suspicious && !PackerDetector.lines(dz, false).get(0).suspicious, "3.0.0: cod deghizat: Suspect doar împreună cu acces sensibil");
+    }
+
+    static void permissions300(File assets) throws Exception {
+        PermissionAudit pa;
+        try (InputStream t = new FileInputStream(new File(assets, "rules/app_types.txt")); InputStream m = new FileInputStream(new File(assets, "ml/kira_perm.txt"))) { pa = new PermissionAudit(t, m); }
+        String P = "android.permission.";
+        check(PermissionAudit.access(PermissionAudit.perm(P + "CAMERA")) == PermissionAudit.USUAL && PermissionAudit.access(PermissionAudit.perm(P + "MANAGE_EXTERNAL_STORAGE")) == PermissionAudit.SPECIAL
+            && PermissionAudit.access(PermissionAudit.perm(P + "QUERY_ALL_PACKAGES")) == PermissionAudit.LISTED, "3.0.0: permisiuni obișnuite, acces special și doar listate");
+        PermissionAudit.Input in = app("com.miui.gallery", "Galerie", "INTERNET", "READ_MEDIA_IMAGES", "READ_EXTERNAL_STORAGE", "RECORD_AUDIO", "ACCESS_LOCAL_NETWORK", "POST_NOTIFICATIONS");
+        in.granted.add(P + "READ_MEDIA_VISUAL_USER_SELECTED");
+        PermissionAudit.Report r = pa.audit(in);
+        java.util.Map<String, PermissionAudit.Row> rows = new java.util.HashMap<String, PermissionAudit.Row>();
+        for (PermissionAudit.Row x : r.rows) rows.put(x.perm.key.replace(P, ""), x);
+        check(!rows.containsKey("READ_EXTERNAL_STORAGE") && rows.get("READ_MEDIA_IMAGES").state.equals("doar cele alese de tine"), "3.0.0: „Fișiere și poze: nepermisă” nu mai apare lângă „Poze”");
+        check(rows.containsKey("ACCESS_LOCAL_NETWORK") && rows.containsKey("POST_NOTIFICATIONS"), "3.0.0: Notificări și Dispozitive din apropiere au nume clare");
+        in.sdk = 30; boolean old = false;
+        for (PermissionAudit.Row x : pa.audit(in).rows) old |= x.perm.key.endsWith("READ_EXTERNAL_STORAGE");
+        check(old, "3.0.0: pe Android 11 permisiunea veche rămâne arătată");
+        in.sdk = 34; in.unknown.add(P + "ACCESS_LOCAL_NETWORK"); boolean unk = false;
+        for (PermissionAudit.Row x : pa.audit(in).rows) unk |= x.perm.key.endsWith("ACCESS_LOCAL_NETWORK");
+        check(!unk, "3.0.0: o permisiune pe care telefonul nu o cunoaște nu apare ca refuzată");
+        PermissionAudit.Report sms = pa.audit(app("ro.demo.calc", "Calculator", "READ_SMS"));
+        check(sms.unusual.size() == 1 && sms.unusual.get(0).explanation().contains("La ce i-ar folosi, probabil") && sms.unusual.get(0).explanation().contains("presupunere"), "3.0.0: permisiune neobișnuită: explicată ca presupunere");
+        for (PermissionAudit.Perm p : PermissionAudit.CATALOG) if (PermissionAudit.likelyUse(p) == null || PermissionAudit.likelyUse(p).isEmpty() || PermissionAudit.place(p).isEmpty()) check(false, "3.0.0: fără explicație: " + p.key);
+        TrackerDetector.Result none = new TrackerDetector.Result();
+        List<PermissionAudit.Line> l = PermissionAudit.privacyLines(null, none);
+        check(l.size() == 1 && l.get(0).text.startsWith("Nu am putut citi codul"), "3.0.0: fără cod citit nu spune „Nu am găsit urmăritori”");
+    }
+
+    static byte[] drain(InputStream in) throws Exception { java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[999]; for (int n; (n = in.read(b)) > 0; ) o.write(b, 0, n); return o.toByteArray(); }
+
+    static void safety300(File assets) throws Exception {
+        byte[] data = new byte[200_000]; new java.util.Random(3).nextBytes(data);
+        File t = File.createTempFile("kira-carantina", ".bin"); t.deleteOnExit();
+        SafeCopy.Done d = SafeCopy.store(new ByteArrayInputStream(data), t, (byte) 0x5a, 1 << 20, Hashing.sha256(data));
+        check(d.size == data.length && !java.util.Arrays.equals(java.nio.file.Files.readAllBytes(t.toPath()), data), "3.0.0: carantina scrie o copie mascată");
+        java.io.ByteArrayOutputStream back = new java.io.ByteArrayOutputStream();
+        check(SafeCopy.unmask(t, (byte) 0x5a, back).sha256.equals(d.sha256) && java.util.Arrays.equals(back.toByteArray(), data), "3.0.0: restaurarea dă înapoi exact același fișier");
+        boolean changed = false, big = false;
+        try { SafeCopy.store(new ByteArrayInputStream(data), t, (byte) 1, 1 << 20, EICAR_SHA); } catch (SafeCopy.CopyException e) { changed = true; }
+        check(changed && !t.exists(), "3.0.0: fișier schimbat după scanare: copia e refuzată și ștearsă");
+        try { SafeCopy.store(new ByteArrayInputStream(data), t, (byte) 1, 1000, null); } catch (SafeCopy.CopyException e) { big = true; }
+        check(big && !t.exists(), "3.0.0: fișier peste limită: nicio copie pe jumătate");
+
+        SafeCopy.Capped c = new SafeCopy.Capped(new ByteArrayInputStream(data), 5000), all = new SafeCopy.Capped(new ByteArrayInputStream(data), data.length);
+        check(drain(c).length == 5000 && c.cut && drain(all).length == data.length && !all.cut, "3.0.0: citirea se oprește la limită și spune că mai era ceva");
+        boolean longLine = false, much = false;
+        try { drain(new SafeCopy.Guarded(new ByteArrayInputStream(new byte[100_000]), 1 << 20, 65536)); } catch (java.io.IOException e) { longLine = true; }
+        try { drain(new SafeCopy.Guarded(new ByteArrayInputStream("ab\n".getBytes()), 2, 65536)); } catch (java.io.IOException e) { much = true; }
+        check(longLine && much && drain(new SafeCopy.Guarded(new ByteArrayInputStream("ab\ncd\n".getBytes()), 100, 3)).length == 6, "3.0.0: listă uriașă sau cu un rând fără sfârșit: refuzată");
+
+        ContentAnalyzer a = analyzer(assets);
+        String eicar = "X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
+        check(scanBytes(a, assets, "truc.zip", zip("dosar/", eicar)).isThreat(), "3.0.0: „folder” din ZIP care ascunde date: verificat");
+    }
+
+    static void messages300() throws Exception {
+        String[] bad = {
+            "Buna ziua, va sunam de la DNSC, Directoratul National de Securitate Cibernetica. Pentru a opri frauda va rugam sa ne comunicati CNP-ul si seria de buletin.",
+            "DNSC: a fost detectata o frauda pe numele dvs. Sunati urgent la 0312345678.",
+            "Orange: contractul dvs expira azi. Pentru prelungirea contractului spuneti operatorului codul primit prin SMS.",
+            "Va trimitem codul pentru semnatura electronica, va rog sa-mi comunicati codul primit.",
+            "Ai primit un cadou de Craciun! Revendica premiul aici: https://cadou-craciun.top/ro",
+        };
+        for (String t : bad) { Verdict v = message(t); check(v.level != Verdict.Level.CLEAN && v.riskScore >= 40, "3.0.0 mesaj din valul DNSC: " + t.substring(0, 40) + "… (" + v.level + " " + v.riskScore + ")"); }
+        String[] good = {
+            "Potrivit DNSC, in luna decembrie au crescut mesajele false cu felicitari de Craciun. Nu deschideti linkuri de la necunoscuti.",
+            "Orange: abonamentul tau expira pe 15 ianuarie. Il poti prelungi din aplicatia My Orange sau in orice magazin.",
+            "Craciun fericit si un an nou cu sanatate! Va imbratisam, familia Popescu",
+            "Digi: factura din decembrie in valoare de 45 lei a fost emisa. Termen de plata 10.01.2027.",
+            "Codul tau Vodafone este 482113. Nu il comunica nimanui.",
+            "Certificatul dvs. pentru semnatura electronica calificata expira peste 30 de zile. Il puteti reinnoi din contul dvs.",
+            "Magazinul nostru are program special de sarbatori: 24 decembrie 9-14, 25-26 decembrie inchis.",
+        };
+        for (String t : good) { Verdict v = message(t); check(!v.isThreat(), "3.0.0 mesaj normal, fără alarmă: " + t.substring(0, 40) + "… (" + v.level + " " + v.riskScore + " " + v.reasons + ")"); }
+
+        threat("https://google-play.app-store.top/store/apps/details?id=com.tv", "pagină Google Play falsă");
+        threat("https://tvtap.example.xyz/store/apps/details?id=com.tvtap.pro", "calea magazinului pe alt site");
+        notThreat("https://play.google.com/store/apps/details?id=org.videolan.vlc", "pagina adevărată din Google Play");
+    }
+
+    static Verdict qr(String t) { return QrContent.explain(t); }
+
+    static void qr300() throws Exception {
+        String url = "https://bancatransilvania-login.com/verify";
+        String[] rows = { "1fcb847f", "1059d941", "175a145d", "1759b95d", "174f0f5d", "10475441", "1fd5557f", "1d5300", "105cc9ce", "16932636", "7ccb4a0", "17ad3198", "7711561", "1017bff3", "860310c", "17943165", "ffdea0c", "13ae3ff7", "1e563ad9", "172c3650", "10edc9f7", "1ebf18", "1fce2b5c", "10427311", "174ed3fa", "1746358d", "1743fbfe", "1040d04d", "1fd10a14" };
+        int n = rows.length, scale = 5, side = (n + 8) * scale;
+        byte[] lum = new byte[side * side];
+        for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) {
+            int r = y / scale - 4, c = x / scale - 4;
+            boolean dark = r >= 0 && c >= 0 && r < n && c < n && (Long.parseLong(rows[r], 16) >> (n - 1 - c) & 1) == 1;
+            lum[y * side + x] = (byte) (dark ? 20 : 235);
+        }
+        List<String> got = QrDecoder.decode(lum, side, side);
+        check(got.size() == 1 && url.equals(got.get(0)), "3.0.0: cod QR citit din poză " + got);
+        check(LinkAnalyzer.extractUrls(got.isEmpty() ? "" : got.get(0)).size() == 1 && la.analyze(url, false).isThreat(), "3.0.0: linkul din cod e verificat, nu deschis");
+        byte[] turned = new byte[side * side];
+        for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) turned[x * side + side - 1 - y] = lum[y * side + x];
+        check(QrDecoder.decode(turned, side, side).contains(url), "3.0.0: cod QR rotit");
+        java.util.Arrays.fill(lum, (byte) 200);
+        check(QrDecoder.decode(lum, side, side).isEmpty() && QrDecoder.decode(new byte[4], 2, 2).isEmpty(), "3.0.0: poză fără cod: nimic");
+
+        check(qr("2@" + new String(new char[60]).replace('\0', 'a') + ",x,y").isThreat() && qr("otpauth://totp/x?secret=ABC").isThreat() && qr("tel:*21*0722000000#").isThreat() && qr("javascript:alert(1)").isThreat(),
+            "3.0.0: coduri QR care îți iau contul sau redirecționează apelurile: Suspect");
+        Verdict wifi = qr("WIFI:T:WPA;S:Acasa;P:secreta123;;"), pay = qr("BCD\n002\n1\nSCT\n\nIon Pop\nRO49AAAA1B31007593840000\nEUR10");
+        check(!wifi.isThreat() && !wifi.reasons.toString().contains("secreta123") && !wifi.target.contains("secreta123"), "3.0.0: Wi-Fi: numele rețelei, fără parolă " + wifi.target);
+        check(!pay.isThreat() && pay.reasons.toString().contains("Ion Pop"), "3.0.0: cod de plată: arată către cine");
+        check(qr("https://www.bcr.ro/") == null, "3.0.0: un link obișnuit e lăsat verificării de linkuri");
     }
 
     static void check(boolean ok, String name) {

@@ -192,7 +192,8 @@ final class PackerDetector {
     static List<Line> lines(Result r, boolean sensitive) {
         List<Line> out = new ArrayList<Line>();
         if (r.tampered != null) out.add(new Line(true, 60, "Fișierul aplicației " + r.tampered + ". Android o instalează, dar programele de analiză se blochează: un truc folosit de troieni, fără motiv legitim."));
-        if (r.disguised != null) out.add(new Line(true, 45, "Cod Android ascuns într-un fișier care se dă drept altceva („" + r.disguised + "”)."));
+        if (r.disguised != null) out.add(new Line(sensitive, sensitive ? 45 : 20, "Cod Android ascuns într-un fișier care se dă drept altceva („" + r.disguised + "”)."
+            + (sensitive ? "" : " Singur nu dovedește nimic: aplicația nu cere acces la ecran, SMS, notificări sau instalarea altor aplicații.")));
         if (r.codeHidden()) {
             String what = "Codul adevărat este ascuns: " + r.missing + " din " + r.declared + " componente declarate lipsesc din aplicație"
                 + (r.packer != null ? " (protecție " + r.packer + ")" : r.payload != null ? ", iar în ea e un fișier criptat („" + r.payload + "”)" : "") + ". Kira nu poate citi ce face.";

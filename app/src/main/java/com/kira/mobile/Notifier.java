@@ -28,6 +28,12 @@ final class Notifier {
         nm.createNotificationChannel(usb);
     }
 
+    /** 3.0.0: the threat in this notification is gone. */
+    static void cancel(Context c, int id) {
+        NotificationManager nm = c.getSystemService(NotificationManager.class);
+        try { if (nm != null) nm.cancel(id); } catch (RuntimeException ignored) {}
+    }
+
     /** Notification that opens Kira with the given intent (USB Guard). */
     static void action(Context c, int id, String title, String text, Intent open) {
         ensureChannels(c);

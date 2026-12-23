@@ -34,7 +34,7 @@ final class FileWatcher {
     };
     private static final int MAX_DIRS = 400, MAX_DEPTH = 4;
     private static final int MASK = FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO | FileObserver.CREATE
-        | FileObserver.DELETE_SELF | FileObserver.MOVE_SELF;
+        | FileObserver.DELETE_SELF | FileObserver.MOVE_SELF | FileObserver.DELETE | FileObserver.MOVED_FROM;
 
     private final Context c;
     private final Map<String, FileObserver> observers = new HashMap<String, FileObserver>();
@@ -82,6 +82,8 @@ final class FileWatcher {
         @Override public void run() { sweep(); Handler h = handler; if (h != null) h.postDelayed(this, SWEEP_EVERY_MS); }
     };
     private final Runnable sweepSoon = new Runnable() { @Override public void run() { sweep(); } };
+
+    private final Runnable pruneSoon = new Runnable() { @Override public void run() { try { FindingsStore.prune(c); } catch (Throwable ignored) {} } };
 
     private void requestSweep() {
         Handler h = handler;
@@ -156,6 +158,11 @@ final class FileWatcher {
                 final File f = new File(dir, name);
                 Handler h = handler;
                 if (h == null) return;
+                if (ev == FileObserver.DELETE || ev == FileObserver.MOVED_FROM) {      // 3.0.0: a threat deleted from another app leaves the lists
+                    h.removeCallbacks(pruneSoon);
+                    h.postDelayed(pruneSoon, 1500);
+                    return;
+                }
                 if (ev == FileObserver.CREATE) {
                     // new subfolder (e.g. a new WhatsApp media folder): watch it too
                     h.postDelayed(new Runnable() { @Override public void run() { if (f.isDirectory() && !f.getName().startsWith(".")) watchTree(f); } }, 1000);
@@ -281,7 +288,7 @@ final class FileWatcher {
             v.uri = Uri.fromFile(f).toString();
             v.detail = f.getParent() + "  ·  " + v.detail;
             int iso = AutoQuarantine.fileFound(c, v, Uri.fromFile(f), true);   // 2.6.0: confirmed malware is isolated at once
-            FindingsStore.addFile(c, v);
+            if (iso != AutoQuarantine.ISOLATED) FindingsStore.addFile(c, v);
             History.add(c, History.AUTO, "Verificare automată: " + v.levelText() + " · " + shown, ScanEngine.firstReason(v), ScanEngine.sourcesOf(v));
             ScanEngine.changed();
             if (v.isThreat() && iso == AutoQuarantine.NONE) Notifier.threat(c, f.getAbsolutePath().hashCode(),

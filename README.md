@@ -5,13 +5,13 @@
 Kira scanează aplicații, fișiere și linkuri **direct pe telefon**. Nu are cont, nu are statistici,
 nu trimite lista de aplicații, fișierele sau mesajele utilizatorului nicăieri.
 
-Versiunea curentă: **2.5.0** · Android 8.0+ (minSdk 26, targetSdk 34) · pachet `com.kira.mobile`
+Versiunea curentă: **3.0.0** · Android 8.0+ (minSdk 26, targetSdk 34) · pachet `com.kira.mobile`
 
 ## Descărcare
-**[Kira-2.5.0.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.5.0.apk)** · pachet `com.kira.mobile`, versiunea 2.5.0
+**[Kira-2.9.0.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.9.0.apk)** · pachet `com.kira.mobile`, versiunea 2.9.0
 
-SHA-256: `8ee2b9252d476bfb8d91e9e6358f484d16fcc2d2db3008b6728a83a92b1d0c8e`
-(verifici cu `sha256sum Kira-2.5.0.apk`; amprenta e și în [`apk/SHA256SUMS.txt`](apk/SHA256SUMS.txt)).
+SHA-256: `106d42a8c180bd8fee5eabacdc194432d76635d7defd2503b7e96086bd933dde`
+(verifici cu `sha256sum Kira-2.9.0.apk`; amprenta e și în [`apk/SHA256SUMS.txt`](apk/SHA256SUMS.txt)).
 
 APK-ul este semnat cu cheia de release a autorului (certificat `CN=Kira, O=BIV9925`, SHA-256 `A8:62:5B:0A:5C:E7:5D:94:84:25:E6:A4:D1:21:10:A5:B3:8B:14:F0:25:A0:7A:C3:A5:BF:5E:E8:3B:D3:90:A2`).
 Cheia s-a schimbat la 2.1.6: 2.1.5 era semnată cu o cheie mai veche, retrasă, iar versiunile până la 2.1.4 cu o cheie de dezvoltare (debug).
@@ -53,6 +53,9 @@ De aici încolo, toate actualizările se instalează normal, peste versiunea exi
 | Arhive 7z și RAR (2.8.0) | Deschise cu cod propriu, fără biblioteci, și verificate fișier cu fișier, la fel ca ZIP. | Nu |
 | Documente, scurtături și scripturi (2.9.0) | Linkurile din PDF, Word, .url, .ics și .eml, macro-uri, pagini salvate, SVG, scripturi. Citite ca text, nimic nu este pornit. | Nu |
 | Aplicații care citesc SMS (2.9.0) | O aplicație din afara magazinului care citește SMS-urile este semnalată: „Suspect” dacă pare curier, bancă sau invitație, ori dacă este ascunsă. | Nu |
+| Coduri QR dintr-o poză (3.0.0) | Alegi sau distribui o poză cu un cod; Kira arată ce conține și verifică linkul. Fără cameră, doar în memorie: nu salvează, nu deschide și nu descarcă nimic. | Nu |
+| „Am fost păcălit, ce fac?” (3.0.0) | Pașii, în ordine: banca, Accesibilitatea, dezinstalarea, parolele, dovezile, DNSC (1911). | Nu |
+| Certificate și Accesibilitate (3.0.0) | Avertizează când în telefon apare un certificat adăugat de altcineva decât producătorul și arată ce aplicații îți văd ecranul sau notificările. | Nu |
 | Pachete de cunoștințe | Fișiere `.kpack` semnate digital cu reguli și liste noi; verificare completă înainte de instalare, rezervă și rollback. | Nu (le importi tu) |
 | USB Guard | Stick USB / card SD verificat doar în citire la conectare; trucuri de viermi USB; raport parțial dacă e scos. | Nu |
 | Mod offline | Un singur comutator oprește orice conexiune; jurnal local „Ce trimite Kira pe internet”. | Nu |
@@ -118,7 +121,7 @@ No account, no analytics, and it never uploads your app list, files or messages.
 **Signing:** from 2.1.6 Kira is signed with the author's new release key (certificate SHA-256 `A8:62:5B:0A:5C:E7:5D:94:84:25:E6:A4:D1:21:10:A5:B3:8B:14:F0:25:A0:7A:C3:A5:BF:5E:E8:3B:D3:90:A2`).
 If you have 2.1.5 or older, uninstall it once before installing 2.1.6 or newer; later updates install normally.
 
-**Download:** [Kira-2.5.0.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.5.0.apk) (release-signed), SHA-256 `8ee2b9252d476bfb8d91e9e6358f484d16fcc2d2db3008b6728a83a92b1d0c8e`.
+**Download:** [Kira-2.9.0.apk](https://github.com/BIV9925/Kira/raw/main/apk/Kira-2.9.0.apk) (release-signed), SHA-256 `106d42a8c180bd8fee5eabacdc194432d76635d7defd2503b7e96086bd933dde`.
 
 **Build:** `bash build-termux-debian.sh` in Termux/Debian or any Debian/Ubuntu machine (OpenJDK 17+, Gradle 8.13+,
 Android SDK platform 34). Details in [BUILD.md](BUILD.md) (Romanian).

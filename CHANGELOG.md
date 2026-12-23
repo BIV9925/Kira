@@ -2,6 +2,44 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 3.0.0
+O versiune mare: mai puține alarme greșite, amenințări care dispar imediat ce sunt rezolvate și ajutor după o înșelătorie.
+
+**Mai puține alarme greșite**
+- **Galeria Xiaomi** nu mai apare ca „miner”. Un singur cuvânt găsit în cod nu mai înseamnă alarmă: pentru „miner” trebuie cel puțin două semne diferite.
+- Toate regulile care acuzau după un singur semn slab au fost recitite: bot Telegram, comenzi de administrare, blocarea telefonului, tuneluri, documente PDF, scurtături. Semnele slabe singure sunt doar informare.
+- **Aplicațiile preinstalate** nu mai primesc buton roșu „Dezinstalează”. Un semn slab la ele nu mai înseamnă „Suspect”.
+- Raportul spune **ce cuvânt a găsit și în ce fișier**.
+- Sunt citite și aplicațiile împărțite în mai multe fișiere APK. Când codul nu poate fi citit, Kira spune asta, în loc de „Nu am găsit urmăritori”.
+
+**Amenințările rezolvate dispar imediat**
+- După carantină, ștergere sau dezinstalare, chiar și din altă aplicație, amenințarea dispare de pe Acasă, din liste, numărători și notificări, fără o scanare nouă. Un fișier restaurat apare din nou.
+- Dacă fișierul nu a putut fi mutat, rămâne în listă și Kira spune de ce.
+
+**Pagina de permisiuni**
+- Trei părți: **obișnuite**, **acces special** și cele care apar doar în „Toate permisiunile”, fiecare cu locul unde se găsește în Android.
+- Nume clare pentru Notificări și Dispozitive din rețeaua ta. Vechiul „Fișiere și poze: nepermisă” nu mai apare lângă „Poze: permisă”.
+- La o permisiune neobișnuită scrie **la ce i-ar folosi, probabil**. E o presupunere, nu o dovadă, iar Kira o spune.
+
+**Nou**
+- **Cod QR dintr-o poză**: alegi sau distribui poza, Kira arată ce conține codul și verifică linkul. Nu folosește camera, nu salvează, nu deschide și nu descarcă nimic.
+- **„Am fost păcălit, ce fac?”**: pașii în ordine, fără internet.
+- **Certificate adăugate în telefon**: cel care pune unul îți poate citi traficul criptat. Kira te anunță când apare unul necunoscut.
+- **Cine are Accesibilitate**: lista aplicațiilor care îți văd ecranul sau notificările.
+- **Scanare completă** pentru un singur fișier mare, cu buton de oprire.
+
+**Detecții noi**
+- Aplicație din afara magazinului cu **VPN propriu și Accesibilitate** (felul de lucru al troianului RemControl) și instalatoarele de același tip.
+- Tunel sau proxy ascuns împreună cu Accesibilitate (tip TrickMo). Singur, un tunel nu e o alarmă.
+- Mesaje care se dau drept DNSC, „prelungirea contractului” de telefonie cu cod SMS, codul semnăturii electronice, felicitări și cadouri de sărbători cu link.
+- Pagini care imită Google Play.
+
+**Reparații după raportul de audit**
+- Carantina verifică fiecare copie, octet cu octet, înainte să șteargă originalul. La restaurare la fel.
+- Limite pentru listele descărcate, pachetele .kpack, folderele foarte adânci și cererile DNS.
+- Un fișier căruia telefonul nu îi spune mărimea este citit până la limită, iar dacă nu a fost citit tot, apare „Verificat parțial”.
+- Un „folder” dintr-o arhivă ZIP care ascunde date este verificat ca fișier.
+
 ## 2.9.0
 Tot codul a fost recitit, iar ce a ratat sau a acuzat greșit versiunea 2.8.0 la proba cu fișiere inofensive a fost reparat.
 

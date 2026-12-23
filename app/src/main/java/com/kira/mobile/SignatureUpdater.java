@@ -33,6 +33,16 @@ public final class SignatureUpdater {
     private final Context context;
     private final KiraDatabase db;
 
+    /** 3.0.0 limits: the biggest list used today (ThreatFox, complete) is well below them. */
+    private static final long MAX_LIST = 512L * 1024 * 1024;
+    private static final int MAX_LINE = 64 * 1024, MAX_ENTRIES = 5000000;
+
+    private static BufferedReader reader(InputStream in) {
+        return new BufferedReader(new InputStreamReader(new SafeCopy.Guarded(in, MAX_LIST, MAX_LINE), StandardCharsets.UTF_8));
+    }
+
+    private static void full(int n) { if (n > MAX_ENTRIES) throw new IllegalStateException("lista are prea multe intrări"); }
+
     public SignatureUpdater(Context c) { context = c.getApplicationContext(); db = KiraDatabase.get(context); }
 
     /** @return human readable summary. Throws only if nothing at all could be updated. */
@@ -72,12 +82,12 @@ public final class SignatureUpdater {
         SQLiteDatabase w = null; boolean success = false; int n = 0;
         try {
             HttpURLConnection c = open(url);
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+            try (BufferedReader r = reader(c.getInputStream())) {
                 List<String> domains = new ArrayList<String>();
                 String line;
                 while ((line = r.readLine()) != null) {
                     String d = cleanDomain(line);
-                    if (d != null) domains.add(d);
+                    if (d != null) { domains.add(d); full(domains.size()); }
                 }
                 if (domains.size() < 100) throw new IllegalStateException("listă prea mică");
                 p.step("Salvez " + domains.size() + " domenii (" + label + ")…");
@@ -133,10 +143,11 @@ public final class SignatureUpdater {
                 if (z.getNextEntry() == null) throw new IllegalStateException("arhivă goală");
                 in = z;
             }
-            try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+            try (BufferedReader r = reader(in)) {
                 String line;
                 while ((line = r.readLine()) != null) {
                     if (line.startsWith("#") || line.trim().isEmpty()) continue;
+                    full(domains.size() + hashes.size());
                     String[] f = splitCsv(line);
                     String value, type, name = null;
                     if ("urlhaus".equals(feed)) { if (f.length < 3) continue; value = f[2]; type = "url"; }
@@ -174,7 +185,7 @@ public final class SignatureUpdater {
     private int bazaarRecent(String key) throws Exception {
         HttpURLConnection c = open("https://mb-api.abuse.ch/v2/files/exports/" + Uri.encode(key) + "/recent.csv");
         SQLiteDatabase w = null; boolean success = false; int n = 0;
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), StandardCharsets.UTF_8))) {
+        try (BufferedReader r = reader(c.getInputStream())) {
             w = db.beginBulk();
             String line;
             while ((line = r.readLine()) != null) {
@@ -199,13 +210,14 @@ public final class SignatureUpdater {
 
     /** Imports a list the user copied to the phone (offline update). Lines: sha256 [name] or a domain. */
     public String importFile(InputStream raw, String fileName) throws Exception {
-        InputStream in = fileName != null && fileName.endsWith(".gz") ? new GZIPInputStream(raw) : raw;
+        InputStream in = fileName != null && fileName.toLowerCase(Locale.ROOT).endsWith(".gz") ? new GZIPInputStream(raw) : raw;
         int hashes = 0, domains = 0;
         SQLiteDatabase w = db.beginBulk(); boolean success = false;
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8))) {
+        try (BufferedReader r = reader(in)) {
             String line;
             while ((line = r.readLine()) != null) {
                 line = line.trim();
+                full(hashes + domains);
                 if (line.isEmpty() || line.startsWith("#")) continue;
                 String[] parts = line.split("[\\s,;]+", 2);
                 String first = parts[0].replace("\"", "").toLowerCase(Locale.ROOT);

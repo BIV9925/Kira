@@ -16,7 +16,7 @@ import java.io.InputStream;
  * so the scanner can still analyse the content and say that the read was partial.
  * An error before any byte arrived is thrown as before, so the caller can try another way to open the file.
  */
-final class TolerantInputStream extends FilterInputStream {
+class TolerantInputStream extends FilterInputStream {
     private long count;
     private IOException error;
 

@@ -31,14 +31,14 @@ final class AutoQuarantine {
      * first reason; when the original is gone, {@code v.uri} becomes null (nothing left to put in quarantine).
      */
     static int fileFound(Context c, Verdict v, Uri uri, boolean notify) {
-        if (uri == null || !v.autoIsolate() || !enabled(c)) return NONE;
+        if (uri == null || !v.autoIsolate() || !enabled(c) || Quarantine.wasRestored(c, v.sha256)) return NONE;
         int result = NOT_REMOVED;
         String msg;
         boolean ok = false;
         try {
-            boolean deleted = new Quarantine(c).isolate(uri, v.target, v.sha256, v.reasons.isEmpty() ? v.levelText() : v.reasons.get(0));
+            boolean deleted = new Quarantine(c).isolate(uri, v);
             ok = true;
-            if (deleted) { result = ISOLATED; v.uri = null; }
+            if (deleted) { result = ISOLATED; v.uri = null; FindingsStore.fileGone(c, uri.toString()); }
             msg = deleted ? "Izolat automat: Kira a mutat fișierul în carantină (nu mai poate fi deschis sau instalat). Îl poți restaura din Fișiere › Carantină."
                 : "Kira a pus o copie în carantină, dar NU a putut șterge originalul (lipsește accesul la acel dosar). Șterge-l tu acum.";
             History.add(c, History.ACTION, "Carantină automată: " + v.target, msg, ScanEngine.sourcesOf(v));

@@ -16,6 +16,17 @@ final class FindingsStore {
     static synchronized void save(Context c, String kind, List<Verdict> list) {
         JSONArray a = new JSONArray();
         for (Verdict v : list) { v.kind = kind; a.put(v.toJson()); }
+        store(c, kind, a);
+    }
+
+    /** Same list, some results removed (each keeps its own kind). */
+    private static void write(Context c, String kind, List<Verdict> list) {
+        JSONArray a = new JSONArray();
+        for (Verdict v : list) a.put(v.toJson());
+        store(c, kind, a);
+    }
+
+    private static void store(Context c, String kind, JSONArray a) {
         p(c).edit().putString(kind, a.toString()).apply();
     }
 
@@ -64,6 +75,115 @@ final class FindingsStore {
         for (int i = l.size() - 1; i >= 0; i--)
             if (l.get(i).target.equals(v.target) && String.valueOf(l.get(i).detail).equals(String.valueOf(v.detail))) l.remove(i);
         save(c, v.kind, l);
+    }
+
+    // ------------------------------------------------------------------ 3.0.0: a threat that is gone leaves every place at once
+
+    /** Changes whenever findings disappear or come back, so that an open page knows it must be drawn again. */
+    static volatile int version;
+
+    /** The same place on the phone. */
+    private static boolean at(Verdict v, String uri) { return uri != null && uri.equals(v.uri); }
+
+    /** The file at this address was isolated, deleted or moved: its result leaves the lists, the running scans, the USB report and the notifications. */
+    static void fileGone(Context c, String uri) {
+        if (uri == null) return;
+        boolean changed = false;
+        // UsbReports takes its own lock and then this one, so it must not be called from inside this one
+        synchronized (FindingsStore.class) {
+            for (String kind : new String[]{"file", "usb"}) {
+                List<Verdict> l = load(c, kind);
+                int before = l.size();
+                for (int i = l.size() - 1; i >= 0; i--) if (at(l.get(i), uri)) l.remove(i);
+                if (l.size() != before) { write(c, kind, l); changed = true; }
+            }
+        }
+        ScanEngine.FILES.removeUri(uri);
+        ScanEngine.USB.removeUri(uri);
+        changed |= UsbReports.forget(c, uri);
+        String path = uri.startsWith("file:") ? android.net.Uri.parse(uri).getPath() : null;
+        if (path != null) Notifier.cancel(c, path.hashCode());
+        settle(c, changed);
+    }
+
+    /** The app is not on the phone any more. */
+    static synchronized void appGone(Context c, String pkg) {
+        if (pkg == null || pkg.isEmpty()) return;
+        boolean changed = false;
+        for (String kind : new String[]{"app", "system"}) {
+            List<Verdict> l = load(c, kind);
+            int before = l.size();
+            for (int i = l.size() - 1; i >= 0; i--) if (pkg(l.get(i)).equals(pkg)) l.remove(i);
+            if (l.size() != before) { write(c, kind, l); changed = true; }
+        }
+        ScanEngine.APPS.removePackage(pkg);
+        Notifier.cancel(c, pkg.hashCode());
+        Notifier.cancel(c, pkg.hashCode() ^ 0x51);
+        settle(c, changed);
+    }
+
+    /** Counters and the "N threats" notifications follow the lists. */
+    private static void settle(Context c, boolean changed) {
+        if (!changed) return;
+        int apps = 0, files = 0, usb = 0;
+        for (Verdict v : load(c, "app")) if (v.isThreat()) apps++;
+        for (Verdict v : load(c, "file")) if (v.isThreat()) files++;
+        for (Verdict v : load(c, "usb")) if (v.isThreat()) usb++;
+        Prefs.of(c).edit().putInt("last_threats", apps).apply();
+        if (apps == 0) { Notifier.cancel(c, 9101); Notifier.cancel(c, 9105); }
+        if (files == 0) { Notifier.cancel(c, 9102); Notifier.cancel(c, 9106); }
+        if (usb == 0) Notifier.cancel(c, 9103);
+        version++;
+        ScanEngine.changed();
+    }
+
+    /** Restored from quarantine: the file is on the phone again, so its result shows again. */
+    static void fileBack(Context c, Quarantine.Item it, android.net.Uri where) {
+        Verdict v = null;
+        try { if (it.verdict != null) v = Verdict.fromJson(new org.json.JSONObject(it.verdict)); } catch (Exception ignored) {}
+        if (v == null) {
+            v = new Verdict();
+            v.target = it.name; v.detail = "restaurat din carantină"; v.sha256 = it.sha256;
+            v.add(Verdict.Level.SUSPICIOUS, 60, it.reason == null || it.reason.isEmpty() ? "Fișierul a fost izolat de Kira înainte." : it.reason);
+        }
+        v.kind = "file"; v.uri = where.toString();
+        v.reasons.add("L-ai restaurat din carantină. Kira îl arată în continuare, dar nu îl mai izolează singură.");
+        addFile(c, v);
+        version++;
+        ScanEngine.changed();
+    }
+
+    /** Drops the results of files and apps that were removed outside Kira. Cheap when there is nothing to check. */
+    static void prune(Context c) {
+        for (Verdict v : load(c, "app")) {
+            String pkg = pkg(v);
+            if (pkg.indexOf('.') > 0 && !installed(c, pkg)) appGone(c, pkg);
+        }
+        if (!FileWatcher.canRead(c)) return;            // without this access a file that exists also looks missing
+        java.io.File base = android.os.Environment.getExternalStorageDirectory();
+        for (Verdict v : load(c, "file")) {
+            java.io.File f = path(v.uri, base);
+            // the parent folder must be there: an ejected card is not a deleted file
+            if (f != null && !f.exists() && f.getPath().startsWith(base.getPath() + "/") && base.canRead()) fileGone(c, v.uri);
+        }
+    }
+
+    /** The path behind a result, when it is known for sure. */
+    private static java.io.File path(String uri, java.io.File base) {
+        try {
+            if (uri == null) return null;
+            android.net.Uri u = android.net.Uri.parse(uri);
+            if ("file".equals(u.getScheme())) return new java.io.File(u.getPath());
+            if (!"com.android.externalstorage.documents".equals(u.getAuthority())) return null;
+            String id = android.provider.DocumentsContract.getDocumentId(u);
+            return id.startsWith("primary:") ? new java.io.File(base, id.substring(8)) : null;
+        } catch (RuntimeException e) { return null; }
+    }
+
+    static boolean installed(Context c, String pkg) {
+        try { c.getPackageManager().getPackageInfo(pkg, 0); return true; }
+        catch (android.content.pm.PackageManager.NameNotFoundException e) { return false; }
+        catch (RuntimeException e) { return true; }
     }
 
     static synchronized List<Verdict> load(Context c, String kind) {

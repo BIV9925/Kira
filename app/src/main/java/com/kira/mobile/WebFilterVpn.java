@@ -24,7 +24,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Local DNS filter. Android sends only DNS questions to this app (one private address is routed into the
@@ -38,6 +40,10 @@ public final class WebFilterVpn extends VpnService {
     private static final String TAG = "KiraFilter";
     private static final String TUN_ADDR = "10.111.222.1", DNS_ADDR = "10.111.222.2";
     private static volatile boolean running;
+    /** 3.0.0: questions waiting for an answer. An app that asks without end can no longer fill the memory: what does not fit is dropped and asked again by the app. */
+    private static final int QUEUE = 256;
+    private static final long STALE_MS = 5000;
+    static final java.util.concurrent.atomic.AtomicLong dropped = new java.util.concurrent.atomic.AtomicLong();
 
     private ParcelFileDescriptor tun;
     private Thread reader;
@@ -94,7 +100,7 @@ public final class WebFilterVpn extends VpnService {
         tun = b.establish();
         if (tun == null) throw new IllegalStateException("VPN permission missing");
         out = new FileOutputStream(tun.getFileDescriptor());
-        pool = Executors.newFixedThreadPool(6);      // a new one at every start: shutdown() ends the old one
+        pool = new ThreadPoolExecutor(6, 6, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<Runnable>(QUEUE), (r, e) -> dropped.incrementAndGet());      // a new one at every start: shutdown() ends the old one
         running = true;
         Prefs.of(this).edit().putBoolean("web_filter", true).apply();
         reader = new Thread(new Runnable() { @Override public void run() { loop(); } }, "kira-dns");
@@ -148,8 +154,13 @@ public final class WebFilterVpn extends VpnService {
             return;
         }
         ExecutorService p = pool;
+        final long asked = android.os.SystemClock.elapsedRealtime();
         if (p != null) p.execute(new Runnable() {
-            @Override public void run() { forward(pkt, ihl, dnsOff, dnsLen); }
+            @Override public void run() {
+                // the app has asked again by now: an old answer would only delay the new questions
+                if (android.os.SystemClock.elapsedRealtime() - asked > STALE_MS) { dropped.incrementAndGet(); return; }
+                forward(pkt, ihl, dnsOff, dnsLen);
+            }
         });
     }
 
