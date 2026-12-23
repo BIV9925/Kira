@@ -19,9 +19,9 @@ import java.util.Set;
 public final class ContentRules {
     public static final class Rule {
         public final String id, severity, description, scope;
-        final String[] all, any;
-        Rule(String id, String severity, String description, String[] all, String[] any, String scope) {
-            this.id = id; this.severity = severity; this.description = description; this.all = all; this.any = any; this.scope = scope;
+        final String[] all, any, with;
+        Rule(String id, String severity, String description, String[] all, String[] any, String[] with, String scope) {
+            this.id = id; this.severity = severity; this.description = description; this.all = all; this.any = any; this.with = with; this.scope = scope;
         }
     }
 
@@ -33,7 +33,12 @@ public final class ContentRules {
      */
     public final class Matcher {
         private final boolean[] seen = new boolean[litArr.length];
+        /** 3.0.0: in which file each literal was met first, so that the report can say what was found and where. */
+        private final String[] place = new String[litArr.length];
+        private String current;
         private int state;
+        /** Name of the file whose bytes come next ("lib/arm64-v8a/libx.so"). */
+        public void source(String name) { current = name; reset(); }
         public void feed(byte[] data, int len) {
             if (len <= 0 || next == null) return;
             int st = state;
@@ -43,7 +48,7 @@ public final class ContentRules {
                 if (b >= 'A' && b <= 'Z') b += 32;
                 st = nx[(st << 8) | b];
                 int[] o = out[st];
-                if (o != null) for (int k : o) sn[k] = true;
+                if (o != null) for (int k : o) if (!sn[k]) { sn[k] = true; place[k] = current; }
             }
             state = st;
         }
@@ -56,14 +61,27 @@ public final class ContentRules {
             for (Rule r : rules) {
                 boolean ok = r.all.length > 0 || r.any.length > 0;
                 for (String a : r.all) if (!got.contains(a)) { ok = false; break; }
-                if (ok && r.any.length > 0) {
-                    boolean one = false;
-                    for (String a : r.any) if (got.contains(a)) { one = true; break; }
-                    ok = one;
-                }
+                if (ok && r.any.length > 0) ok = oneOf(r.any, got);
+                if (ok && r.with.length > 0) ok = oneOf(r.with, got);
                 if (ok) out.add(r);
             }
             return out;
+        }
+        private boolean oneOf(String[] group, Set<String> got) {
+            for (String a : group) if (got.contains(a)) return true;
+            return false;
+        }
+        /** „word” în file, for the literals of this rule that were met (at most three). */
+        public String evidence(Rule r) {
+            StringBuilder b = new StringBuilder();
+            int n = 0;
+            for (String[] g : new String[][]{r.all, r.any, r.with}) for (String a : g) for (int i = 0; i < litArr.length && n < 3; i++) {
+                if (!seen[i] || !litArr[i].equals(a)) continue;
+                if (n++ > 0) b.append(", ");
+                b.append('„').append(a).append('”');
+                if (place[i] != null) b.append(" în ").append(place[i]);
+            }
+            return b.toString();
         }
     }
 
@@ -170,7 +188,7 @@ public final class ContentRules {
         for (java.util.Iterator<Rule> it = rules.iterator(); it.hasNext(); ) if (disabled.contains(it.next().id)) it.remove();
         build();
         int h = rules.size();
-        for (Rule r : rules) h = h * 31 + (r.id + r.severity + r.scope).hashCode();
+        for (Rule r : rules) h = h * 31 + (r.id + r.severity + r.scope + r.with.length).hashCode();
         version = Integer.toHexString(literals.hashCode() * 31 + h);
     }
 
@@ -193,13 +211,18 @@ public final class ContentRules {
                 continue;
             }
             if (p.length < 5) continue;
-            String[] all = parse(p[3], "all="), any = parse(p[4], "any=");
-            String scope = p.length > 5 ? p[5].trim().replace("scope=", "") : "any";
+            String[] all = parse(p[3], "all="), any = parse(p[4], "any="), with = new String[0];
+            String scope = "any";
+            for (int i = 5; i < p.length; i++) {
+                String x = p[i].trim();
+                if (x.startsWith("with=")) with = parse(x, "with="); else scope = x.replace("scope=", "");
+            }
             String id = p[0].trim();
             for (java.util.Iterator<Rule> it = rules.iterator(); it.hasNext(); ) if (it.next().id.equals(id)) it.remove();
-            rules.add(new Rule(id, p[1].trim().toLowerCase(Locale.ROOT), p[2].trim(), all, any, scope));
+            rules.add(new Rule(id, p[1].trim().toLowerCase(Locale.ROOT), p[2].trim(), all, any, with, scope));
             for (String s : all) literals.add(s);
             for (String s : any) literals.add(s);
+            for (String s : with) literals.add(s);
         }
     }
 

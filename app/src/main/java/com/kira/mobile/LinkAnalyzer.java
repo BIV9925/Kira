@@ -132,6 +132,7 @@ public final class LinkAnalyzer {
     /** Bait that needs no known name: two of them, or one on a throw-away extension. */
     private static final String[] MONEY_LURES = {"airdrop", "giveaway", "free-crypto", "crypto-free", "castiga", "actiuni", "investitii", "profit", "dividende", "doublebitcoin"};
     /** Words in the address of pages on free hosting that ask for accounts ("submit-appeal-form", "accounts-center"). */
+    private static final Pattern PLAY_NAME = Pattern.compile("(?:^|[.-])(?:google-?play(?:-?store)?|play-?google|play-?store|gplay|playmarket)(?:[.-]|$)");
     private static final String[] HOSTED_LURES = {"appeal", "verification", "accounts-center", "account-center", "privacy_center", "privacy-center", "webmail", "docusign",
         "airdrop", "giveaway", "claim-", "-claim", "kyc", "reactivare", "reactivate", "recovery", "restore-", "copyright-", "helpdesk", "unlock", "validat", "office365", "sharepoint"};
 
@@ -546,6 +547,12 @@ public final class LinkAnalyzer {
                     v.add(credWords.isEmpty() ? Verdict.Level.INFO : Verdict.Level.SUSPICIOUS, credWords.isEmpty() ? 20 : 55,
                         "Numele „" + inPath + "” apare în adresă („" + abbreviate(u.decodedPath, 40) + "”), dar site-ul este " + reg + ", nu " + officialOf(inPath) + ".");
             }
+            // 3.0.0: copies of the Google Play page, used to hand out banking trojans (RemControl, 2026)
+            boolean storeName = !own.isEmpty() && PLAY_NAME.matcher(own).find(), storePath = u.decodedPath.toLowerCase(Locale.ROOT).contains("/store/apps/details");
+            if (storePath || storeName && (cheap || hosting || bait != null || u.decodedPath.toLowerCase(Locale.ROOT).matches(".*(?:\\.apk|/store|/apps?|download|instal).*"))) {
+                phish = true;
+                v.add(Verdict.Level.SUSPICIOUS, 70, "Imită pagina Google Play, dar magazinul adevărat este doar pe play.google.com. O aplicație instalată de aici poate fi un troian bancar.");
+            } else if (storeName) v.add(Verdict.Level.INFO, 25, "Numele seamănă cu Google Play, dar magazinul adevărat este doar pe play.google.com.");
             if (u.encodedPathLetters && !u.doubleEncoded && !u.unicodeEscaped)
                 v.add(Verdict.Level.INFO, 15, "Adresa ascunde text prin codificare. Decodat: „" + abbreviate(u.decodedPath, 50) + "”.");
             if (credWords.size() >= 2 && v.riskScore < 40)

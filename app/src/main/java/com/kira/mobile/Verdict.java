@@ -44,6 +44,8 @@ public final class Verdict {
     public boolean trusted;
     /** 2.8.0 apps: harmless differences from the previous version (shown in the Pro report). Not stored. */
     public String changes;
+    /** 3.0.0 apps: put on the phone by its maker: it can only be switched off, not uninstalled. */
+    public boolean preinstalled;
     /** 2.8.0: spy app installed by somebody else on the victim's phone: removing it can alert that person. */
     public boolean stalkerware;
 
@@ -59,17 +61,21 @@ public final class Verdict {
         public int tone;
         /** The permission is granted / the service is active (shown first, in normal text colour). */
         public boolean on;
+        /** 3.0.0 permissions: 0 = the usual ones, 1 = special access (another place in Android's settings), 2 = only listed. */
+        public int section;
         public Item() {}
         public Item(String icon, String title, String state, String detail, int tone, boolean on) {
             this.icon = icon; this.title = title; this.state = state; this.detail = detail; this.tone = tone; this.on = on;
         }
         org.json.JSONObject json() {
             org.json.JSONObject o = new org.json.JSONObject();
-            try { o.put("i", icon); o.put("t", title); o.put("s", state); if (detail != null) o.put("d", detail); o.put("o", tone); o.put("on", on); } catch (Exception ignored) {}
+            try { o.put("i", icon); o.put("t", title); o.put("s", state); if (detail != null) o.put("d", detail); o.put("o", tone); o.put("on", on); if (section != 0) o.put("x", section); } catch (Exception ignored) {}
             return o;
         }
         static Item of(org.json.JSONObject o) {
-            return new Item(o.optString("i", "•"), o.optString("t"), o.optString("s"), o.isNull("d") ? null : o.optString("d", null), o.optInt("o"), o.optBoolean("on"));
+            Item i = new Item(o.optString("i", "•"), o.optString("t"), o.optString("s"), o.isNull("d") ? null : o.optString("d", null), o.optInt("o"), o.optBoolean("on"));
+            i.section = o.optInt("x");
+            return i;
         }
     }
     /** Apps: one row per sensitive permission (granted first). */
@@ -93,7 +99,7 @@ public final class Verdict {
             o.put("r", new org.json.JSONArray(reasons)); o.put("c", capabilities); o.put("h", sha256);
             o.put("k", kind); o.put("src", new org.json.JSONArray(sources)); o.put("tier", tier); o.put("u", uri); o.put("lim", limited);
             o.put("cs", combinedScore); if (certainty != null) o.put("cert", certainty);
-            o.put("st", status.name()); o.put("conf", confirmed); if (category != null) o.put("cat", category);
+            o.put("st", status.name()); o.put("conf", confirmed); if (preinstalled) o.put("pre", true); if (category != null) o.put("cat", category);
             if (!items.isEmpty()) { org.json.JSONArray a = new org.json.JSONArray(); for (Item i : items) a.put(i.json()); o.put("it", a); }
             if (!notes.isEmpty()) { org.json.JSONArray a = new org.json.JSONArray(); for (Item i : notes) a.put(i.json()); o.put("nt", a); }
             if (headline != null) o.put("hl", headline);
@@ -113,7 +119,7 @@ public final class Verdict {
         v.combinedScore = o.optBoolean("cs"); v.certainty = o.isNull("cert") ? null : o.optString("cert", null);
         v.capabilities = o.isNull("c") ? null : o.optString("c", null);
         try { v.status = Status.valueOf(o.optString("st", "FULL")); } catch (Exception e) { v.status = Status.FULL; }
-        v.confirmed = o.optBoolean("conf"); v.category = o.isNull("cat") ? null : o.optString("cat", null);
+        v.confirmed = o.optBoolean("conf"); v.preinstalled = o.optBoolean("pre"); v.category = o.isNull("cat") ? null : o.optString("cat", null);
         v.sha256 = o.isNull("h") ? null : o.optString("h", null);
         v.uri = o.isNull("u") ? null : o.optString("u", null);
         org.json.JSONArray sa = o.optJSONArray("src");

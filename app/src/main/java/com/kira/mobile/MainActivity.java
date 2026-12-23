@@ -41,7 +41,7 @@ import java.util.Map;
  */
 public final class MainActivity extends Activity {
     static final String EXTRA_TAB = "tab";
-    static final int REQ_TREE = 1, REQ_FILE = 2, REQ_IMPORT = 3, REQ_RESTORE = 4, REQ_PERMS = 5, REQ_VPN = 6, REQ_PACK = 7, REQ_USB = 8, REQ_EXPORT = 9;
+    static final int REQ_TREE = 1, REQ_FILE = 2, REQ_IMPORT = 3, REQ_RESTORE = 4, REQ_PERMS = 5, REQ_VPN = 6, REQ_PACK = 7, REQ_USB = 8, REQ_EXPORT = 9, REQ_QR = 10;
 
     /** One open page. The phone's Back button always returns to the page below it, at the same scroll position. */
     private static final class Page {
@@ -51,7 +51,7 @@ public final class MainActivity extends Activity {
 
     /** What a result page shows: the verdict and, for actions, the app or the file it is about. */
     static final class Target {
-        Verdict v; final String pkg; final Uri uri; boolean loading;
+        Verdict v; final String pkg; final Uri uri; boolean loading, canDeep;
         Target(Verdict v, String pkg, Uri uri) { this.v = v; this.pkg = pkg; this.uri = uri; }
     }
 
@@ -72,7 +72,8 @@ public final class MainActivity extends Activity {
     final List<Verdict> linkResults = new ArrayList<Verdict>();
     /** Text typed in a field and not saved yet, so that a redraw does not lose it. */
     final Map<String, String> drafts = new HashMap<String, String>();
-    private String pendingLinkText, pendingUsbUuid, pendingRestoreId;
+    private String pendingLinkText, pendingUsbUuid;
+    private Quarantine.Item pendingRestore;
     /** 2.6.0 Pro report waiting for the user to pick where to save it. */
     private String pendingExport;
     private boolean pendingExportPdf;
@@ -106,6 +107,7 @@ public final class MainActivity extends Activity {
             KiraDatabase.get(MainActivity.this);       // installs bundled signatures on first run / after an update
             ContentRules.get(MainActivity.this);
             KiraJobService.schedule(MainActivity.this);
+            try { PhoneCheck.refresh(MainActivity.this, false); } catch (Throwable ignored) {}
             try { UsbReports.sync(MainActivity.this); } catch (Throwable ignored) {}   // 2.8.0: alerts of a card that was taken out
             runOnUiThread(() -> {
                 ready = true;                      // the screen is usable right away; the checks below run in their own rooms
@@ -207,13 +209,13 @@ public final class MainActivity extends Activity {
     }
 
     /** Changes only when a scan starts or ends: then the page is drawn again. Progress updates the texts in place. */
-    private String scanSig() { return ScanEngine.APPS.running + "|" + ScanEngine.FILES.running + "|" + ScanEngine.USB.running; }
+    private String scanSig() { return ScanEngine.APPS.running + "|" + ScanEngine.FILES.running + "|" + ScanEngine.USB.running + "|" + FindingsStore.version; }
 
     /** Called (on the screen thread, throttled) whenever a background scan makes progress. */
     private void onScanStateChanged() {
         if (!ready) return;
         if (!scanSig().equals(renderedSig)) {
-            if (on("home", "apps", "files", "usb", "scan")) rerender(); else renderedSig = scanSig();
+            if (on("home", "apps", "applist", "files", "usb", "usbreport", "list", "health", "quar", "scan", "system")) rerender(); else renderedSig = scanSig();
             return;
         }
         if (on("scan")) pages.scanProgress((ScanEngine.Job) top().arg);
@@ -233,27 +235,18 @@ public final class MainActivity extends Activity {
         rerender();
         Workers.MISC.execute(() -> {
             try { UsbReports.sync(MainActivity.this); } catch (Throwable ignored) {}
-            final boolean gone = forgetUninstalled();
+            final int before = FindingsStore.version;
+            try { PhoneCheck.refresh(MainActivity.this, false); } catch (Throwable ignored) {}
+            try { FindingsStore.prune(MainActivity.this); } catch (Throwable ignored) {}      // 3.0.0: apps and files removed outside Kira
+            final boolean gone = FindingsStore.version != before;
             ui(() -> {
                 boolean here = on("verdict") && top().arg instanceof Target && ((Target) top().arg).pkg != null && !installed(((Target) top().arg).pkg);
-                if (here) back(); else if (on("home", "usb") || gone && on("apps", "applist", "health")) rerender();
+                if (here) back(); else if (on("home", "usb") || gone && on("apps", "applist", "files", "list", "health")) rerender();
             });
         });
     }
 
-    private boolean installed(String pkg) {
-        try { getPackageManager().getPackageInfo(pkg, 0); return true; } catch (android.content.pm.PackageManager.NameNotFoundException e) { return false; } catch (RuntimeException e) { return true; }
-    }
-
-    /** An app that was uninstalled is no longer a threat: its result leaves the lists without a new scan. */
-    private boolean forgetUninstalled() {
-        boolean gone = false;
-        if (!ScanEngine.APPS.running) for (Verdict v : FindingsStore.load(this, "app")) {
-            String pkg = String.valueOf(v.detail).split(" ")[0];
-            if (!pkg.isEmpty() && pkg.indexOf('.') > 0 && !installed(pkg)) { FindingsStore.remove(this, v); gone = true; }
-        }
-        return gone;
-    }
+    private boolean installed(String pkg) { return FindingsStore.installed(this, pkg); }
 
     @Override protected void onPause() { ScanEngine.removeListener(scanListener); super.onPause(); }
 
@@ -295,6 +288,7 @@ public final class MainActivity extends Activity {
                 target = "links";
             } else if (stream != null) {
                 setIntent(new Intent());
+                if (type.startsWith("image/") && uriAllowed(stream)) { show("links"); checkQr(stream, true); return; }     // 3.0.0
                 show("files");
                 if (uriAllowed(stream)) scanSingleFile(stream);
                 return;
@@ -471,6 +465,18 @@ public final class MainActivity extends Activity {
         if (hint != null) toast(hint);
     }
 
+    /** One of Android's settings pages; the general one when the phone does not have it. */
+    void settings(String action) {
+        try { startActivity(new Intent(action)); }
+        catch (Exception e) { try { startActivity(new Intent(Settings.ACTION_SETTINGS)); } catch (Exception ignored) {} }
+    }
+
+    /** Opens the phone app with the number written; the user presses the call button. */
+    void dial(String number) {
+        try { startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + number))); }
+        catch (Exception e) { simpleDialog("Numărul este", number); }
+    }
+
     void uninstall(String pkg) {
         try { startActivity(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + pkg))); }
         catch (Exception e) { appSettings(pkg, null); }
@@ -478,7 +484,7 @@ public final class MainActivity extends Activity {
     }
 
     void restore(Quarantine.Item it) {
-        pendingRestoreId = it.id;
+        pendingRestore = it;
         startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
             .setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, it.name), REQ_RESTORE);
     }
@@ -758,17 +764,28 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int code, String[] p, int[] r) { rerender(); }
 
-    void scanSingleFile(final Uri uri) {
+    /** The one-file scan at work, so that it can be stopped too (3.0.0). */
+    volatile FileScanner singleScanner;
+
+    void stopSingle() { FileScanner f = singleScanner; if (f != null) f.cancelled = true; toast("Se oprește…"); }
+
+    void scanSingleFile(final Uri uri) { scanSingleFile(uri, false); }
+
+    /** @param deep "Scanare completă": the content rules read the whole file, not a sample */
+    void scanSingleFile(final Uri uri, final boolean deep) {
+        if (singleBusy) { toast("Se verifică deja un fișier."); return; }
         singleBusy = true;
         rerender();
         Workers.QUICK.execute(new Runnable() {
             @Override public void run() {
                 Verdict v0 = null;
                 FileScanner fs = new FileScanner(MainActivity.this);
+                fs.deep = deep;
+                singleScanner = fs;
                 String err = null, viaDisk = null;
                 try { v0 = fs.scanDocument(uri, null, -1); err = fs.lastError; }
                 catch (Throwable t) { err = "internal:" + t.getClass().getSimpleName(); }
-                if (v0 == null && !"too_big".equals(err) && FileWatcher.canRead(MainActivity.this)) {
+                if (v0 == null && !"too_big".equals(err) && !"cancelled".equals(err) && FileWatcher.canRead(MainActivity.this)) {
                     // the picker's link failed: read the same file directly from the storage
                     java.io.File f = fs.resolveFile(uri);
                     if (f != null && !uriAllowed(Uri.fromFile(f))) f = null;
@@ -777,6 +794,12 @@ public final class MainActivity extends Activity {
                         catch (Throwable t) { err = "internal:" + t.getClass().getSimpleName(); }
                     }
                 }
+                singleScanner = null;
+                if ("cancelled".equals(err) && v0 == null) {
+                    ui(() -> { singleBusy = false; toast("Verificarea a fost oprită. Fișierul NU a fost verificat."); rerender(); });
+                    return;
+                }
+                final boolean more = v0 != null && fs.sampledOnly;
                 final Verdict v;
                 if (v0 == null) {
                     v = new Verdict(); v.target = fs.displayName(uri); v.level = Verdict.Level.ERROR;
@@ -788,35 +811,36 @@ public final class MainActivity extends Activity {
                 if (v.isThreat()) History.add(MainActivity.this, History.DETECTION, v.levelText() + ": " + v.target, ScanEngine.firstReason(v), ScanEngine.sourcesOf(v));
                 if (v.level != Verdict.Level.CLEAN && v.level != Verdict.Level.ERROR) {
                     v.kind = "file"; v.uri = uri.toString();
-                    AutoQuarantine.fileFound(MainActivity.this, v, uri, false);   // 2.6.0: confirmed malware → quarantine at once
-                    FindingsStore.addFile(MainActivity.this, v);
+                    // 2.6.0: confirmed malware → quarantine at once
+                    if (AutoQuarantine.fileFound(MainActivity.this, v, uri, false) != AutoQuarantine.ISOLATED) FindingsStore.addFile(MainActivity.this, v);
                 }
                 ui(new Runnable() { @Override public void run() {
                     singleBusy = false;
-                    open("verdict", new Target(v, null, v.uri == null && v.autoIsolate() ? null : uri));   // already isolated: nothing left to move
+                    boolean moved = v.uri == null && v.autoIsolate() && v.level != Verdict.Level.CLEAN;     // already isolated: nothing left to move
+                    Target t = new Target(v, null, moved ? null : uri);
+                    t.canDeep = more && !moved;
+                    if (deep && on("verdict")) stack.remove(stack.size() - 1);      // the same file, now read completely
+                    open("verdict", t);
                 } });
             }
         });
     }
 
     void isolate(final Verdict v, final Uri uri) {
-        Workers.QUICK.execute(new Runnable() {
-            @Override public void run() {
-                String msg;
-                try {
-                    boolean deleted = new Quarantine(MainActivity.this).isolate(uri, v.target, v.sha256,
-                        v.reasons.isEmpty() ? v.levelText() : v.reasons.get(0));
-                    msg = deleted ? "Fișierul a fost mutat în carantină." : "Copiat în carantină, dar originalul nu a putut fi șters. Șterge-l manual.";
-                    History.add(MainActivity.this, History.ACTION, "Carantină: " + v.target, msg, ScanEngine.sourcesOf(v));
-                } catch (Exception e) { msg = "Carantina a eșuat: " + e.getMessage(); }
-                final String m = msg;
-                ui(new Runnable() { @Override public void run() {
-                    ScanEngine.FILES.removeTarget(v);
-                    v.kind = "file"; FindingsStore.remove(MainActivity.this, v);
-                    Toast.makeText(MainActivity.this, m, Toast.LENGTH_LONG).show();
-                    if (on("verdict")) back(); else rerender();
-                } });
-            }
+        toast("Se mută în carantină…");
+        Workers.QUICK.execute(() -> {
+            String msg;
+            boolean moved = false;
+            try {
+                moved = new Quarantine(MainActivity.this).isolate(uri, v);
+                msg = moved ? "Fișierul a fost mutat în carantină."
+                    : "Kira are o copie în carantină, dar originalul nu a putut fi șters. Șterge-l tu din aplicația Fișiere; până atunci rămâne în listă.";
+                History.add(MainActivity.this, History.ACTION, "Carantină: " + v.target, msg, ScanEngine.sourcesOf(v));
+            } catch (Exception e) { msg = "Carantina a eșuat: " + e.getMessage() + ". Fișierul este tot la locul lui, nu-l deschide."; }
+            // 3.0.0: the threat leaves the lists only when the file really left the phone
+            if (moved) FindingsStore.fileGone(MainActivity.this, uri.toString());
+            final String m = msg; final boolean done = moved;
+            ui(() -> { toast(m); if (done && on("verdict")) back(); else rerender(); });
         });
     }
 
@@ -918,6 +942,53 @@ public final class MainActivity extends Activity {
         });
     }
 
+    // ------------------------------------------------------------------ 3.0.0: QR codes from a picture
+
+    void pickQr() {
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*"), REQ_QR); }
+        catch (ActivityNotFoundException e) { toast("Telefonul nu are o aplicație din care să alegi poza."); }
+    }
+
+    /**
+     * Reads the code from a picture the user chose or shared. Everything happens in memory: the picture, the text and the link are not saved
+     * anywhere, and nothing from the code is opened or downloaded; it is only shown and checked.
+     * @param orScan shared picture without a code: it is checked as a file, like before
+     */
+    void checkQr(final Uri uri, final boolean orScan) {
+        if (linkBusy) { toast("Se verifică deja ceva."); return; }
+        linkBusy = true; linkResults.clear(); rerender();
+        Workers.QUICK.execute(() -> {
+            final List<Verdict> out = new ArrayList<Verdict>();
+            String error = null;
+            List<String> codes = null;
+            try { codes = QrPicture.read(MainActivity.this, uri); }
+            catch (Throwable t) { error = t instanceof OutOfMemoryError ? "Poza e prea mare pentru telefonul tău. Decupează doar codul și încearcă din nou." : "Poza nu a putut fi citită."; }
+            if (codes != null && !codes.isEmpty()) try {
+                LinkAnalyzer a = new LinkAnalyzer(MainActivity.this);
+                for (String text : codes) {
+                    Verdict what = QrContent.explain(text);
+                    if (what != null) out.add(what);
+                    List<String> urls = LinkAnalyzer.extractUrls(text);
+                    for (String u : urls) out.add(a.analyze(u, true));
+                    if (what == null && urls.isEmpty()) {
+                        Verdict m = a.analyzeMessage(text, 0);
+                        if (m != null && m.level != Verdict.Level.CLEAN) out.add(m);
+                        out.add(QrContent.plainText(text));
+                    }
+                }
+                QrContent.sort(out);
+            } catch (Throwable t) { error = "Codul a fost citit, dar nu a putut fi verificat. Nu-l deschide."; }
+            final String err = error; final boolean none = codes != null && codes.isEmpty();
+            ui(() -> {
+                linkBusy = false;
+                if (!out.isEmpty()) { linkResults.addAll(out); showLinkResults(); return; }
+                rerender();
+                if (none && orScan) { toast("Nu am găsit un cod QR în poză. O verific ca fișier."); show("files"); scanSingleFile(uri); }
+                else simpleDialog("Cod QR", err != null ? err : "Nu am găsit un cod QR în poză.\n\nÎncearcă o poză mai clară, făcută din față, sau decupează doar codul, cu puțin alb în jur.");
+            });
+        });
+    }
+
     void packAction(final boolean rollback) {
         Workers.UPDATE.execute(new Runnable() {
             @Override public void run() {
@@ -1004,6 +1075,7 @@ public final class MainActivity extends Activity {
         }
         if (req == REQ_TREE) { ScanEngine.startFiles(this, uri); openScan(ScanEngine.FILES); }
         else if (req == REQ_FILE) scanSingleFile(uri);
+        else if (req == REQ_QR) checkQr(uri, false);
         else if (req == REQ_PACK) installPack(uri);
         else if (req == REQ_USB) {
             UsbGuard.saveTree(this, pendingUsbUuid, uri);
@@ -1012,18 +1084,21 @@ public final class MainActivity extends Activity {
             pendingUsbUuid = null;
             openScan(ScanEngine.USB);
         }
-        else if (req == REQ_RESTORE && pendingRestoreId != null) {
-            final String rid = pendingRestoreId;
-            pendingRestoreId = null;
+        else if (req == REQ_RESTORE && pendingRestore != null) {
+            final Quarantine.Item it = pendingRestore;
+            pendingRestore = null;
             Workers.MISC.execute(() -> {                      // a big file takes a while to decrypt: never on the screen's thread
                 String error = null;
+                boolean checked = true;
                 try {
-                    new Quarantine(this).restoreTo(rid, uri);
-                    History.add(this, History.ACTION, "Restaurat din carantină", rid, null);
+                    checked = new Quarantine(this).restoreTo(it, uri);
+                    History.add(this, History.ACTION, "Restaurat din carantină: " + it.name, null, null);
+                    FindingsStore.fileBack(this, it, uri);
                 } catch (Exception e) { error = String.valueOf(e.getMessage()); }
+                final String ok = checked ? "Restaurat. Apare din nou în lista de fișiere." : "Restaurat, dar locul ales nu m-a lăsat să verific fișierul. Copia rămâne și în carantină.";
                 final String shown = error;
                 ui(() -> {
-                    Toast.makeText(this, shown == null ? "Restaurat" : "Restaurarea a eșuat: " + shown, shown == null ? Toast.LENGTH_SHORT : Toast.LENGTH_LONG).show();
+                    Toast.makeText(this, shown == null ? ok : "Restaurarea a eșuat: " + shown, Toast.LENGTH_LONG).show();
                     if (on("quarfile")) back(); else rerender();
                 });
             });

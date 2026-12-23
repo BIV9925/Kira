@@ -152,11 +152,20 @@ public final class TrackerDetector {
     public static final long MAX_DEX_BYTES = 192L * 1024 * 1024;
     private static final int MAX_ONE_DEX = 96 * 1024 * 1024;
 
-    /** Reads classes*.dex from the APK and returns the trackers found, in list order. */
-    public Result scanApk(File apk) {
+    public Result scanApk(File apk) { return scanApks(Collections.singletonList(apk)); }
+
+    /** Reads classes*.dex from the APK and its other parts (split APKs) and returns the trackers found, in list order. */
+    public Result scanApks(List<File> apks) {
         Result res = new Result();
         Map<Tracker, String> hits = new HashMap<Tracker, String>();
         long budget = MAX_DEX_BYTES;
+        for (File apk : apks) budget = scanApk(apk, res, hits, budget);
+        for (Tracker t : all) if (hits.containsKey(t)) { res.found.add(t); res.evidence.put(t.name, hits.get(t)); }
+        return res;
+    }
+
+    /** @return how many bytes of code may still be read */
+    private long scanApk(File apk, Result res, Map<Tracker, String> hits, long budget) {
         try (ZipFile zip = new ZipFile(apk)) {
             Enumeration<? extends ZipEntry> en = zip.entries();
             while (en.hasMoreElements()) {
@@ -173,8 +182,7 @@ public final class TrackerDetector {
                 scanDex(dex, res, hits);
             }
         } catch (Exception e) { res.limited = true; }
-        for (Tracker t : all) if (hits.containsKey(t)) { res.found.add(t); res.evidence.put(t.name, hits.get(t)); }
-        return res;
+        return budget;
     }
 
     /** Same, for dex bytes already in memory (tests, nested code). */

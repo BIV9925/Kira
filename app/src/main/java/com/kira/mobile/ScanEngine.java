@@ -37,6 +37,12 @@ final class ScanEngine {
         void add(Verdict v) { synchronized (findings) { findings.add(v); } }
         void clear() { synchronized (findings) { findings.clear(); } }
         void replace(List<Verdict> l) { synchronized (findings) { findings.clear(); findings.addAll(l); } }
+        void removeUri(String uri) {
+            synchronized (findings) { for (int i = findings.size() - 1; i >= 0; i--) if (uri.equals(findings.get(i).uri)) findings.remove(i); }
+        }
+        void removePackage(String pkg) {
+            synchronized (findings) { for (int i = findings.size() - 1; i >= 0; i--) if (pkg.equals(FindingsStore.pkg(findings.get(i)))) findings.remove(i); }
+        }
         void removeTarget(Verdict v) {
             synchronized (findings) {
                 for (int i = findings.size() - 1; i >= 0; i--) {
@@ -171,13 +177,14 @@ final class ScanEngine {
                 try {
                     FileScanner fs = new FileScanner(c);
                     FILES.fileScanner = fs;
+                    final int[] isolated = new int[1];
                     if (FILES.cancel) fs.cancelled = true;
                     FileScanner.Listener l = new FileScanner.Listener() {
                         @Override public void onProgress(int n, String name) { FILES.done = n; FILES.progress = n + " fișiere · " + name; changed(); }
                         @Override public void onFinding(Verdict v, Uri uri) {
                             v.uri = String.valueOf(uri); v.kind = "file";
-                            AutoQuarantine.fileFound(c, v, uri, false);   // 2.6.0: confirmed malware → quarantine at once
-                            FILES.add(v);
+                            // 2.6.0: confirmed malware → quarantine at once; 3.0.0: once isolated it is no longer a threat on this list
+                            if (AutoQuarantine.fileFound(c, v, uri, false) == AutoQuarantine.ISOLATED) isolated[0]++; else FILES.add(v);
                             if (v.isThreat()) History.add(c, History.DETECTION, v.levelText() + ": " + v.target, firstReason(v), sourcesOf(v));
                             changed();
                         }
@@ -187,11 +194,12 @@ final class ScanEngine {
                     if (tree == null && !FILES.cancel) FindingsStore.save(c, "file", FILES.snapshot());
                     else FindingsStore.mergeFiles(c, FILES.snapshot());
                     if (!FILES.cancel) Prefs.of(c).edit().putLong("last_files_scan", System.currentTimeMillis()).apply();
-                    if (s.threats > 0) {
-                        Notifier.threat(c, 9102, "Fișiere periculoase găsite: " + s.threats, "Deschide Kira › Fișiere pentru carantină.", "files");
-                    }
-                    FILES.summary = (FILES.cancel ? "Oprită. " : "Gata. ") + s.scanned + " fișiere verificate · " + s.threats + " amenințări · "
-                        + s.warnings + " de urmărit" + (s.incomplete > 0 ? " · " + s.incomplete + " analizate parțial" : "")
+                    int left = Math.max(0, s.threats - isolated[0]);
+                    String moved = isolated[0] == 0 ? "" : isolated[0] == 1 ? "un fișier mutat în carantină" : isolated[0] + " fișiere mutate în carantină";
+                    if (left > 0) Notifier.threat(c, 9102, "Fișiere periculoase găsite: " + left, "Deschide Kira › Fișiere pentru carantină." + (moved.isEmpty() ? "" : " Deja izolate: " + moved + "."), "files");
+                    else if (isolated[0] > 0) Notifier.info(c, 9102, "Kira a izolat malware confirmat", "Scanare terminată: " + moved + ". Nu mai ai nimic de făcut.", "files");
+                    FILES.summary = (FILES.cancel ? "Oprită. " : "Gata. ") + s.scanned + " fișiere verificate · " + left + " amenințări · "
+                        + s.warnings + " de urmărit" + (moved.isEmpty() ? "" : " · " + moved) + (s.incomplete > 0 ? " · " + s.incomplete + " analizate parțial" : "")
                         + (s.skipped > 0 ? "\nNeverificate: " + s.skipText() : "");
                     History.add(c, History.SCAN, "Scanare fișiere" + (FILES.cancel ? " (oprită)" : ""), FILES.summary, null);
                 } catch (Throwable t) {

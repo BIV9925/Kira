@@ -21,7 +21,7 @@ import java.util.List;
  * and removes the original. Bytes are XOR-masked so the copy cannot be opened or installed by accident.
  */
 final class Quarantine {
-    static final class Item { String id, name, sha256, reason; long time, size; }
+    static final class Item { String id, name, sha256, reason, verdict; long time, size; }
     private static final byte MASK = (byte) 0x5A;
     private final Context context;
     private final SharedPreferences prefs;
@@ -33,12 +33,20 @@ final class Quarantine {
 
     private File dir() { File d = new File(context.getFilesDir(), "quarantine"); d.mkdirs(); return d; }
 
-    /** @return true if the original was deleted as well. */
-    boolean isolate(Uri source, String name, String sha256, String reason) throws Exception {
+    /** Bigger files are not moved: the copy would fill the phone. */
+    static final long MAX = 2L * 1024 * 1024 * 1024;
+
+    /**
+     * 3.0.0: the copy is written to the storage, read back and compared (size and SHA-256), then the list is saved, and only after
+     * all that the original is deleted. Any problem before = error, nothing deleted.
+     * @return true if the original was deleted as well.
+     */
+    boolean isolate(Uri source, Verdict v) throws Exception {
         synchronized (Quarantine.class) {
-            // 2.9.0: the original could not be deleted last time and was found again: one copy is enough
-            if (!has(name, sha256)) copyIn(source, name, sha256, reason);
+            // 2.9.0: the original could not be deleted last time and was found again: one good copy is enough
+            if (!has(v.target, v.sha256)) copyIn(source, v);
         }
+        allowRestored(v.sha256, false);
         try {
             if ("file".equals(source.getScheme())) return new File(source.getPath()).delete();
             return DocumentsContract.deleteDocument(context.getContentResolver(), source);
@@ -47,25 +55,39 @@ final class Quarantine {
 
     private boolean has(String name, String sha256) {
         if (sha256 == null) return false;
-        for (Item i : list()) if (sha256.equalsIgnoreCase(i.sha256) && String.valueOf(name).equals(i.name) && new File(dir(), i.id + ".q").isFile()) return true;
+        for (Item i : list()) if (sha256.equalsIgnoreCase(i.sha256) && String.valueOf(name).equals(i.name)) {
+            File f = new File(dir(), i.id + ".q");
+            try { if (f.isFile() && sha256.equalsIgnoreCase(SafeCopy.hash(f, MASK))) return true; } catch (Exception ignored) {}
+        }
         return false;
     }
 
-    private void copyIn(Uri source, String name, String sha256, String reason) throws Exception {
+    private void copyIn(Uri source, Verdict v) throws Exception {
         String id = Long.toHexString(System.nanoTime());
         File target = new File(dir(), id + ".q");
-        long size = 0;
-        try (InputStream in = context.getContentResolver().openInputStream(source); OutputStream out = new FileOutputStream(target)) {
-            if (in == null) throw new IllegalStateException("Fișierul nu poate fi deschis");
-            byte[] buf = new byte[65536]; int n;
-            while ((n = in.read(buf)) > 0) { for (int i = 0; i < n; i++) buf[i] ^= MASK; out.write(buf, 0, n); size += n; }
-        } catch (Exception e) { target.delete(); throw e; }     // no half copies left behind
+        SafeCopy.Done done;
+        try (InputStream in = context.getContentResolver().openInputStream(source)) {
+            if (in == null) throw new IllegalStateException("fișierul nu poate fi deschis");
+            done = SafeCopy.store(in, target, MASK, MAX, v.sha256);
+        }
         JSONArray all = load();
         JSONObject o = new JSONObject();
-        o.put("id", id); o.put("name", name); o.put("sha256", sha256); o.put("reason", reason);
-        o.put("time", System.currentTimeMillis()); o.put("size", size);
+        o.put("id", id); o.put("name", v.target); o.put("sha256", done.sha256); o.put("reason", v.reasons.isEmpty() ? v.levelText() : v.reasons.get(0));
+        o.put("time", System.currentTimeMillis()); o.put("size", done.size);
+        o.put("verdict", v.toJson().toString());          // so that a restored file shows again as what it was
         all.put(o);
-        prefs.edit().putString("items", all.toString()).apply();
+        if (!prefs.edit().putString("items", all.toString()).commit()) { target.delete(); throw new IllegalStateException("lista carantinei nu a putut fi salvată"); }
+    }
+
+    /** Files the user restored on purpose: still shown as threats, but not isolated again by themselves. */
+    static boolean wasRestored(Context c, String sha256) {
+        return sha256 != null && c.getApplicationContext().getSharedPreferences("kira_quarantine", Context.MODE_PRIVATE).getStringSet("restored", new java.util.HashSet<String>()).contains(sha256);
+    }
+
+    private void allowRestored(String sha256, boolean on) {
+        if (sha256 == null) return;
+        java.util.Set<String> s = new java.util.HashSet<String>(prefs.getStringSet("restored", new java.util.HashSet<String>()));
+        if (on ? s.add(sha256) : s.remove(sha256)) prefs.edit().putStringSet("restored", s).apply();
     }
 
     List<Item> list() {
@@ -77,6 +99,7 @@ final class Quarantine {
             Item it = new Item();
             it.id = o.optString("id"); it.name = o.optString("name"); it.sha256 = o.optString("sha256");
             it.reason = o.optString("reason"); it.time = o.optLong("time"); it.size = o.optLong("size");
+            it.verdict = o.isNull("verdict") ? null : o.optString("verdict", null);
             out.add(it);
         }
         return out;
@@ -85,24 +108,40 @@ final class Quarantine {
     void delete(String id) { synchronized (Quarantine.class) { deleteItem(id); } }
 
     private void deleteItem(String id) {
-        new File(dir(), id + ".q").delete();
         JSONArray all = load(), keep = new JSONArray();
         for (int i = 0; i < all.length(); i++) {
             JSONObject o = all.optJSONObject(i);
             if (o != null && !id.equals(o.optString("id"))) keep.put(o);
         }
-        prefs.edit().putString("items", keep.toString()).apply();
+        prefs.edit().putString("items", keep.toString()).commit();
+        new File(dir(), id + ".q").delete();
     }
 
-    /** Writes the original bytes back to a location the user picked (ACTION_CREATE_DOCUMENT). */
-    void restoreTo(String id, Uri destination) throws Exception {
-        try (InputStream in = new FileInputStream(new File(dir(), id + ".q"));
-             OutputStream out = context.getContentResolver().openOutputStream(destination)) {
-            if (out == null) throw new IllegalStateException("Destinația nu poate fi scrisă");
-            byte[] buf = new byte[65536]; int n;
-            while ((n = in.read(buf)) > 0) { for (int i = 0; i < n; i++) buf[i] ^= MASK; out.write(buf, 0, n); }
+    /**
+     * Writes the original bytes back to a location the user picked (ACTION_CREATE_DOCUMENT), then reads the new file and compares it.
+     * @return false when the new file could not be checked (some cloud apps): then the copy stays in quarantine too
+     */
+    boolean restoreTo(Item it, Uri destination) throws Exception {
+        File q = new File(dir(), it.id + ".q");
+        if (!q.isFile()) throw new IllegalStateException("copia nu mai există");
+        allowRestored(it.sha256, true);                       // before the file appears: the automatic check sees it at once
+        SafeCopy.Done d;
+        try (android.os.ParcelFileDescriptor p = context.getContentResolver().openFileDescriptor(destination, "w")) {
+            if (p == null) throw new IllegalStateException("destinația nu poate fi scrisă");
+            try (OutputStream out = new FileOutputStream(p.getFileDescriptor())) {
+                d = SafeCopy.unmask(q, MASK, out);
+                try { p.getFileDescriptor().sync(); } catch (java.io.IOException ignored) {}      // not every destination can do this
+            }
         }
-        delete(id);
+        if (it.size > 0 && it.size != d.size) throw new IllegalStateException("copia din carantină e deteriorată");
+        String back;
+        try (InputStream in = context.getContentResolver().openInputStream(destination)) {
+            if (in == null) return false;
+            back = Hashing.sha256(in, null, null, null);
+        } catch (Exception e) { return false; }
+        if (!back.equals(d.sha256)) throw new IllegalStateException("fișierul scris nu este identic cu cel din carantină. Copia a rămas în carantină");
+        delete(it.id);
+        return true;
     }
 
     private JSONArray load() {

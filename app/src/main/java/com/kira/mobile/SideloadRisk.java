@@ -24,6 +24,8 @@ final class SideloadRisk {
         /** Declares everything an SMS app needs, or is the phone's SMS app. */
         boolean smsApp;
         boolean hidden, nestedApk, encryptedPayload;
+        /** 3.0.0: has its own VPN service; carries a proxy for the TON network; can let strangers' traffic through the phone. */
+        boolean vpn, tonProxy, tunnel;
         /** Signed by the real maker. */
         boolean genuine;
     }
@@ -40,7 +42,7 @@ final class SideloadRisk {
         {"o aplicație de bancă", "banca|bancar\\w*|bank|banking|card\\w*|bt ?pay|bcr|brd|ing|cec|raiffeisen|unicredit|revolut|george"},
         {"o aplicație de împrumuturi", "credit\\w*|imprumut\\w*|loan\\w*|cash|ifn"},
         {"o galerie de poze", "foto|poze|poza|galerie|gallery|photos?|album"},
-        {"un player video", "video|player|xxx|18|filme?|movies?|tiktok|youtube|netflix"},
+        {"un player video", "video|player|iptv|tvtap|xxx|18|filme?|movies?|tiktok|youtube|netflix"},
         {"un cititor de documente", "pdf|reader|documente?|factura|facturi|invoice"},
         {"o actualizare", "update\\w*|updater|actualiz\\w*|chrome|flash|browser|play services|google play"},
         {"o aplicație de premii", "premi\\w*|voucher\\w*|bonus|cadou\\w*|castig\\w*|loterie|gift"},
@@ -57,6 +59,9 @@ final class SideloadRisk {
         }
         return null;
     }
+
+    /** Ad blockers, firewalls and well-known security apps really have both a VPN and Accessibility. */
+    private static final Pattern GUARD = Pattern.compile("\\b(?:ad-? ?(?:guard|block\\w*)|\\w*blocker|blokada|blocare (?:de )?reclame|rethink\\w*|netguard|firewall|malwarebytes|bitdefender|kaspersky|eset|avast|norton)\\b");
 
     static List<Finding> judge(Facts f) {
         List<Finding> out = new ArrayList<Finding>();
@@ -103,6 +108,23 @@ final class SideloadRisk {
 
         if (f.accessibility && !f.overlay && !f.smsRead && costume != null)
             out.add(new Finding(true, 45, "Pare " + costume + ", dar cere Accesibilitate: ar putea vedea tot ecranul și apăsa în locul tău. O astfel de aplicație nu are nevoie de asta. Nu porni accesul."));
+
+        // 3.0.0: RemControl (Sept 2026) starts a local VPN so that Play Protect cannot reach the internet while the trojan is installed.
+        // A VPN alone is normal; blockers and parental control also ask for Accessibility, so for them it is only told.
+        // "Super VPN" or "Antivirus" is not enough: trojans call themselves exactly that.
+        boolean guard = "parental".equals(f.type) || GUARD.matcher(MessageEngine.plain(f.label)).find();
+        if (f.vpn && f.accessibility)
+            out.add(guard ? new Finding(false, 20, "Are VPN propriu și cere Accesibilitate. E normal la unele aplicații de blocat reclame sau de control parental; pornește Accesibilitatea doar dacă știi exact de ce o cere.")
+                : new Finding(true, 50, "Are VPN propriu și cere Accesibilitate, dar nu vine dintr-un magazin oficial. Troienii bancari noi (de exemplu RemControl) folosesc VPN-ul ca să blocheze Play Protect, "
+                    + "iar Accesibilitatea ca să apese în locul tău. Nu porni niciunul dintre accesuri."));
+        else if (f.vpn && f.installs && !guard && (costume != null || f.nestedApk || f.encryptedPayload))
+            out.add(new Finding(true, 45, "Are VPN propriu și cere dreptul să instaleze aplicații, " + (costume != null ? "deși pare " + costume : "iar în interior are un fișier ascuns")
+                + ". Așa lucrează instalatorul troianului RemControl: oprește Play Protect prin VPN, apoi aduce virusul."));
+
+        // TrickMo C (May 2026): commands come through the TON network and the phone becomes a passage for the thieves' traffic
+        if (f.accessibility && (f.tonProxy || f.tunnel))
+            out.add(new Finding(true, 55, "Cere Accesibilitate și " + (f.tonProxy ? "are un proxy ascuns pentru rețeaua TON" : "poate folosi telefonul ca punct de trecere pentru traficul altora (tunel)")
+                + ". Așa arată troianul bancar TrickMo: hoții îți controlează ecranul și fac plăți prin conexiunea ta."));
 
         if (f.keyboard && f.internet)
             out.add(new Finding(false, 10, "Tastatură din afara magazinului, cu acces la internet: ar putea trimite ce scrii, inclusiv parole. Folosește-o doar dacă ai încredere în cine a făcut-o."));

@@ -5,22 +5,28 @@
 # severity: malware (confirmed signature), suspicious (needs review), info (weak signal, only counts with context)
 # Literals are matched case-insensitively inside .dex/.so/.js/.html/script content or inside a scanned file.
 # "all" = every literal must appear; "any" = at least one must appear. Empty part = no condition.
+# 3.0.0: "with" = a second, independent group: at least one of these must appear too. One word alone never raises an alarm:
+#   it can be a coincidence inside compressed data, a word list, or a help text (Xiaomi Gallery, Dec 2026).
+# severity "hint": never shown alone; AppScanner uses it only next to another sign of the same kind (a miner's file name).
 EICAR_TEST|malware|Fișier de test antivirus EICAR (inofensiv, folosit pentru verificare)|all=EICAR-STANDARD-ANTIVIRUS-TEST-FILE;;X5O!P%@AP[4\PZX54(P^)7CC)7}$|any=
-MINER_XMRIG|malware|Conține un miner de criptomonede (XMRig) ascuns|all=|any=xmrig;;xmr-stak;;coinhive;;coin-hive;;cryptonight.wasm;;minergate
+MINER_XMRIG|malware|Conține un miner de criptomonede (de tip XMRig)|all=|any=xmrig;;xmr-stak;;coinhive;;coin-hive;;cryptonight.wasm;;minergate|with=stratum+tcp://;;stratum+ssl://;;mining.subscribe;;donate-level;;cryptonight_;;randomx_create;;coinhive.anonymous;;coinhive.user|scope=any
+MINER_WORD|hint|Conține numele unui miner de criptomonede|all=|any=xmrig;;xmr-stak;;coin-hive;;cryptonight.wasm;;minergate|scope=apk
 MINER_STRATUM|malware|Se conectează la un pool de minare criptomonede|all=stratum+tcp://|any=cryptonight;;monero;;randomx;;nicehash
 ROOT_PERSIST|suspicious|Încearcă să obțină root permanent (scrie un binar „su” în sistem)|all=mount -o remount,rw /system|any=chmod 4755 /system/xbin/su;;chmod 6755 /system/xbin/su;;cp /data/local/tmp/su /system|scope=any
 TELEGRAM_C2|suspicious|Trimite date către un bot Telegram (tipic pentru troieni care fură SMS/coduri)|all=api.telegram.org/bot|any=sendmessage;;senddocument;;sendphoto|scope=any
 SMS_INTERCEPT|suspicious|Interceptează și ascunde SMS-uri primite, apoi le retrimite (tipic pentru furt de coduri bancare)|all=abortbroadcast;;android.provider.telephony.sms_received|any=sendtextmessage;;api.telegram.org|scope=apk
 SMS_FORWARD|info|Citește SMS-uri și le poate retrimite|all=sendtextmessage;;content://sms|any=|scope=apk
-DEVICE_LOCKER|suspicious|Poate bloca telefonul sau schimba parola (comportament ransomware)|all=devicepolicymanager;;locknow|any=resetpassword;;setpasswordquality|scope=apk
+DEVICE_LOCKER|info|Poate bloca telefonul sau schimba parola lui (fac asta și aplicațiile care îți găsesc telefonul)|all=devicepolicymanager;;locknow|any=resetpassword;;setpasswordquality|scope=apk
 OVERLAY_INJECT|info|Poate desena ferestre peste alte aplicații (folosit la furt de date bancare)|all=type_application_overlay|any=getrunningappprocesses;;usagestatsmanager;;getforegroundapp|scope=apk
 ACCESSIBILITY_ABUSE|info|Automatizează apăsări pe ecran prin Accesibilitate|all=performglobalaction|any=dispatchgesture;;action_set_text;;performaction|scope=apk
 HIDE_ICON|info|Își poate ascunde iconița din meniul de aplicații|all=setcomponentenabledsetting;;component_enabled_state_disabled|any=|scope=apk
 DYNAMIC_CODE|info|Încarcă cod executabil descărcat sau decriptat la rulare|all=dalvik.system.dexclassloader|any=/cipher;;aes/cbc;;inmemorydexclassloader|scope=apk
-SHELL_DROPPER|suspicious|Script care descarcă și rulează programe|all=|any=wget http;;curl -o /data/local/tmp;;chmod 777 /data/local/tmp|scope=file
+SHELL_DROPPER|suspicious|Script care descarcă și rulează programe|all=|any=wget http;;wget -;;curl http;;curl -|with=/data/local/tmp;;chmod 777 /|scope=file
 ROOT_EXPLOIT_KERNEL|malware|Conține un exploit de root pentru kernel: încearcă să preia controlul total al telefonului (tipic GhostBroker și troienilor cu root)|all=commit_creds;;prepare_kernel_cred|any=selinux_enforcing;;/proc/kallsyms;;init_cred;;addr_limit;;selinux_state|scope=apk
 ROOT_EXPLOIT_CVE|info|Conține referințe la exploit-uri de root cunoscute (breșe CVE folosite pentru a obține root)|all=|any=cve-2026-43499;;cve-2026-43284;;dirtycow;;dirty_cow;;dirtypipe;;dirty_pipe;;cve-2019-2215;;cve-2021-1048;;cve-2022-0847;;cve-2016-5195;;cve-2020-0041;;cve-2023-0266|scope=apk
 ROOT_SELINUX_OFF|suspicious|Încearcă să oprească protecția SELinux a sistemului (pas tipic după un exploit de root)|all=/sys/fs/selinux/enforce|any=setenforce 0;;selinux_enforcing|scope=apk
 ROOT_DEVICE_PROFILES|info|Alege un exploit după modelul telefonului și versiunea kernelului|all=ro.build.fingerprint;;/proc/version|any=kallsyms;;exploit|scope=apk
 SILENT_ACCESSIBILITY|suspicious|Își poate activa singur Accesibilitatea prin comenzi de sistem, fără să te întrebe (GhostBroker face asta după root)|all=settings put secure;;enabled_accessibility_services|any=|scope=apk
 SILENT_ADMIN|suspicious|Își poate da singur drepturi de administrator al dispozitivului prin comenzi de sistem|all=|any=dpm set-active-admin;;dpm set-device-owner|scope=apk
+TUNNEL_TON|hint|Conține un proxy pentru rețeaua TON (adrese .adnl)|all=|any=rldp-http-proxy;;tonutils;;ton-proxy;;tonproxy|with=.adnl;;adnl_;;adnl/|scope=apk
+TUNNEL_SOCKS|hint|Poate folosi telefonul ca punct de trecere pentru traficul altora (server SOCKS5 sau tunel SSH)|all=|any=com/jcraft/jsch;;setportforwardingr;;socks5server;;go-socks5;;remoteportforward|with=socks5;;socksproxy;;ssh-rsa|scope=apk

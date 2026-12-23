@@ -108,7 +108,7 @@ public final class AppScanner {
             v.add(Verdict.Level.INFO, 15, "Pachetul nu poate fi citit de Android (APK corupt sau modificat intenționat).");
             v.incomplete(Verdict.Status.CORRUPT, null);
             v.limited = true;
-            contentScan(apk.getPath(), v, null, false);
+            contentScan(java.util.Collections.singletonList(apk), v, null, null);
             return v;
         }
         if (p.applicationInfo != null) {
@@ -127,6 +127,7 @@ public final class AppScanner {
         boolean[] heuristics = new boolean[1];
         Verdict v = analyzeCore(p, apkPath, installed, heuristics);
         v.kind = "app";
+        v.preinstalled = installed && p.applicationInfo != null && (p.applicationInfo.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
         try { addPrivacy(p, apkPath, installed, v, heuristics[0]); } catch (Throwable ignored) {}
         return v;
     }
@@ -187,6 +188,7 @@ public final class AppScanner {
         String ruleVersion = rules.version() + "/" + yara.size();
         String cached = installed ? cache.get(cacheKey) : null;
         String sha = null; Set<String> ruleIds = new HashSet<String>(); boolean nestedApk = false;
+        java.util.Map<String, String> evidence = new java.util.HashMap<String, String>();   // rule → „word” în file
         boolean[] minerFiles = new boolean[2];   // [0] XMRig/miner executable file inside, [1] miner library inside
         if (cached != null && cached.startsWith(ruleVersion + "|")) {
             String[] parts = cached.split("\\|", -1);
@@ -195,6 +197,7 @@ public final class AppScanner {
             nestedApk = "1".equals(parts[3]);
             v.limited = "1".equals(parts[4]);
             if (parts.length > 5) { minerFiles[0] = parts[5].contains("e"); minerFiles[1] = parts[5].contains("l"); }
+            for (int i = 6; i < parts.length; i++) { int eq = parts[i].indexOf('='); if (eq > 0) evidence.put(parts[i].substring(0, eq), parts[i].substring(eq + 1)); }
         } else if (apkPath != null) {
             File f = new File(apkPath);
             if (f.length() <= MAX_HASH_BYTES) {
@@ -204,14 +207,16 @@ public final class AppScanner {
             // Store apps: signatures only (the store already reviews them). Preinstalled: only the serious rules (below).
             if (!fromStore) {
                 boolean[] nested = new boolean[3];
-                ruleIds = contentScan(apkPath, v, nested, true);
+                ruleIds = contentScan(apkFiles(p, apkPath, installed), v, nested, evidence);
                 nestedApk = nested[0]; minerFiles[0] = nested[1]; minerFiles[1] = nested[2];
             }
             if (installed && !cancelled) {
                 StringBuilder ids = new StringBuilder();
                 for (String id : ruleIds) ids.append(id).append(',');
+                StringBuilder ev = new StringBuilder();
+                for (java.util.Map.Entry<String, String> e : evidence.entrySet()) ev.append('|').append(e.getKey()).append('=').append(e.getValue().replaceAll("[\\p{Cntrl}|]", " "));
                 cache.put(cacheKey, ruleVersion + "|" + (sha == null ? "" : sha) + "|" + ids + "|"
-                    + (nestedApk ? "1" : "0") + "|" + (v.limited ? "1" : "0") + "|" + (minerFiles[0] ? "e" : "") + (minerFiles[1] ? "l" : ""));
+                    + (nestedApk ? "1" : "0") + "|" + (v.limited ? "1" : "0") + "|" + (minerFiles[0] ? "e" : "") + (minerFiles[1] ? "l" : "") + ev);
             }
         }
         v.sha256 = sha;
@@ -224,60 +229,35 @@ public final class AppScanner {
         if (known != null && v.confirmed && apkPath != null && !cancelled) learnPrint(apkPath, known);
 
         // ---- 2. content rules
-        int infoRules = 0, riskyCode = 0;   // riskyCode: without the rules that only repeat "uses Accessibility / windows"
-        List<String> infoText = new ArrayList<String>();
+        PermissionAudit.Input shape = auditInput(p, installed);
         boolean hasLauncherIcon = !installed || hasLauncher(p, true);
         if (!ruleIds.isEmpty()) v.src(Verdict.SRC_RULES);
-        String minerWhat = minerFiles[0] ? "conține programul de minat (executabil de minat Monero sau similar)"
-            : minerFiles[1] ? "conține o bibliotecă de minat (Monero sau similar)" : "conține cod de minat criptomonede";
-        boolean minerDone = false;
-        for (ContentRules.Rule r : ruleObjects(ruleIds)) {
-            boolean miner = r.id.startsWith("MINER");
-            if (miner && minerDone) continue;
-            if (preinstalled) {
-                // Manufacturer apps legitimately contain many "risky" APIs; only serious, specific rules count.
-                if (miner || SERIOUS.contains(r.id))
-                    v.add(Verdict.Level.SUSPICIOUS, 50, r.description + " (în aplicație preinstalată — verifică cu producătorul)");
-                minerDone |= miner;
-                continue;
-            }
-            if (miner) {
-                minerDone = true;
-                // 2.4.0: a miner the user chose (says what it is, has an icon) is not malware; a hidden one is.
-                if (hasLauncherIcon && declaresMining(p, v.target)) {
-                    v.add(Verdict.Level.INFO, 20, "Miner instalat voluntar: aplicația spune deschis că minează criptomonede și " + minerWhat
-                        + ". Nu e malware, dar consumă procesor, baterie și se încălzește telefonul.");
-                    v.category = "Miner instalat voluntar (declarat)";
-                } else if (!hasLauncherIcon) {
-                    v.add(Verdict.Level.MALWARE, 90, "Miner ascuns: " + minerWhat + ", iar aplicația nu are iconiță în meniu (se ascunde).");
-                    v.category = "Miner ascuns, neautorizat";
-                } else {
-                    v.add(Verdict.Level.SUSPICIOUS, 60, "Miner nedeclarat: " + minerWhat + ", deși numele aplicației nu spune că minează. Dacă nu ai instalat-o pentru minat, dezinstaleaz-o.");
-                    v.category = "Miner nedeclarat";
-                }
-                continue;
-            }
-            if ("malware".equals(r.severity)) v.add(Verdict.Level.MALWARE, 90, r.description);
-            // a bot that only sends the app's own alerts: without access to messages or to the screen there is nothing to steal
-            else if ("TELEGRAM_C2".equals(r.id) && !reachesPrivateData(p))
-                v.add(Verdict.Level.INFO, 15, "Trimite mesaje printr-un bot Telegram. Nu cere acces la SMS-uri, contacte, notificări sau ecran, deci poate fi doar o aplicație care îți trimite alerte.");
-            else if ("suspicious".equals(r.severity)) v.add(Verdict.Level.SUSPICIOUS, 35, r.description);
-            else { infoRules++; if (!"ACCESSIBILITY_ABUSE".equals(r.id) && !"OVERLAY_INJECT".equals(r.id)) riskyCode++; infoText.add(r.description); }
+        PackerDetector.Result pack = trustedSource ? null : packing(p, apkPath, installed);
+        AppRules.Facts rf = new AppRules.Facts();
+        rf.preinstalled = preinstalled; rf.hidden = !hasLauncherIcon; rf.declaredMiner = declaresMining(p, v.target);
+        rf.accessibility = shape.hasA11y; rf.notifications = shape.hasNotif;
+        for (String x : shape.requested) {
+            rf.sms |= x.endsWith("_SMS"); rf.contacts |= x.endsWith(".READ_CONTACTS"); rf.calls |= x.endsWith("_CALL_LOG"); rf.mic |= x.endsWith(".RECORD_AUDIO");
+            rf.camera |= x.endsWith("permission.CAMERA"); rf.location |= x.endsWith("_LOCATION"); rf.storage |= x.endsWith("_EXTERNAL_STORAGE") || x.contains(".READ_MEDIA_");
         }
+        rf.minerFile = minerFiles[0]; rf.minerLibrary = minerFiles[1];
+        rf.hiddenCode = pack != null && (pack.payload != null || pack.codeHidden());
+        List<AppRules.Hit> hits = new ArrayList<AppRules.Hit>();
+        for (ContentRules.Rule r : ruleObjects(ruleIds)) hits.add(new AppRules.Hit(r.id, r.severity, r.description, evidence.get(r.id), false));
         for (YaraLite.Rule y : yaraObjects(ruleIds)) {
-            String text = y.description + " (regula YARA " + y.name + ")";
-            if (preinstalled) { if ("malware".equals(y.severity)) v.add(Verdict.Level.SUSPICIOUS, 50, text + " (în aplicație preinstalată)"); continue; }
-            if ("malware".equals(y.severity)) v.add(Verdict.Level.MALWARE, 90, text);
-            else if ("suspicious".equals(y.severity)) v.add(Verdict.Level.SUSPICIOUS, 35, text);
-            else { infoRules++; riskyCode++; infoText.add(y.description); }
+            hits.add(new AppRules.Hit(y.name, y.severity, y.description + ("info".equals(y.severity) ? "" : " (regula YARA " + y.name + ")"), "", true));
             v.src(ContentAnalyzer.SRC_YARA);
         }
+        AppRules.Result code = AppRules.judge(hits, rf);
+        for (AppRules.Line l : code.lines) v.add(l.level, l.points, l.text);
+        if (code.category != null) v.category = code.category;
 
         // ---- 3. behaviour heuristics: only for apps from outside official stores
         if (trustedSource) {
             if (installed && fromStore) versionChanges(p, v, ruleIds, false, true);
             v.capabilities = (fromStore ? "Instalată dintr-un magazin oficial: verificată după semnături (hash, certificat, pachet)."
                 : "Aplicație preinstalată de producător: verificată după semnături și reguli grave (mineri, interceptare SMS, root, exfiltrare).")
+                + (code.notes.isEmpty() ? "" : "\n\nDe știut: " + join(code.notes))
                 + "\n\n" + permissionReport(p, installed);
             finish(v);
             return v;
@@ -316,7 +296,6 @@ public final class AppScanner {
         else if (!installed && otherKeyThanInstalled(p, certs))
             v.add(Verdict.Level.INFO, 20, "Are același nume tehnic ca aplicația deja instalată, dar e semnată de altcineva. Nu e o actualizare a ei: ia actualizările doar din locul de unde ai instalat aplicația.");
 
-        PackerDetector.Result pack = packing(p, apkPath, installed);
         boolean codeHidden = pack != null && (pack.codeHidden() || pack.tampered != null || pack.disguised != null);
         if (pack != null) for (PackerDetector.Line l : PackerDetector.lines(pack, accessibility || smsRead || notifListener || deviceAdmin || installs))
             v.add(l.suspicious ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO, l.points, l.text);
@@ -355,9 +334,8 @@ public final class AppScanner {
 
         // 2.4.0: a sensitive permission is not proof of malware. A combination counts as "Suspect" only together with
         // another independent sign (hidden icon, administrator rights, installs apps, risky code); alone it is "Atenție".
-        boolean codeSign = riskyCode > 0 || ruleIds.contains("TELEGRAM_C2") || ruleIds.contains("SMS_INTERCEPT");
+        boolean codeSign = code.codeSign() || ruleIds.contains("TELEGRAM_C2") || ruleIds.contains("SMS_INTERCEPT");
         boolean extra = hidden || deviceAdmin || installs || notifListener || codeSign;
-        PermissionAudit.Input shape = auditInput(p, installed);
         PermissionAudit.Report guess = permissionAudit(context).audit(shape);
         String typeByName = guess.type != null && "nume".equals(guess.typeSource) ? guess.type.id : null;
         // an automation or screen reader app lives from exactly these rights; it stays "Atenție" unless it hides or its code intercepts messages
@@ -399,6 +377,7 @@ public final class AppScanner {
             f.smsApp = defaultSms || hasReceiver(p, "android.permission.BROADCAST_SMS") && (hasReceiver(p, "android.permission.BROADCAST_WAP_PUSH") || !f.internet);
             f.hidden = hidden; f.nestedApk = nestedApk; f.encryptedPayload = pack != null && pack.payload != null;
             f.genuine = who.kind == KnownApps.Kind.GENUINE;
+            f.vpn = shape.vpn; f.tonProxy = ruleIds.contains("TUNNEL_TON"); f.tunnel = ruleIds.contains("TUNNEL_SOCKS");
             for (SideloadRisk.Finding x : SideloadRisk.judge(f)) v.add(x.suspicious ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO, x.points, x.text);
         }
         if (sideloaded && target > 0 && target < 23)
@@ -425,9 +404,12 @@ public final class AppScanner {
         }
         if (nestedApk && sideloaded && !installs)
             v.add(Verdict.Level.INFO, 10, "Conține o altă aplicație (APK) ascunsă în interior.");
-        if (infoRules > 0) {
-            if (sideloaded && infoRules >= 2 && riskyCode > 0 && !helper) v.add(Verdict.Level.SUSPICIOUS, 15 + 5 * infoRules, "Cod cu mai multe comportamente riscante: " + join(infoText));
-            else for (String t : infoText) v.add(Verdict.Level.INFO, 3, t);
+        if (!code.info.isEmpty()) {
+            // 3.0.0: two different kinds of risky code AND access worth stealing; many honest apps have one of them
+            boolean reach = accessibility || smsRead || notifListener || deviceAdmin || hidden || installs && rf.hiddenCode;
+            if (sideloaded && !helper && reach && !code.risky.isEmpty() && code.topics.size() >= 2)
+                v.add(Verdict.Level.SUSPICIOUS, 15 + 5 * code.info.size(), "Cod cu mai multe comportamente riscante: " + join(code.info));
+            else for (String t : code.info) v.add(Verdict.Level.INFO, 3, t);
         }
         if (debugSigned) caps.add("semnată cu cheie de dezvoltare (normal pentru aplicațiile compilate de tine)");
         if (!caps.isEmpty()) v.capabilities = "Acces sensibil: " + join(caps) + ". Sursă: " + src + ".";
@@ -504,9 +486,7 @@ public final class AppScanner {
         String key = installed ? "pk1:" + p.packageName + "@" + p.lastUpdateTime : null;
         PackerDetector.Result r = key == null ? null : PackerDetector.Result.decode(cache.get(key));
         if (r != null) return r;
-        List<File> apks = new ArrayList<File>();
-        apks.add(new File(apkPath));
-        if (installed && p.applicationInfo != null && p.applicationInfo.splitSourceDirs != null) for (String s : p.applicationInfo.splitSourceDirs) apks.add(new File(s));
+        List<File> apks = apkFiles(p, apkPath, installed);
         Set<String> comps = new HashSet<String>();
         if (p.activities != null) for (ActivityInfo a : p.activities) comps.add(a.targetActivity != null ? a.targetActivity : a.name);
         if (p.receivers != null) for (ActivityInfo a : p.receivers) comps.add(a.name);
@@ -592,8 +572,7 @@ public final class AppScanner {
         return out;
     }
 
-    private static final int ENGINE = 7;
-    private static final Set<String> SERIOUS = new HashSet<String>(Arrays.asList("SMS_INTERCEPT", "ROOT_PERSIST", "TELEGRAM_C2", "ROOT_EXPLOIT_KERNEL"));
+    private static final int ENGINE = 8;
 
     /** A miner that says what it is (name / package) and has an icon is a choice of the user, not a hidden infection. */
     private static boolean declaresMining(PackageInfo p, String label) {
@@ -640,37 +619,56 @@ public final class AppScanner {
     private static String rt(String s) { return s; }   // not a compile-time constant: javac cannot glue the pieces together
     private static String join(String sep, String... p) { StringBuilder b = new StringBuilder(); for (String x : p) { if (b.length() > 0) b.append(sep); b.append(x); } return b.toString(); }
 
-    /** Feeds dex / native / script entries of the archive to the rule engine. */
-    private Set<String> contentScan(String apkPath, Verdict v, boolean[] nestedApk, boolean archiveOnly) {
+    /** The APK and, for an installed app, its other parts (split APKs): since 3.0.0 all of them are read. */
+    private static List<File> apkFiles(PackageInfo p, String apkPath, boolean installed) {
+        List<File> l = new ArrayList<File>();
+        if (apkPath != null) l.add(new File(apkPath));
+        if (installed && p.applicationInfo != null && p.applicationInfo.splitSourceDirs != null) for (String s : p.applicationInfo.splitSourceDirs) if (s != null) l.add(new File(s));
+        return l;
+    }
+
+    /** Feeds the compiled code of all the APK parts to the rule engine, Java code first: native libraries can be huge. */
+    private Set<String> contentScan(List<File> apks, Verdict v, boolean[] nestedApk, java.util.Map<String, String> evidence) {
         Set<String> ids = new HashSet<String>();
         ContentRules.Matcher m = rules.newMatcher();
         YaraLite.Scanner ys = yara.newScanner();
         long fed = 0;
         long budget = MAX_CONTENT_BYTES;
-        try (ZipFile zip = new ZipFile(apkPath)) {
-            Enumeration<? extends ZipEntry> en = zip.entries();
-            while (en.hasMoreElements() && budget > 0) {
-                ZipEntry e = en.nextElement();
-                String n = e.getName().toLowerCase(Locale.ROOT);
-                if (nestedApk != null && (n.endsWith(".apk") || n.endsWith(".jar") && n.startsWith("assets/"))) nestedApk[0] = true;
-                String base = n.substring(n.lastIndexOf('/') + 1);
-                if (nestedApk != null && nestedApk.length > 2 && MINER_FILE.matcher(base).matches()) {
-                    if (base.endsWith(".so") || base.contains(".so.")) nestedApk[2] = true; else nestedApk[1] = true;
+        Set<File> raw = new HashSet<File>();
+        for (int round = 0; round < 2; round++) for (File apk : apks) {
+            if (cancelled || budget <= 0) break;
+            if (raw.contains(apk)) continue;
+            String part = apks.size() > 1 && apk != apks.get(0) ? apk.getName() + " › " : "";
+            try (ZipFile zip = new ZipFile(apk)) {
+                Enumeration<? extends ZipEntry> en = zip.entries();
+                while (en.hasMoreElements() && budget > 0) {
+                    ZipEntry e = en.nextElement();
+                    String n = e.getName().toLowerCase(Locale.ROOT);
+                    if (round == 0 && nestedApk != null) {
+                        if (n.endsWith(".apk") || n.endsWith(".jar") && n.startsWith("assets/")) nestedApk[0] = true;
+                        String base = n.substring(n.lastIndexOf('/') + 1);
+                        if (MINER_FILE.matcher(base).matches()) {
+                            if (base.endsWith(".so") || base.contains(".so.")) nestedApk[2] = true;
+                            else if (base.indexOf('.') < 0 || base.matches(".*\\.(?:elf|bin|exe|arm\\w*|aarch64|x86\\w*|wasm)")) nestedApk[1] = true;   // a picture named "t-rex.png" is not a program
+                        }
+                    }
+                    // Only compiled code: web assets inside apps (help pages, blocklists, login forms) are not evidence.
+                    if (!n.endsWith(round == 0 ? ".dex" : ".so")) continue;
+                    if (cancelled) break;
+                    m.source(part + e.getName());
+                    try (InputStream in = zip.getInputStream(e)) { long k = StreamFeeder.feed(m, ys, in, budget, cancelCheck); budget -= k; fed += k; }
                 }
-                // Only compiled code: web assets inside apps (help pages, blocklists, login forms) are not evidence.
-                if (!(n.endsWith(".dex") || n.endsWith(".so"))) continue;
-                if (cancelled) break;
-                try (InputStream in = zip.getInputStream(e)) { long k = StreamFeeder.feed(m, ys, in, budget, cancelCheck); budget -= k; fed += k; }
-            }
-            if (budget <= 0) v.limited = true;
-        } catch (Exception e) {
-            v.limited = true;
-            if (!archiveOnly) {
-                try (InputStream in = new FileInputStream(apkPath)) { fed += StreamFeeder.feed(m, ys, in, MAX_CONTENT_BYTES, cancelCheck); }
+            } catch (Exception e) {
+                // damaged on purpose or not: what can still be read is checked byte by byte, and the result says that it is not complete
+                v.limited = true;
+                if (cancelled || budget <= 0 || !raw.add(apk)) continue;
+                m.source(apk.getName());
+                try (InputStream in = new java.io.FileInputStream(apk)) { long k = StreamFeeder.feed(m, ys, in, budget, cancelCheck); budget -= k; fed += k; }
                 catch (Exception ignored) {}
             }
         }
-        for (ContentRules.Rule r : m.matches()) if (!"file".equals(r.scope)) ids.add(r.id);
+        if (budget <= 0) v.limited = true;
+        for (ContentRules.Rule r : m.matches()) if (!"file".equals(r.scope)) { ids.add(r.id); if (evidence != null) evidence.put(r.id, m.evidence(r)); }
         for (YaraLite.Rule y : ys.matches(fed, new byte[0], 0)) if (!"file".equals(y.scope)) ids.add("Y:" + y.name);
         return ids;
     }
@@ -715,14 +713,10 @@ public final class AppScanner {
      * A sensitive permission alone is NOT proof of malware (e.g. a health app reading SMS for two-factor codes).
      */
     String permissionReport(PackageInfo p, boolean installed) {
+        PermissionAudit.Input real = auditInput(p, installed);   // 3.0.0: the switches as they are now, special access included
         StringBuilder b = new StringBuilder("Permisiuni sensibile (o permisiune singură NU înseamnă că aplicația e periculoasă):");
         int n = 0;
-        Set<String> granted = new HashSet<String>(), requested = new HashSet<String>();
-        if (p.requestedPermissions != null) for (int i = 0; i < p.requestedPermissions.length; i++) {
-            requested.add(p.requestedPermissions[i]);
-            if (p.requestedPermissionsFlags != null && i < p.requestedPermissionsFlags.length
-                && (p.requestedPermissionsFlags[i] & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0) granted.add(p.requestedPermissions[i]);
-        }
+        Set<String> granted = real.granted, requested = real.requested;
         for (String[] x : PERMS) {
             if (!requested.contains(x[0])) continue;
             n++;
@@ -767,14 +761,6 @@ public final class AppScanner {
         if (ids.isEmpty()) return out;
         for (ContentRules.Rule r : rules.all()) if (ids.contains(r.id)) out.add(r);
         return out;
-    }
-
-    /** Messages, contacts, notifications, the screen, the microphone: something worth sending to a stranger. */
-    private boolean reachesPrivateData(PackageInfo p) {
-        if (hasService(p, Manifest.permission.BIND_ACCESSIBILITY_SERVICE) || hasService(p, Manifest.permission.BIND_NOTIFICATION_LISTENER_SERVICE)) return true;
-        if (p.requestedPermissions != null) for (String x : p.requestedPermissions)
-            if (x.endsWith("_SMS") || x.endsWith(".READ_CONTACTS") || x.endsWith("_CALL_LOG") || x.endsWith(".RECORD_AUDIO") || x.endsWith("_LOCATION") || x.endsWith("_EXTERNAL_STORAGE") || x.contains(".READ_MEDIA_")) return true;
-        return false;
     }
 
     private boolean hasService(PackageInfo p, String permission) {
@@ -909,12 +895,15 @@ public final class AppScanner {
         PermissionAudit.Input in = new PermissionAudit.Input();
         in.packageName = p.packageName;
         in.installed = installed;
+        in.sdk = Build.VERSION.SDK_INT;
         ApplicationInfo ai = p.applicationInfo;
         try { if (ai != null) in.label = String.valueOf(ai.loadLabel(pm)); } catch (Exception ignored) {}
         if (ai != null) in.category = ai.category;
         if (p.requestedPermissions != null) for (int i = 0; i < p.requestedPermissions.length; i++) {
             String perm = p.requestedPermissions[i];
             in.requested.add(perm);
+            if (perm.startsWith("android.permission.") && PermissionAudit.perm(perm) != null) try { pm.getPermissionInfo(perm, 0); }
+                catch (PackageManager.NameNotFoundException e) { in.unknown.add(perm); } catch (RuntimeException ignored) {}
             boolean g = p.requestedPermissionsFlags != null && i < p.requestedPermissionsFlags.length
                 && (p.requestedPermissionsFlags[i] & PackageInfo.REQUESTED_PERMISSION_GRANTED) != 0;
             String op = APP_OPS.get(perm);
@@ -968,7 +957,7 @@ public final class AppScanner {
     /** Trackers in the app's code; cached per app version (reading the code of a big app takes a few seconds). */
     TrackerDetector.Result trackers(PackageInfo p, String apkPath, boolean installed) {
         TrackerDetector td = trackerDetector(context);
-        String key = installed ? "trk2:" + p.packageName + "@" + p.lastUpdateTime + "/" + td.size() : null;
+        String key = installed ? "trk3:" + p.packageName + "@" + p.lastUpdateTime + "/" + td.size() : null;
         String cached = key == null ? null : cache.get(key);
         if (cached != null) {
             TrackerDetector.Result r = new TrackerDetector.Result();
@@ -987,7 +976,7 @@ public final class AppScanner {
             return r;
         }
         if (apkPath == null) return null;
-        TrackerDetector.Result r = td.scanApk(new File(apkPath));
+        TrackerDetector.Result r = td.scanApks(apkFiles(p, apkPath, installed));
         if (key != null && !cancelled) {
             StringBuilder b = new StringBuilder();
             b.append(r.limited ? "1" : "0").append('|').append(r.dexFiles).append('|').append(r.classes);
@@ -1009,7 +998,9 @@ public final class AppScanner {
         for (PermissionAudit.Row r : rep.rows) {
             boolean on = r.granted || r.active;
             int tone = r.unusual != null ? 2 : on && r.perm.sensitivity >= 3 ? 1 : 0;
-            v.items.add(new Verdict.Item(r.perm.icon, r.perm.name, (r.unusual != null ? "⚠ " : "") + r.state, r.explanation(), tone, on));
+            Verdict.Item it = new Verdict.Item(r.perm.icon, r.perm.name, (r.unusual != null ? "⚠ " : "") + r.state, r.explanation(), tone, on);
+            it.section = PermissionAudit.access(r.perm);
+            v.items.add(it);
         }
         for (PermissionAudit.Line l : PermissionAudit.privacyLines(rep, tr)) v.notes.add(new Verdict.Item(l.icon, l.text, "", l.detail, l.tone, false));
         if (tr != null) {   // 2.8.0: which companies and countries
@@ -1123,7 +1114,8 @@ public final class AppScanner {
         b.append("\n## Urmăritori în cod (reclame, analiză)\n");
         if (tr == null) b.append("Nu s-a verificat în scanarea completă. Deschide aplicația din „Analizează o aplicație anume” sau apasă Raport Pro.\n");
         else {
-            if (tr.found.isEmpty()) b.append("Nu am găsit niciunul din cei ").append(trackerDetector(context).size()).append(" urmăritori cunoscuți de Kira.\n");
+            if (tr.dexFiles == 0) b.append("Nu am putut citi codul aplicației, deci nu știu dacă are urmăritori. La aplicațiile preinstalate, Android ține uneori codul în alt loc, unde Kira nu ajunge.\n");
+            else if (tr.found.isEmpty()) b.append("Nu am găsit niciunul din cei ").append(trackerDetector(context).size()).append(" urmăritori cunoscuți de Kira.\n");
             for (TrackerDetector.Tracker t : tr.found)
                 b.append("• ").append(t.name).append(" — ").append(t.category).append(": ").append(TrackerDetector.explain(t.category))
                     .append("\n   găsit în cod: ").append(tr.evidence.get(t.name)).append('\n');

@@ -76,7 +76,8 @@ final class Pages {
                 "„Suspect” înseamnă mai multe semne rele împreună. „Malware confirmat” înseamnă potrivire exactă cu un virus cunoscut.",
                 "La aplicații, „Am încredere în ea” o ignoră cât timp semnătura ei rămâne aceeași.",
                 "Raport Pro este gratuit și conține toate detaliile tehnice.");
-            case "perms": return t("Permisiuni", "Cele permise sunt primele. Apasă pe una ca să vezi la ce folosește.", "Le poți retrage din setările Android.");
+            case "perms": return t("Permisiuni", "Cele permise sunt primele. Apasă pe una ca să vezi la ce folosește.", "„Permisiuni obișnuite” sunt cele din pagina aplicației în Android. „Acces special” se dă din alte ecrane, scrise la fiecare.",
+                "„La ce i-ar folosi, probabil” este o presupunere după felul permisiunii, nu ceva văzut în aplicație. Le poți retrage din setările Android.");
             case "proreport": case "pro": return t("Kira Pro", "Este gratuit, ca toată aplicația. Arată detaliile tehnice peste tot: permisiuni față de tipul aplicației, urmăritori, rețea, scorul modelului AI, amprente și certificat.",
                 "Accesul la datele de utilizare spune cât a trimis fiecare aplicație. Kira citește doar numerele pe care Android le ține oricum. Merge și cu NordVPN pornit.",
                 "Jurnalul de domenii merge doar cu filtrul web Kira pornit, pe Android 10 sau mai nou, și se păstrează 7 zile, doar pe telefon.");
@@ -84,6 +85,12 @@ final class Pages {
                 NetworkUsage.hasAccess(a) ? "Arată și câte date a trimis fiecare aplicație." : "Cu accesul la datele de utilizare (Setări › Kira Pro) arată și cât trimite fiecare aplicație.");
             case "system": return t("Ce caută Kira aici?", "Programe periculoase puse din fabrică, de exemplu Keenadu sau Triada: aplicațiile preinstalate, bibliotecile de sistem și serverele lor de comandă. Plus starea telefonului: actualizări, bootloader, root.",
                 "Nu are nevoie de root. Kira nu le poate șterge din sistem, dar îți arată pașii pentru dezactivare.");
+            case "access": return t("Ce este Accesibilitatea?", "Un acces pentru persoanele cu dizabilități: aplicația vede tot ce e pe ecran și poate apăsa în locul tău. Aproape toți troienii bancari îl cer.",
+                "Accesul la notificări lasă aplicația să citească mesajele și codurile primite.", "Normal: cititoare de ecran, administratoare de parole, aplicații pentru ceas. Dacă nu știi de ce o aplicație are accesul, oprește-l.");
+            case "certs": return t("Ce este un certificat adăugat?", "Certificatele spun telefonului ce site-uri criptate sunt adevărate. Cel care pune un certificat al lui poate, din rețea sau printr-un VPN, să citească ce scrii în browser și în unele aplicații.",
+                "Normal: telefon de serviciu sau de școală, blocare de reclame (AdGuard), aplicații pentru programatori.", "Majoritatea aplicațiilor de bancă nu acceptă astfel de certificate, dar browserul le acceptă.");
+            case "help": return t("De unde sunt pașii?", "Sunt pașii recomandați de obicei de bănci și de DNSC, scriși pe scurt. Pagina e în telefon și merge fără internet.",
+                "Kira nu sună și nu trimite nimic. Butoanele deschid doar setările sau pregătesc numărul 1911 în aplicația Telefon.");
             case "files": return t("Fișiere", "Kira citește fișierele doar pe telefon. Pentru Download și toată memoria, Android cere „Acces la toate fișierele”.",
                 "Fișierele noi din descărcări, WhatsApp și Telegram sunt verificate singure, dacă protecția automată e pornită.");
             case "usb": case "usbreport": return t("Stickuri și carduri", "Când conectezi un stick sau un card, Kira îl verifică. Doar citește, nu schimbă nimic pe el.",
@@ -92,6 +99,7 @@ final class Pages {
                 "Stickurile NTFS de obicei nu pot fi citite de Android. Kira nu poate împiedica alte aplicații să deschidă fișierele înainte de final. Dacă scoți stickul prea devreme, raportul e parțial.");
             case "quar": case "quarfile": return t("Carantină", "Fișierele de aici sunt izolate în spațiul privat al Kirei. Nu pot fi deschise sau instalate.", "Restaurează doar dacă ești sigur că fișierul e bun.");
             case "links": case "how": return t("Verificare din alte aplicații", "1. Ține apăsat pe mesaj și selectează textul.", "2. Alege „Verifică cu Kira”, uneori sub cele trei puncte. Merge și „Distribuie”, apoi Kira.",
+                "Cod QR: fă-i o captură de ecran sau o poză, apoi alege „Verifică un cod QR dintr-o poză” ori trimite poza prin „Distribuie”. Kira citește codul doar în memorie: nu salvează poza sau linkul și nu deschide ori descarcă nimic din el. Doar îți arată ce conține.",
                 "Mesajul nu este salvat. Kira nu îți citește singură SMS-urile: dacă ar cere acces la ele, Play Protect ar putea bloca instalarea aplicației.");
             case "linkres": return t("Rezultat", "Kira nu poate dovedi că un mesaj e sigur. Spune doar ce semne a găsit.", "Apasă pe un rezultat pentru detalii.");
             case "prot": return t("Protecție automată", "Totul rulează pe telefon, în fundal. Android cere o notificare mică permanentă cât timp e pornită.",
@@ -146,6 +154,9 @@ final class Pages {
             case "proreport": return proReport((String[]) arg);
             case "track": return track();
             case "system": return system();
+            case "access": return access();
+            case "certs": return certs();
+            case "help": return help();
             case "files": return files();
             case "usb": return usb();
             case "usbreport": return usbReport((String) arg);
@@ -274,7 +285,7 @@ final class Pages {
         add(ui.label("Pe scurt"));
         int health = HealthScore.compute(a).score;
         add(ui.group(nav(R.drawable.ic_k_heart, "Sănătate", "health").value(String.valueOf(health), Ui.scoreColor(health)),
-            privacyRow(), nav(R.drawable.ic_k_clock, "Istoric", "hist")));
+            privacyRow(), nav(R.drawable.ic_k_clock, "Istoric", "hist"), nav(R.drawable.ic_k_warn, "Am fost păcălit, ce fac?", "help")));
     }
 
     private Ui.Row privacyRow() {
@@ -291,6 +302,8 @@ final class Pages {
         if (na > 0) l.add(ui.row(num(na, "aplicație", "aplicații") + " de urmărit").icon(R.drawable.ic_k_warn, Ui.AMBER).open(() -> a.show("apps")));
         if (nf > 0) l.add(ui.row(num(nf, "fișier", "fișiere") + " de urmărit").icon(R.drawable.ic_k_file, Ui.AMBER).open(() -> a.show("files")));
         if (ns > 0) l.add(nav(R.drawable.ic_k_phone, "Sistemul telefonului: de urmărit", "system").icon(R.drawable.ic_k_phone, Ui.AMBER));
+        int cas = PhoneCheck.strange(a);
+        if (cas > 0) l.add(nav(R.drawable.ic_k_lock, cas == 1 ? "Un certificat necunoscut în telefon" : num(cas, "certificat necunoscut", "certificate necunoscute") + " în telefon", "certs").sub("Poate permite citirea traficului").icon(R.drawable.ic_k_lock, Ui.AMBER));
         long db = dbTime();
         if (db > 0 && System.currentTimeMillis() - db > 30L * 24 * 3600 * 1000) l.add(ui.row("Semnăturile sunt vechi").icon(R.drawable.ic_k_down, Ui.AMBER).open(go("sig")));
         // with another VPN on (NordVPN…) Android cannot run Kira's filter too: no point in asking for it
@@ -330,6 +343,9 @@ final class Pages {
             ui.tile(R.drawable.ic_nav_apps, "Aplicații", bad > 0 ? num(bad, "amenințare", "amenințări") : na == 0 ? "Nimic de urmărit" : na + " de urmărit", bad > 0 ? Ui.RED : na == 0 ? Ui.GREEN : Ui.AMBER, () -> a.show("apps")));
         tiles(ui.tile(R.drawable.ic_k_shield, "Protecție automată", guard ? "Pornită" : "Oprită", guard ? Ui.GREEN : Ui.AMBER, go("prot")),
             ui.tile(R.drawable.ic_k_clock, "Istoric", hist.isEmpty() ? "Nimic încă" : "Ultima: " + when(hist.get(0).time), Ui.MUTED, go("hist")));
+        int cas = PhoneCheck.strange(a);
+        add(ui.group(cas == 0 ? null : nav(R.drawable.ic_k_lock, cas == 1 ? "Un certificat necunoscut în telefon" : num(cas, "certificat necunoscut", "certificate necunoscute") + " în telefon", "certs").icon(R.drawable.ic_k_lock, Ui.AMBER),
+            nav(R.drawable.ic_k_warn, "Am fost păcălit, ce fac?", "help")));
     }
 
     private void tiles(View l, View r) {
@@ -355,6 +371,7 @@ final class Pages {
             if (l.startsWith("filtrul web")) r.open(go("filter"));
             else if (l.contains("semnături")) r.open(go("sig"));
             else if (l.contains("scanare")) r.open(() -> a.show("apps"));
+            else if (l.contains("certificat")) r.open(go("certs"));
             else if (l.contains("ameninț") || l.contains("suspect")) r.open(() -> a.open("list", new Listing("Amenințări", only(FindingsStore.threats(a), true))));
             else if (l.contains("de urmărit")) r.open(() -> a.open("list", new Listing("De urmărit", only(FindingsStore.all(a), false))));
             else r.open(go("system"));
@@ -461,7 +478,15 @@ final class Pages {
 
     private static String pkg(Verdict v) { return v.detail == null ? "" : v.detail.split(" ")[0]; }
 
+    private static String key(Verdict v) { return v.uri != null ? v.uri : v.target + "|" + v.detail; }
+
     private String listing(Listing l) {
+        // 3.0.0: what was isolated, deleted or uninstalled since the list was opened is no longer on it
+        Set<String> now = new HashSet<String>();
+        for (Verdict v : FindingsStore.all(a)) now.add(key(v));
+        for (ScanEngine.Job j : new ScanEngine.Job[]{ScanEngine.APPS, ScanEngine.FILES, ScanEngine.USB}) for (Verdict v : j.snapshot()) now.add(key(v));
+        for (UsbReports.Report r : UsbReports.list(a)) for (Verdict v : r.findings) now.add(key(v));
+        for (int i = l.list.size() - 1; i >= 0; i--) if (!now.contains(key(l.list.get(i)))) l.list.remove(i);
         List<Ui.Row> rows = new ArrayList<Ui.Row>();
         for (int i = 0; i < l.list.size() && i < listLimit; i++) rows.add(finding(l.list.get(i)));
         if (rows.isEmpty()) add(ui.state("Nimic de afișat", Ui.GREEN, null)); else add(ui.group(rows));
@@ -621,12 +646,81 @@ final class Pages {
         else add(ui.state(!bad.isEmpty() ? num(bad.size(), "problemă găsită", "probleme găsite") : watch.isEmpty() ? "Nicio problemă găsită" : "De urmărit", !bad.isEmpty() ? Ui.RED : watch.isEmpty() ? Ui.GREEN : Ui.AMBER,
             "Ultima verificare: " + when(at) + " · scor " + score + " din 100"));
         primary("Verifică sistemul", a::runSystemCheck);
+        List<PhoneCheck.Holder> holders = PhoneCheck.holders(a);
+        int own = 0; for (PhoneCheck.Holder x : holders) if (!x.system && x.a11y) own++;
+        int cas = PhoneCheck.strange(a);
+        add(ui.group(nav(R.drawable.ic_k_eye, "Cine are Accesibilitate?", "access").sub(own == 0 ? "Nicio aplicație instalată de tine" : num(own, "aplicație instalată", "aplicații instalate") + " de tine", own == 0 ? Ui.MUTED : Ui.AMBER),
+            nav(R.drawable.ic_k_lock, "Certificate adăugate în telefon", "certs").sub(cas == 0 ? "Niciunul necunoscut" : num(cas, "necunoscut", "necunoscute"), cas == 0 ? Ui.MUTED : Ui.AMBER)));
         List<Verdict> all = new ArrayList<Verdict>(bad); all.addAll(watch);
         findings("Ce am găsit", all, 20);
         if (a.systemResult != null) add(ui.group(ui.row("Raportul verificării").sub(num(a.systemResult.checkedApps, "aplicație", "aplicații") + " · " + num(a.systemResult.checkedLibs, "fișier de sistem", "fișiere de sistem"))
             .icon(R.drawable.ic_k_file).open(() -> a.open("verdict", new MainActivity.Target(a.systemResult.device, null, null)))));
         return "Sistemul telefonului";
     }
+
+    // ------------------------------------------------------------------ 3.0.0: Accessibility, certificates, first help
+
+    private String access() {
+        List<PhoneCheck.Holder> l = PhoneCheck.holders(a);
+        for (int s = 0; s < 2; s++) {
+            List<Ui.Row> rows = new ArrayList<Ui.Row>();
+            for (PhoneCheck.Holder h : l) if (h.system == (s == 1)) rows.add(ui.row(h.label).app(icon(h.pkg), s == 0 && h.a11y)
+                .sub(h.a11y && h.notif ? "Accesibilitate și notificări" : h.a11y ? "Accesibilitate: vede ecranul și poate apăsa" : "Citește notificările", s == 0 && h.a11y ? Ui.AMBER : Ui.MUTED).open(() -> a.openApp(null, h.pkg, h.label)));
+            if (s == 0) add(ui.state(rows.isEmpty() ? "Nicio aplicație instalată de tine" : num(rows.size(), "aplicație", "aplicații") + " cu acces mare", rows.isEmpty() ? Ui.GREEN : Ui.TEXT,
+                rows.isEmpty() ? "Nicio aplicație pusă de tine nu vede ecranul și nu citește notificările." : "Păstrează accesul doar la cele pe care le cunoști și le folosești."));
+            if (rows.isEmpty()) continue;
+            add(ui.label(s == 0 ? "Instalate de tine" : "Venite cu telefonul"));
+            add(ui.group(rows));
+        }
+        second("Deschide setările de Accesibilitate", () -> a.settings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        second("Deschide accesul la notificări", () -> a.settings(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+        return "Cine are Accesibilitate?";
+    }
+
+    private String certs() {
+        List<PhoneCheck.Cert> l = PhoneCheck.certs(a);
+        int strange = 0; for (PhoneCheck.Cert c : l) if (!c.known) strange++;
+        add(ui.state(l.isEmpty() ? "Niciun certificat adăugat" : strange == 0 ? "Le cunoști pe toate" : num(strange, "certificat necunoscut", "certificate necunoscute"), strange == 0 ? Ui.GREEN : Ui.AMBER,
+            l.isEmpty() ? "Telefonul are doar certificatele venite cu Android." : strange == 0 ? "Kira te anunță dacă apare altul." : "Dacă nu l-ai pus tu, firma sau școala ta, șterge-l."));
+        for (final PhoneCheck.Cert c : l) {
+            add(ui.group(ui.row(c.name).sub(c.known ? "Marcat de tine ca știut" : "Necunoscut", c.known ? Ui.MUTED : Ui.AMBER).icon(R.drawable.ic_k_lock, c.known ? Ui.ICON : Ui.AMBER)
+                .detail((c.org == null ? "" : "Firma scrisă în el: " + c.org + " (oricine poate scrie orice nume)\n") + "Valabil până la: " + DateFormat.format("dd.MM.yyyy", c.until) + "\nSHA-256: " + c.sha256),
+                c.known ? null : ui.row("Știu de el, e în regulă").icon(R.drawable.ic_k_check).open(() -> { PhoneCheck.accept(a, c.sha256); PhoneCheck.refresh(a, false); a.rerender(); })));
+        }
+        if (strange > 0) {
+            add(ui.label("Cum îl ștergi"));
+            add(ui.note("Setări › Securitate › Criptare și date de conectare › Certificate de încredere › fila „Utilizator”. Apasă pe certificat, apoi „Elimină”. Pe unele telefoane, caută „certificat” în Setări."));
+            second("Deschide setările de securitate", () -> a.settings(Settings.ACTION_SECURITY_SETTINGS));
+        }
+        return "Certificate adăugate";
+    }
+
+    /** First help after a scam: works without internet, the most urgent first. */
+    private String help() {
+        add(ui.state("Respiră. Fă pașii în ordine.", Ui.TEXT, "Primii trei contează cel mai mult. Dacă ai instalat ceva, fă-i de pe alt telefon, cu acesta pe modul Avion."));
+        add(ui.label("Acum, imediat"));
+        add(ui.group(
+            step("1. Sună la bancă", "Numărul de pe spatele cardului", "Sună de pe alt telefon, dacă poți. Spune: „Am dat datele cardului” sau „Am instalat o aplicație falsă”. Cere blocarea cardului și a aplicației bancare și întreabă dacă transferurile pot fi oprite. Nu suna la numărul din mesajul primit."),
+            step("2. Oprește accesul aplicației", "Dacă ai instalat ceva", "Pornește modul Avion. Apoi Setări › Accesibilitate și oprește orice aplicație pe care nu o cunoști. Cu acest acces, un troian vede ecranul și apasă în locul tău."),
+            step("3. Dezinstalează aplicația", "Și AnyDesk sau TeamViewer, dacă ți le-a cerut cineva", "Dacă nu se lasă dezinstalată: Setări › Securitate › Administratori dispozitiv, debifeaz-o, apoi încearcă din nou. Dacă tot nu merge, repornește în modul sigur: ține apăsat butonul de oprire, apoi ține apăsat pe „Oprire”.")));
+        second("Deschide Accesibilitatea", () -> a.settings(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        second("Vezi lista aplicațiilor", () -> a.show("apps"));
+        add(ui.label("Apoi, în aceeași zi"));
+        add(ui.group(
+            step("4. Schimbă parolele de pe ALT dispozitiv", "Întâi e-mailul, apoi banca", "De pe telefonul atins, parola nouă poate fi furată și ea. Începe cu e-mailul: cu el se resetează toate celelalte. Alege „Deconectează toate dispozitivele” și pornește verificarea în doi pași."),
+            step("5. Ai dat un cod de WhatsApp?", "Intră din nou în cont", "Reinstalează WhatsApp și cere un cod nou: cel care ți-a luat contul este scos. Verifică Setări › Dispozitive conectate. Anunță-ți prietenii să nu trimită bani. Dacă ai format un cod cu * sau #, formează ##002# ca să oprești redirecționarea apelurilor."),
+            step("6. Păstrează dovezile", "Capturi, numere, linkuri, extrase", "Nu șterge mesajele. Fă capturi cu mesajul, numărul, linkul și plata. Depune plângere la poliție: banca o poate cere."),
+            step("7. Raportează la DNSC", "1911 sau pnrisc.dnsc.ro", "1911 este numărul Directoratului Național de Securitate Cibernetică. DNSC nu te sună el ca să ceară date.")));
+        second("Pregătește apelul la 1911", () -> a.dial("1911"));
+        add(ui.label("Ai grijă și după"));
+        add(ui.group(
+            step("Nu plăti pe nimeni „să recupereze banii”", "E a doua înșelătorie", "Cei care promit recuperarea contra unei taxe sunt adesea aceiași hoți. Doar banca și poliția te pot ajuta."),
+            step("Ai dat poza buletinului?", "Verifică dacă apar credite pe numele tău", "Cere un raport de la Biroul de Credit și anunță poliția. Fii atent la contracte sau credite pe care nu le-ai cerut."),
+            step("Troianul a avut Accesibilitate?", "Cel mai sigur: resetare din fabrică", "Salvează doar pozele și contactele, nu aplicațiile, apoi resetează telefonul și instalează aplicațiile din magazin. Schimbă parolele încă o dată după resetare.")));
+        return "Am fost păcălit, ce fac?";
+    }
+
+    private Ui.Row step(String title, String sub, String detail) { return ui.row(title).sub(sub).detail(detail); }
 
     // ------------------------------------------------------------------ the result of one check
 
@@ -637,16 +731,22 @@ final class Pages {
         if (pending) add(ui.state("Se verifică…", Ui.TEXT, "Kira citește permisiunile și codul aplicației."));
         else add(ui.state(v.plainHeadline(), color(v), v.plainSummary()));
         if (t.loading) add(ui.bar(0, 0));
-        if (!app && !v.target.isEmpty() && (link || !v.detail.isEmpty())) add(ui.note(link ? v.target : v.detail));
+        if ("qr".equals(v.kind)) add(selectable(v.target));
+        else if (!app && !v.target.isEmpty() && (link || !v.detail.isEmpty())) add(ui.note(link ? v.target : v.detail));
         if (v.redirectTo != null) { TextView r = ui.note("Te trimite către: " + v.redirectTo); r.setTextColor(Ui.AMBER); add(r); }
         if (pending) return title(v);
 
-        if (app && v.isThreat()) primary("Dezinstalează", () -> a.uninstall(t.pkg));
+        if (app && v.isThreat() && !v.preinstalled) primary("Dezinstalează", () -> a.uninstall(t.pkg));
+        if (app && v.preinstalled && v.level != Verdict.Level.CLEAN) add(ui.note("Aplicația a venit cu telefonul, deci nu se poate dezinstala. " + (v.isThreat()
+            ? "Nu o dezactiva în grabă: unele sunt necesare telefonului. Caută întâi „A doua opinie” mai jos." : "Ce vezi aici e doar de știut.")));
         if (!app && t.uri != null && v.isThreat()) primary("Mută în carantină", () -> a.isolate(v, t.uri));
         if (sysApp) primary("Dezactivează din setările Android", () -> a.appSettings(pkg(v), "Apasă „Dezactivează” (sau „Oprire forțată” și retrage permisiunile)."));
 
         List<Ui.Row> rows = new ArrayList<Ui.Row>();
-        for (Verdict.Item n : v.notes) { Ui.Row r = ui.row(n.title).emoji(n.icon); r.detail(n.detail); rows.add(r); }
+        for (Verdict.Item n : v.notes) {
+            if (v.isThreat() && n.tone == 0) continue;                 // "good privacy" or "permissions fit" under a red result would say the opposite
+            Ui.Row r = ui.row(n.title).emoji(n.icon); r.detail(n.detail); rows.add(r);
+        }
         if (v.aiNote != null) rows.add(ui.row(v.aiNote));
         if (!rows.isEmpty()) add(ui.group(rows));
 
@@ -655,13 +755,16 @@ final class Pages {
             int on = 0, odd = 0;
             for (Verdict.Item i : v.items) { if (i.on) on++; if (i.tone >= 2) odd++; }
             boolean asked = "cerută".equals(v.items.get(0).state.replace("⚠ ", ""));   // an APK file that is not installed
-            rows.add(ui.row("Permisiuni").sub((asked ? num(v.items.size(), "cerută", "cerute") : on + " din " + v.items.size() + " permise") + (odd > 0 ? " · " + num(odd, "neobișnuită", "neobișnuite") : ""), odd > 0 ? Ui.AMBER : Ui.MUTED)
+            if ("system".equals(v.kind)) rows.add(ui.row("Starea telefonului").sub(num(v.items.size(), "verificare", "verificări")).icon(R.drawable.ic_k_phone).open(() -> a.open("perms", t)));
+            else rows.add(ui.row("Permisiuni").sub((asked ? num(v.items.size(), "cerută", "cerute") : on + " din " + v.items.size() + " permise") + (odd > 0 ? " · " + num(odd, "neobișnuită", "neobișnuite") : ""), odd > 0 ? Ui.AMBER : Ui.MUTED)
                 .icon(R.drawable.ic_k_lock).open(() -> a.open("perms", t)));
         }
         if (v.reasons.size() > 1 || v.reasons.size() == 1 && !Verdict.firstSentence(v.reasons.get(0), 170).equals(v.reasons.get(0)))
             rows.add(ui.row("De ce?").sub(num(v.reasons.size(), "motiv", "motive")).icon(R.drawable.ic_k_about).open(() -> a.open("why", v)));
         if (app || v.pro != null) rows.add(ui.row("Raport Pro").sub("Toate detaliile, export PDF").icon(R.drawable.ic_k_plus).open(() -> a.proReport(v, t.pkg)));
         if (v.sha256 != null) rows.add(ui.row("A doua opinie").sub("VirusTotal, doar amprenta").icon(R.drawable.ic_k_second).open(() -> a.virusTotalCheck(v)));
+        if (t.canDeep && t.uri != null) rows.add(ui.row("Scanare completă").sub("Citește tot fișierul, nu doar o parte").icon(R.drawable.ic_k_search).open(() ->
+            a.ask("Scanare completă?", "Regulile vor citi tot fișierul (" + v.detail + "), nu doar bucăți din el. Poate dura câteva minute și consumă baterie. O poți opri din pagina Fișiere.", "Pornește", () -> { a.show("files"); a.scanSingleFile(t.uri, true); })));
         if (v.shortened) rows.add(ui.row("Află destinația").sub("Linkul este scurtat").icon(R.drawable.ic_k_open).open(() -> a.resolveShort(v)));
         if (v.blockHost != null && !AutoQuarantine.isBlocked(AutoQuarantine.blocked(a), v.blockHost))
             rows.add(ui.row("Blochează site-ul").sub(v.blockHost + ", în filtrul web").icon(R.drawable.ic_k_web).open(() -> {
@@ -677,12 +780,14 @@ final class Pages {
                 a.toast("Comanda a fost copiată.");
             }));
         }
+        if (v.isThreat()) rows.add(ui.row("Am fost păcălit, ce fac?").sub(app ? "Dacă ai folosit-o deja" : "Dacă ai apăsat, ai plătit sau ai dat date").icon(R.drawable.ic_k_warn).open(go("help")));
         if (!Prefs.pro(a)) rows.add(ui.row("Detalii tehnice").sub("Amprentă, surse, textul complet").icon(R.drawable.ic_k_file).open(() -> a.open("tech", v)));
         add(ui.group(rows));
 
         if (app) {
-            if (v.level != Verdict.Level.CLEAN && !v.isThreat()) second("Dezinstalează", () -> a.uninstall(t.pkg));
-            if (v.items.isEmpty()) second("Deschide în setările Android", () -> a.appSettings(t.pkg, null));
+            if (v.preinstalled && v.level != Verdict.Level.CLEAN) second("Deschide în setările Android", () -> a.appSettings(t.pkg, null));
+            else if (v.level != Verdict.Level.CLEAN && !v.isThreat()) second("Dezinstalează", () -> a.uninstall(t.pkg));
+            if (v.items.isEmpty() && !(v.preinstalled && v.level != Verdict.Level.CLEAN)) second("Deschide în setările Android", () -> a.appSettings(t.pkg, null));
             if (v.level != Verdict.Level.CLEAN && !t.loading) second("Am încredere în ea", () -> a.trust(t));
         } else if (t.uri != null && v.level == Verdict.Level.INFO) second("Mută în carantină", () -> a.isolate(v, t.uri));
         if (Prefs.pro(a)) { add(ui.label("Detalii tehnice (Kira Pro)")); add(selectable(v.report())); }   // Pro: open everywhere
@@ -697,6 +802,7 @@ final class Pages {
     private static String title(Verdict v) {
         if ("link".equals(v.kind)) return "Link";
         if ("message".equals(v.kind)) return "Mesaj";
+        if ("qr".equals(v.kind)) return "Cod QR";
         if ("system".equals(v.kind) && (v.detail == null || v.detail.isEmpty())) return "Raportul verificării";
         return v.target == null || v.target.isEmpty() ? "Rezultat" : v.target.length() > 48 ? v.target.substring(0, 47) + "…" : v.target;
     }
@@ -710,12 +816,23 @@ final class Pages {
     }
 
     private String perms(MainActivity.Target t) {
-        for (int pass = 0; pass < 2; pass++) {
+        if ("system".equals(t.v.kind)) {
             List<Ui.Row> rows = new ArrayList<Ui.Row>();
-            for (Verdict.Item i : t.v.items) if (i.on == (pass == 0))
-                rows.add(ui.row(i.title).emoji(i.icon).sub(i.state.replace("⚠ ", ""), i.tone >= 2 ? Ui.AMBER : Ui.MUTED).detail(i.detail));
+            for (Verdict.Item i : t.v.items) rows.add(ui.row(i.title).emoji(i.icon).sub(i.state, i.tone >= 2 ? Ui.AMBER : Ui.MUTED).detail(i.detail));
+            add(ui.group(rows));
+            return "Starea telefonului";
+        }
+        String[] names = {"Permisiuni obișnuite", "Acces special", "Doar în „Toate permisiunile”"};
+        String[] where = {"Le vezi și în Android, pe pagina aplicației, la Permisiuni. Notificările au rândul lor acolo.",
+            "Android le ține în altă parte: Setări › Aplicații › Acces special, iar Accesibilitatea în pagina ei. De aceea nu apar la Permisiuni.",
+            "Se dau la instalare și nu au comutator. În Android: Permisiuni › cele trei puncte › Toate permisiunile."};
+        for (int s = 0; s < names.length; s++) {
+            List<Ui.Row> rows = new ArrayList<Ui.Row>();
+            for (int pass = 0; pass < 2; pass++) for (Verdict.Item i : t.v.items) if (i.section == s && i.on == (pass == 0))
+                rows.add(ui.row(i.title).emoji(i.icon).sub(i.state.replace("⚠ ", ""), i.tone >= 2 ? Ui.AMBER : i.on ? Ui.TEXT : Ui.MUTED).detail(i.detail));
             if (rows.isEmpty()) continue;
-            add(ui.label(pass == 0 ? "Permise" : "Cerute, dar nepermise"));
+            add(ui.label(names[s]));
+            add(ui.note(where[s]));
             add(ui.group(rows));
         }
         if (t.pkg != null) second("Schimbă în setările Android", () -> a.appSettings(t.pkg, "Intră la „Permisiuni” și retrage ce nu e necesar."));
@@ -746,7 +863,7 @@ final class Pages {
         if (job.running) primary("Se scanează… vezi progresul", () -> a.openScan(job));
         else if (all) primary("Scanează toată memoria", () -> { ScanEngine.startFiles(a, null); a.openScan(job); });
         else primary("Permite scanarea întregii memorii", a::requestAllFiles);
-        if (a.singleBusy) { add(ui.note("Se scanează fișierul ales…")); add(ui.bar(0, 0)); }
+        if (a.singleBusy) { add(ui.note("Se scanează fișierul ales…")); add(ui.bar(0, 0)); second("Oprește", a::stopSingle); }
         int n = prefs().getInt("watch_count", 0);
         add(ui.note(!all ? "Android cere „Acces la toate fișierele”. Sunt citite doar pe telefon." : watch ? "Fișierele noi sunt verificate automat" + (n > 0 ? " · " + n + " până acum" : "")
             : "Verificarea automată a fișierelor noi e oprită."));
@@ -823,6 +940,7 @@ final class Pages {
         add(selectable("SHA-256: " + i.sha256));
         primary("Șterge definitiv", () -> a.ask("Ștergi definitiv?", i.name + " nu va mai putea fi recuperat.", "Șterge", () -> {
             new Quarantine(a).delete(i.id);
+            Notifier.cancel(a, ("q" + i.name).hashCode());
             Workers.MISC.execute(() -> History.add(a, History.ACTION, "Șters definitiv din carantină: " + i.name, null, null));
             a.back();
         }));
@@ -847,8 +965,10 @@ final class Pages {
         });
         boolean on = Prefs.onlineLinkCheck(a);
         add(ui.group(a.linkResults.isEmpty() ? null : nav(R.drawable.ic_k_clock, "Ultimul rezultat", "linkres"),
+            ui.row("Verifică un cod QR dintr-o poză").sub("Fără cameră. Nu deschide și nu salvează nimic").icon(R.drawable.ic_k_search).open(() -> { if (!a.linkBusy) a.pickQr(); }),
             nav(R.drawable.ic_k_web, "Verificare online", "sb").sub(on ? "Pornită · linkul nu este trimis" : "Oprită · acum verifică doar pe telefon", on ? Ui.GREEN : Ui.MUTED),
             nav(R.drawable.ic_k_msg, "Verifică direct din mesaje", "how")));
+        add(ui.group(nav(R.drawable.ic_k_warn, "Am fost păcălit, ce fac?", "help").sub("Pașii, în ordine. Merge și fără internet")));
         a.checkPendingLink();
         return "Linkuri";
     }
@@ -949,6 +1069,8 @@ final class Pages {
         add(ui.state(on ? "Filtrul este pornit" : "Filtrul este oprit", on ? Ui.GREEN : Ui.TEXT,
             on ? num(prefs().getLong("filter_blocked", 0), "cerere blocată", "cereri blocate") : otherVpn() ? "Ai alt VPN pornit. Filtrul Kira l-ar opri." : "Blochează site-urile periculoase în toate aplicațiile."));
         if (on) second("Oprește filtrul", a::toggleFilter); else primary("Pornește filtrul", a::toggleFilter);
+        long lost = WebFilterVpn.dropped.get();
+        if (on && lost > 20) add(ui.note(num(lost, "întrebare lăsată", "întrebări lăsate") + " fără răspuns, pentru că erau prea multe deodată. Aplicațiile le repetă singure."));
         add(ui.label("Ce blochează"));
         add(ui.group(filterRow("filter_threats", prefs().getBoolean("filter_threats", true), "Site-uri periculoase", "Malware, phishing, înșelătorii"),
             filterRow("filter_adult", Prefs.filterAdult(a), "Site-uri pentru adulți", null), filterRow("filter_gambling", Prefs.filterGambling(a), "Jocuri de noroc", null)));

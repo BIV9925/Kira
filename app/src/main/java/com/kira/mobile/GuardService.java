@@ -98,12 +98,17 @@ public final class GuardService extends Service {
                     Uri d = i.getData();
                     if (d == null || i.getBooleanExtra(Intent.EXTRA_REPLACING, false) && Intent.ACTION_PACKAGE_ADDED.equals(i.getAction())) return;
                     final String pkg = d.getSchemeSpecificPart();
+                    if (Intent.ACTION_PACKAGE_FULLY_REMOVED.equals(i.getAction())) {      // 3.0.0: uninstalled from anywhere: no longer a threat
+                        Workers.WATCH.execute(new Runnable() { @Override public void run() { FindingsStore.appGone(c.getApplicationContext(), pkg); } });
+                        return;
+                    }
                     Workers.WATCH.execute(new Runnable() { @Override public void run() { checkNewApp(c.getApplicationContext(), pkg); } });
                 }
             };
             IntentFilter f = new IntentFilter();
             f.addAction(Intent.ACTION_PACKAGE_ADDED);
             f.addAction(Intent.ACTION_PACKAGE_REPLACED);
+            f.addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED);
             f.addDataScheme("package");
             try { registerReceiver(pkgReceiver, f); } catch (Throwable ignored) { pkgReceiver = null; }
             if (accessObserver == null) accessObserver = AppWatch.listen(getApplicationContext());

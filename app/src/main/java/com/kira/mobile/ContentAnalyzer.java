@@ -159,7 +159,7 @@ final class ContentAnalyzer {
         boolean ref = referenceOnly(kind);
         List<String> refs = new ArrayList<String>();          // text-only mentions: one explanation per file
         for (ContentRules.Rule r : matched) {
-            if ("apk".equals(r.scope)) continue;
+            if ("apk".equals(r.scope) || "hint".equals(r.severity)) continue;
             if ("EICAR_TEST".equals(r.id)) {
                 if (isEicarFile(head, headLen, size)) {
                     v.add(Verdict.Level.MALWARE, 100, pre + r.description);
@@ -341,7 +341,13 @@ final class ContentAnalyzer {
             if (++st.entries > MAX_ZIP_ENTRIES) { v.incomplete(Verdict.Status.PARTIAL, "Arhivă cu peste " + MAX_ZIP_ENTRIES + " de fișiere: restul nu a fost verificat."); return; }
             String en = src.name;
             if (PROJECT_MARKER.matcher(en).matches()) st.project = true;
-            if (src.directory) continue;
+            int early = 0;
+            if (src.directory) {
+                // 3.0.0: a "folder" that carries data is a file with a trick name (packers use it so that tools skip the code)
+                try { early = Math.max(0, src.read(buf)); } catch (java.io.IOException ex) { early = 0; }
+                if (early == 0) continue;
+                while (en.endsWith("/")) en = en.substring(0, en.length() - 1);
+            }
             String shortName = en.substring(en.lastIndexOf('/') + 1);
             String lowerShort = shortName.toLowerCase(Locale.ROOT);
             String where = archiveName + " › " + en;
@@ -367,7 +373,8 @@ final class ContentAnalyzer {
             if (trick != null) { v.add(trick.level, trick.points, "În arhivă: " + trick.text); v.src(Verdict.SRC_HEURISTIC); }
             long n = 0; int r; long ruleFed = 0; boolean damaged = false, complete = false;
             try {
-                while ((r = src.read(buf)) > 0) {
+                while ((r = early > 0 ? early : src.read(buf)) > 0) {
+                    early = 0;
                     if (n == 0) {
                         byte[] more = r < HEAD ? new byte[HEAD] : null;           // some readers give the first bytes in small pieces
                         for (int k; more != null && r < HEAD && (k = src.read(more)) > 0; ) { System.arraycopy(more, 0, buf, r, k); r += k; }

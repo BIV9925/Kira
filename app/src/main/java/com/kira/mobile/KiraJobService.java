@@ -57,6 +57,8 @@ public final class KiraJobService extends JobService {
                         });
                     }
                     scanChangedApps(KiraJobService.this, true);
+                    FindingsStore.prune(KiraJobService.this);
+                    PhoneCheck.refresh(KiraJobService.this, true);
                     AppWatch.checkAccess(KiraJobService.this);   // 2.8.0: new Accessibility / notification access
                 } catch (Exception ignored) {
                 } finally { jobFinished(params, false); }
@@ -85,6 +87,7 @@ public final class KiraJobService extends JobService {
             }
             ScanCache.get(c).flush();
             FindingsStore.save(c, "app", found);
+            FindingsStore.prune(c);               // uninstalled while the scan was running
             History.add(c, History.SCAN, "Scanare zilnică: aplicații", ScanEngine.summaryText(n, found, "aplicații"), null);
             p.edit().putInt("last_threats", threats).putInt("last_scan_count", n).putLong("last_scan", System.currentTimeMillis()).apply();
             if (threats > 0) Notifier.threat(c, 9105, "Scanarea zilnică: " + threats + (threats == 1 ? " amenințare" : " amenințări"),
@@ -113,9 +116,9 @@ public final class KiraJobService extends JobService {
                 Verdict v = fs.scanDocument(android.net.Uri.fromFile(f), f.getName(), f.length());
                 if (v == null || v.level == Verdict.Level.CLEAN || v.level == Verdict.Level.ERROR) continue;
                 v.kind = "file"; v.uri = android.net.Uri.fromFile(f).toString(); v.detail = f.getParent() + "  ·  " + v.detail;
-                AutoQuarantine.fileFound(c, v, android.net.Uri.fromFile(f), true);
-                FindingsStore.addFile(c, v);
-                if (v.isThreat()) { bad++; History.add(c, History.DETECTION, v.levelText() + ": " + v.target, ScanEngine.firstReason(v), ScanEngine.sourcesOf(v)); }
+                boolean gone = AutoQuarantine.fileFound(c, v, android.net.Uri.fromFile(f), true) == AutoQuarantine.ISOLATED;
+                if (!gone) FindingsStore.addFile(c, v);
+                if (v.isThreat()) { if (!gone) bad++; History.add(c, History.DETECTION, v.levelText() + ": " + v.target, ScanEngine.firstReason(v), ScanEngine.sourcesOf(v)); }
             }
             p.edit().putLong("daily_files_since", started).apply();
             if (bad > 0) Notifier.threat(c, 9106, "Scanarea zilnică: " + bad + " fișiere periculoase", "Deschide Kira › Fișiere pentru carantină.", "files");
@@ -137,7 +140,7 @@ public final class KiraJobService extends JobService {
         for (String pkg : changed.getPackageNames()) {
             if (pkg.equals(c.getPackageName())) continue;
             PackageInfo info = scanner.installed(pkg);
-            if (info == null) continue; // uninstalled
+            if (info == null) { FindingsStore.appGone(c, pkg); continue; } // uninstalled
             Verdict v = scanner.scanInstalled(info);
             if (!first) History.add(c, History.AUTO, "Aplicație nouă verificată: " + v.target + " · " + v.levelText(),
                 v.isThreat() ? ScanEngine.firstReason(v) : null, v.isThreat() ? ScanEngine.sourcesOf(v) : null);

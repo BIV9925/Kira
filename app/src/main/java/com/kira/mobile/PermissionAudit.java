@@ -84,6 +84,8 @@ public final class PermissionAudit {
         new Perm(P + "BLUETOOTH_SCAN", "nearby", "📶", "Caută dispozitive Bluetooth", 1, "căști, ceasuri, boxe", "poate afla ce dispozitive sunt în jur"),
         new Perm(P + "BLUETOOTH_CONNECT", "nearby", "📶", "Se conectează la Bluetooth", 1, "căști, ceasuri, boxe, mașină", "vede dispozitivele tale asociate"),
         new Perm(P + "NEARBY_WIFI_DEVICES", "nearby", "📶", "Dispozitive Wi-Fi din jur", 1, "imprimante, televizoare, camere", "poate afla ce e în rețeaua ta"),
+        new Perm(P + "ACCESS_LOCAL_NETWORK", "nearby", "📶", "Dispozitive din rețeaua ta", 1, "imprimante, televizoare, boxe, camere de acasă", "poate afla ce aparate ai în rețeaua de acasă și poate vorbi cu ele"),
+        new Perm(P + "POST_NOTIFICATIONS", "alerts", "🔔", "Trimite notificări", 1, "aproape orice aplicație", "te poate deranja cu reclame sau cu mesaje false"),
         new Perm(P + "WRITE_SETTINGS", "settings", "⚙️", "Modifică setările sistemului", 1, "luminozitate, sonerii, automatizări", "poate schimba setări ale telefonului"),
         new Perm(A11Y, "a11y", "♿", "Serviciu de accesibilitate", 3, "cititoare de ecran, manageri de parole, automatizări", "poate vedea tot ce e pe ecran și apăsa în locul tău"),
         new Perm(NOTIF, "notif", "🔔", "Acces la notificări", 3, "ceasuri inteligente, mesagerie, automatizări", "citește codurile și mesajele din notificări"),
@@ -94,6 +96,81 @@ public final class PermissionAudit {
 
     public static Perm perm(String permission) { return BY_KEY.get(permission); }
 
+    // ------------------------------------------------------------------ 3.0.0: where each permission is found in Android
+
+    /** Permissions of the usual page of an app, access given in separate Android screens, and what is only listed under "all permissions". */
+    public static final int USUAL = 0, SPECIAL = 1, LISTED = 2;
+
+    private static final Map<String, String> SPECIAL_PLACE = new HashMap<String, String>();
+    static {
+        SPECIAL_PLACE.put(P + "SYSTEM_ALERT_WINDOW", "afișarea peste alte aplicații");
+        SPECIAL_PLACE.put(P + "REQUEST_INSTALL_PACKAGES", "instalarea aplicațiilor necunoscute");
+        SPECIAL_PLACE.put(P + "MANAGE_EXTERNAL_STORAGE", "accesul la toate fișierele");
+        SPECIAL_PLACE.put(P + "WRITE_SETTINGS", "modificarea setărilor de sistem");
+        SPECIAL_PLACE.put(P + "PACKAGE_USAGE_STATS", "accesul la datele de utilizare");
+        SPECIAL_PLACE.put(NOTIF, "accesul la notificări");
+    }
+
+    static int access(Perm p) {
+        if (SPECIAL_PLACE.containsKey(p.key) || p.key.startsWith("special:")) return SPECIAL;
+        return p.key.equals(P + "QUERY_ALL_PACKAGES") ? LISTED : USUAL;
+    }
+
+    /** Where the switch is. Menu names differ between phones, so the words are the ones to look for, not an exact path. */
+    static String place(Perm p) {
+        if (A11Y.equals(p.key)) return "Setări › Accesibilitate › aplicații descărcate sau servicii instalate";
+        if (ADMIN.equals(p.key)) return "Setări › Securitate › administratori dispozitiv (caută „administrator” în Setări)";
+        if (SPECIAL_PLACE.containsKey(p.key)) return "Setări › Aplicații › Acces special › " + SPECIAL_PLACE.get(p.key) + " (nu apare pe pagina obișnuită de permisiuni)";
+        if (access(p) == LISTED) return "Setări › Aplicații › aplicația › Permisiuni › cele trei puncte › Toate permisiunile, cu numele „să interogheze toate pachetele”. Nu are comutator: Android o dă la instalare";
+        if ("alerts".equals(p.group)) return "Setări › Aplicații › aplicația › Notificări";
+        return "Setări › Aplicații › aplicația › Permisiuni" + ("nearby".equals(p.group) ? " (Android o numește „Dispozitive din apropiere”)" : "");
+    }
+
+    // ------------------------------------------------------------------ 3.0.0: what an unusual permission is probably for
+
+    /** Likely honest and dishonest uses, in plain words. A guess from the kind of permission, never a finding. */
+    static String likelyUse(Perm p) {
+        switch (p.group) {
+            case "sms": return "completarea automată a codurilor primite prin SMS sau trimiterea de mesaje; o aplicație rea ar fura codurile de la bancă";
+            case "contacts": return "găsirea prietenilor care au aceeași aplicație, invitații sau distribuire; poate și trimiterea agendei către firmă";
+            case "calllog": return "recunoașterea apelurilor sau numărul afișat pe ceas; altfel, ca să afle cu cine vorbești";
+            case "phone": return "oprirea sunetului când te sună cineva, apel direct către asistență sau recunoașterea telefonului pentru statistici și reclame";
+            case "mic": return "mesaje vocale, căutare prin voce sau filmări cu sunet";
+            case "camera": return "scanarea de coduri QR, poză de profil sau adăugarea de imagini";
+            case "location": return "conținut sau reclame după zona în care ești, magazine apropiate, locul scris în poze";
+            case "bglocation": return "alerte după locul în care ești; tot așa se poate face și o hartă a drumurilor tale";
+            case "overlay": return "o bulă sau o fereastră plutitoare; o aplicație rea ar pune un ecran fals peste cel al băncii";
+            case "install": return "actualizarea ei fără magazin sau deschiderea fișierelor APK; o aplicație rea ar aduce alte programe";
+            case "sensors": return "numărarea pașilor sau comenzi prin mișcare";
+            case "apps": return "verificarea aplicațiilor cu care lucrează (distribuire, plăți); uneori, un profil al tău pentru reclame";
+            case "usage": return "statistici despre timpul petrecut în aplicații; uneori, ca să afle ce alte aplicații folosești";
+            case "calendar": return "adăugarea de programări și mementouri";
+            case "nearby": return "căști, boxe, televizor sau transfer de fișiere către un aparat din apropiere";
+            case "settings": return "luminozitate, sonerie sau fundal schimbate din aplicație";
+            case "a11y": return "comenzi automate sau citirea ecranului; o aplicație rea ar vedea tot ce scrii și ar apăsa în locul tău";
+            case "notif": return "afișarea notificărilor în altă parte sau curățarea lor; o aplicație rea ar citi codurile din ele";
+            case "admin": return "blocarea sau ștergerea telefonului la distanță; tot asta o face greu de dezinstalat";
+            default: return "o funcție pe care numele aplicației nu o spune";
+        }
+    }
+
+    private static final Map<String, String> INTERNET_USE = new HashMap<String, String>();
+    static {
+        INTERNET_USE.put("camera", "copie a pozelor în cloud, funcții AI (de obicei poza e prelucrată pe serverul firmei), șabloane și filtre descărcate, statistici");
+        INTERNET_USE.put("wallpaper", "descărcarea imaginilor, reclame, statistici");
+        INTERNET_USE.put("flashlight", "reclame și statistici: o lanternă nu are nevoie de internet ca să lumineze");
+        INTERNET_USE.put("calculator", "cursuri valutare, reclame, statistici");
+        INTERNET_USE.put("compass", "hartă, reclame, statistici");
+        INTERNET_USE.put("clock", "vremea sau muzica de alarmă, reclame, statistici");
+        INTERNET_USE.put("recorder", "copie în cloud sau transcrierea vocii pe un server, reclame, statistici");
+        INTERNET_USE.put("scanner", "citirea textului pe un server, copie în cloud, reclame, statistici");
+        INTERNET_USE.put("qr", "deschiderea paginii din cod, reclame, statistici");
+        INTERNET_USE.put("files", "legătura cu un cloud sau cu calculatorul, reclame, statistici");
+        INTERNET_USE.put("keyboard", "dicționare, teme, sugestii calculate pe un server; tot pe aici ar putea pleca ce scrii");
+        INTERNET_USE.put("cleaner", "reclame și statistici");
+        INTERNET_USE.put("launcher", "știri, vreme, căutare, reclame");
+    }
+
     /** Display name for a group ("SMS", "contacte"…), used in one-line summaries. */
     public static String groupName(String g) {
         switch (g) {
@@ -102,7 +179,7 @@ public final class PermissionAudit {
             case "location": return "locație"; case "bglocation": return "locație în fundal"; case "overlay": return "ferestre peste alte aplicații";
             case "install": return "instalare de aplicații"; case "sensors": return "senzori"; case "apps": return "lista aplicațiilor";
             case "usage": return "statistici de utilizare"; case "storage": return "fișiere"; case "calendar": return "calendar";
-            case "accounts": return "conturi"; case "nearby": return "dispozitive din jur"; case "settings": return "setări";
+            case "accounts": return "conturi"; case "nearby": return "dispozitive din apropiere"; case "alerts": return "trimitere de notificări"; case "settings": return "setări";
             case "a11y": return "accesibilitate"; case "notif": return "notificări"; case "admin": return "administrator dispozitiv";
             default: return g;
         }
@@ -220,6 +297,9 @@ public final class PermissionAudit {
         public boolean ime, vpn, wallpaper, defaultSms;
         /** false = APK file that is not installed (permissions are only "cerute"). */
         public boolean installed = true;
+        /** 3.0.0: Android version of the phone, and requested permissions that this Android does not have (so it can neither give nor refuse them). */
+        public int sdk = 34;
+        public final Set<String> unknown = new HashSet<String>();
     }
 
     public static final class Row {
@@ -234,7 +314,8 @@ public final class PermissionAudit {
         public String explanation() {
             StringBuilder b = new StringBuilder();
             b.append("La ce folosește de obicei: ").append(perm.normalFor).append(".\nRisc: ").append(perm.risk).append('.');
-            if (unusual != null) b.append("\n⚠ ").append(unusual);
+            if (unusual != null) b.append("\n⚠ ").append(unusual).append("\nLa ce i-ar folosi, probabil: ").append(likelyUse(perm)).append(". E o presupunere după felul permisiunii, nu ceva văzut în aplicație.");
+            b.append("\nUnde o găsești: ").append(place(perm)).append('.');
             return b.toString();
         }
     }
@@ -251,6 +332,8 @@ public final class PermissionAudit {
         public int level;
         /** 2.6.2: permissions that exist only for advertising (ad ID, Privacy Sandbox ad topics, install referrer). */
         public final List<String> adPermissions = new ArrayList<String>();
+        /** 3.0.0 */
+        public boolean internet;
         public int grantedCount() { int n = 0; for (Row r : rows) if (r.granted || r.active) n++; return n; }
         /** Unique unusual groups, most sensitive first, in plain words. */
         public List<String> unusualGroups() {
@@ -263,7 +346,12 @@ public final class PermissionAudit {
     public Report audit(Input in) {
         Report rep = new Report();
         guessType(in, rep);
+        rep.internet = in.requested.contains(P + "INTERNET");
+        boolean newMedia = in.sdk >= 33 && (in.requested.contains(P + "READ_MEDIA_IMAGES") || in.requested.contains(P + "READ_MEDIA_VIDEO") || in.requested.contains(P + "READ_MEDIA_AUDIO"));
         for (Perm p : CATALOG) {
+            if (in.unknown.contains(p.key)) continue;
+            // Android 13 split the old "files and photos" into photos, videos, sounds: the old one is always refused there and only confuses
+            if (newMedia && p.key.equals(P + "READ_EXTERNAL_STORAGE")) continue;
             Row row = new Row(p);
             if (A11Y.equals(p.key)) { if (!in.hasA11y) continue; row.active = in.a11yOn; }
             else if (NOTIF.equals(p.key)) { if (!in.hasNotif) continue; row.active = in.notifOn; }
@@ -273,6 +361,9 @@ public final class PermissionAudit {
             if (!in.installed) row.state = "cerută";
             else if (special) row.state = row.active ? "ACTIVĂ" : "oprită";
             else row.state = row.granted ? "permisă" : "nepermisă";
+            if (in.installed && !row.granted && (p.key.equals(P + "READ_MEDIA_IMAGES") || p.key.equals(P + "READ_MEDIA_VIDEO")) && in.granted.contains(P + "READ_MEDIA_VISUAL_USER_SELECTED")) {
+                row.granted = true; row.state = "doar cele alese de tine";
+            }
             if (rep.type != null && !rep.type.expects(p.group) && p.sensitivity >= 2
                 && !("sms".equals(p.group) && in.defaultSms))
                 row.unusual = "Neobișnuit pentru " + rep.type.name + ": de obicei nu are nevoie de " + groupName(p.group) + ".";
@@ -375,7 +466,10 @@ public final class PermissionAudit {
             if (!crash.isEmpty())
                 out.add(new Line(1, "🛠", "Rapoarte de blocare la " + count(crash.size(), "firmă", "firme") + ": " + shortList(crash)
                     + ". Când aplicația se blochează, trimite producătorului ce s-a întâmplat, ca să repare problema; de obicei inofensiv.", fullList(crash)));
-            if (tr.found.isEmpty())
+            if (tr.dexFiles == 0)
+                out.add(new Line(1, "❔", "Nu am putut citi codul aplicației, deci nu știu dacă are urmăritori.",
+                    "Asta nu înseamnă că e ceva rău. La aplicațiile puse de producător, Android ține uneori codul în alt loc, unde Kira nu ajunge. Unele aplicații nu au deloc cod propriu (teme, pachete de limbă)."));
+            else if (tr.found.isEmpty())
                 out.add(new Line(0, "✓", tr.limited ? "Nu am găsit urmăritori cunoscuți în partea de cod citită." : "Nu am găsit urmăritori cunoscuți în cod."));
         }
         if (rep != null) {
@@ -385,6 +479,10 @@ public final class PermissionAudit {
             else if (rep.type != null && !rep.rows.isEmpty())
                 out.add(new Line(0, "✓", "Permisiunile se potrivesc cu " + rep.type.name
                     + ("categorie".equals(rep.typeSource) ? " (tip ghicit doar după categoria declarată de aplicație, poate fi greșit)" : "") + "."));
+            String net = rep.internet && rep.type != null ? INTERNET_USE.get(rep.type.id) : null;
+            if (net != null)
+                out.add(new Line(0, "🌐", "Are acces la internet. La ce i-ar folosi, probabil: " + net + ".",
+                    "E o presupunere după tipul aplicației (" + rep.type.name + "), nu ceva văzut în ea. Internetul se dă automat la instalare și Android nu te întreabă; pe unele telefoane îl poți opri din pagina aplicației, la date mobile și Wi-Fi."));
             if (!rep.adPermissions.isEmpty() && (tr == null || tr.found.isEmpty()))
                 out.add(new Line(1, "🪪", "Cere permisiuni folosite doar pentru reclame (ID-ul de reclame al telefonului, subiecte de interes)."));
         }
@@ -419,6 +517,8 @@ public final class PermissionAudit {
         if (rep != null && rep.level >= 1) { if (why.length() > 0) why.append("; "); why.append("cere permisiuni neobișnuite pentru tipul ei"); }
         if (rep != null && !rep.adPermissions.isEmpty() && ads == 0) { if (why.length() > 0) why.append("; "); why.append("folosește ID-ul de reclame"); }
         String head = g == 2 ? "Confidențialitate: slabă" : g == 1 ? "Confidențialitate: medie" : "Confidențialitate: bună";
+        boolean unread = tr != null && tr.dexFiles == 0;
+        if (g == 0 && unread) return null;                          // the code was not read: "good" would be a guess
         String text = why.length() == 0 ? head + " — nu am găsit urmăritori de reclame sau permisiuni neobișnuite." : head + " — " + why + ".";
         String detail = "Securitatea (malware, risc 0-100) și confidențialitatea sunt lucruri diferite. O aplicație poate fi fără malware "
             + "și totuși să trimită multe date despre tine la firme de reclame.\n"
@@ -445,7 +545,7 @@ public final class PermissionAudit {
             {"android.permission.CHANGE_WIFI_STATE", "Pornește/oprește Wi-Fi"},
             {"android.permission.WAKE_LOCK", "Ține telefonul treaz cât lucrează"},
             {"android.permission.VIBRATE", "Vibrații"},
-            {"android.permission.POST_NOTIFICATIONS", "Trimite notificări"},
+            {"android.permission.READ_MEDIA_VISUAL_USER_SELECTED", "Doar pozele și filmările alese de tine"},
             {"android.permission.FOREGROUND_SERVICE", "Rulează în prim-plan (cu notificare)"},
             {"android.permission.RECEIVE_BOOT_COMPLETED", "Pornește odată cu telefonul"},
             {"android.permission.USE_BIOMETRIC", "Amprentă / recunoaștere facială"},
@@ -487,7 +587,8 @@ public final class PermissionAudit {
 
     /** Order of the full Pro list: 0 = sensitive, 1 = advertising, 2 = known normal, 3 = unknown. */
     public static int listRank(String permission, String packageName) {
-        if (perm(permission) != null) return 0;
+        Perm p = perm(permission);
+        if (p != null) return "alerts".equals(p.group) ? 2 : 0;
         if (isAdPermission(permission)) return 1;
         return plainName(permission, packageName) != null ? 2 : 3;
     }
@@ -542,5 +643,5 @@ public final class PermissionAudit {
 
     /** All known groups (for tests and documentation). */
     static final List<String> GROUPS = Arrays.asList("sms", "contacts", "calllog", "phone", "mic", "camera", "location", "bglocation", "overlay",
-        "install", "sensors", "apps", "storage", "calendar", "accounts", "nearby", "a11y", "notif", "admin", "usage", "settings");
+        "install", "sensors", "apps", "storage", "calendar", "accounts", "nearby", "a11y", "notif", "admin", "usage", "settings", "alerts");
 }

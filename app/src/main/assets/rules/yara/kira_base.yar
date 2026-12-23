@@ -42,8 +42,18 @@ rule Kira_Autorun_Inf_Launch
         $o1 = "open=" nocase
         $o2 = "shellexecute=" nocase
         $o3 = "shell\\" nocase
+        $p1 = ".exe" nocase
+        $p2 = ".scr" nocase
+        $p3 = ".vbs" nocase
+        $p4 = ".js" nocase
+        $p5 = ".bat" nocase
+        $p6 = ".cmd" nocase
+        $p7 = ".com" nocase
+        $p8 = ".pif" nocase
+        $p9 = ".lnk" nocase
+        $p10 = "rundll32" nocase
     condition:
-        $a and 1 of ($o*) and filesize < 64KB
+        $a and 1 of ($o*) and 1 of ($p*) and filesize < 64KB
 }
 
 rule Kira_Office_OLE_Macro
@@ -70,7 +80,7 @@ rule Kira_PDF_Launch_Action
     strings:
         $launch = "/Launch"
         $exe1 = ".exe" nocase
-        $exe2 = "cmd" nocase
+        $exe2 = "(cmd" nocase
         $exe3 = "powershell" nocase
     condition:
         uint32(0) == 0x46445025 and $launch and 1 of ($exe*)
@@ -85,11 +95,11 @@ rule Kira_PDF_JavaScript
         category = "PDF cu JavaScript"
     strings:
         $js1 = "/JavaScript"
-        $js2 = "/JS"
         $open = "/OpenAction"
-        $aa = "/AA"
+        $aa = "/AA<<"
+        $aa2 = "/AA <<"
     condition:
-        uint32(0) == 0x46445025 and 1 of ($js*) and ($open or $aa)
+        uint32(0) == 0x46445025 and $js1 and ($open or $aa or $aa2)
 }
 
 rule Kira_HTML_Smuggling
