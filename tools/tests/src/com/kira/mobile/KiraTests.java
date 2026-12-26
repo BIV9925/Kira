@@ -1830,6 +1830,8 @@ public final class KiraTests {
         check(t.contains("a căutat events.appsflyer.com") && t.contains("Selectel, Rusia: adresa s3.ru-1.storage.selcdn.ru") && t.contains("Ogury, țara neconfirmată"), "2.8.0: raportul separă ce a văzut, ce e în cod și ce e doar scris");
         check(t.indexOf("Căutate cu adevărat") < t.indexOf("Cod al firmei") && t.contains("nu neapărat locul serverului"), "2.8.0: raportul spune limitele");
         check(DataPlaces.of(td, td.scanDex(fakeDex("Lcom/ok/Main;")), null).headline() == null, "2.8.0: aplicație fără firme cunoscute: niciun rând în plus");
+        for (String h : new String[]{"s0.2mdn.net", "www.googletagservices.com", "trk.pinterest.com"}) check(td.forDomain(h) != null && td.companyOf(h).country != null, "3.0.4: " + h + ": reclame sau urmărire, cu firmă");
+        for (String h : new String[]{"redirector.gvt1.com", "redirector.gvt1-cn.com", "www.recaptcha.net", "api.pinterest.com", "i.pinimg.com"}) check(td.forDomain(h) == null && td.companyOf(h) != null, "3.0.4: " + h + ": serviciu cu firmă, nu urmăritor");
         check(td.companyOf("selectel.ru.evil.com") == null, "2.8.0: domeniu care doar conține numele: nu se potrivește");
         java.util.Set<String> names = new java.util.HashSet<String>();
         for (TrackerDetector.Tracker x : td.all()) names.add(x.name);

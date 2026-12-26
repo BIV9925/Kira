@@ -6,6 +6,7 @@ Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 - **Instagram** nu mai este semnalat când este actualizat de „Meta App Installer” în loc de Google Play. Dacă o aplicație are semnătura publicată de producătorul ei, felul în care își împachetează și își încarcă codul nu mai este un semn rău, ci doar o notă în raport. O imitație nu poate avea semnătura asta și este verificată ca înainte.
 - După o actualizare a Kira, avertismentele rămase de la ultima scanare sunt verificate din nou, singure.
 - Raportul unei aplicații și listele arată același rezultat.
+- **Domenii contactate:** Kira recunoaște și alte adrese de reclame Google (2mdn.net, googletagservices.com), urmărirea Pinterest și serverele de descărcare Google.
 
 ## 3.0.3
 - **Filtrul web** întreabă acum prin sistemul DNS al telefonului, pe rețeaua folosită chiar atunci. Înainte, cu Wi-Fi și date mobile pornite deodată, putea alege rețeaua greșită.

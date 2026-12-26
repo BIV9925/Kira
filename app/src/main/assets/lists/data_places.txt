@@ -1,6 +1,8 @@
 # Kira 2.8.0 – unde ajung datele: firma din spatele unui urmăritor sau al unui server și țara ei.
 # Țara este a FIRMEI (sediul ei sau al firmei-mamă), nu locul serverului: o firmă din SUA poate avea servere în UE și invers.
 # Verificate separat în decembrie 2026: 2GIS (Wikipedia, docs.2gis.com), Selectel (Wikipedia), RongCloud (PitchBook, pkg.go.dev), Pushwoosh (Reuters, 2022).
+# Decembrie 2026: 2mdn.net și googletagservices.com = reclame Google (netify.ai); gvt1.com, gvt2.com = descărcări Google (bleepingcomputer.com); gvt1-cn.com = servere DNS Google (RDAP);
+# recaptcha.net = Google (docs.cloud.google.com); pinimg.com = imagini Pinterest (netify.ai); trk/ct/log/ads.pinterest.com = în lista de urmăritori HaGeZi Pro.
 # Celelalte sunt sediile cunoscute public ale firmelor. Firmele fără țară sigură lipsesc de aici și apar în raport cu „țara neconfirmată”.
 # Format:  Nume | firmă | țară | prefixe de pachet | domenii
 # Dacă numele există în trackers.txt, linia îi adaugă doar firma și țara. Altfel e un serviciu (hărți, servere), nu un urmăritor.
@@ -95,7 +97,9 @@ Selectel (servere) | Selectel | Rusia |  | selectel.ru, selectel.com, selcdn.ru,
 RongCloud (mesaje și apeluri) | RongCloud | China | io.rong, cn.rongcloud | rongcloud.cn, rong-api.com, sg-light-api.com, us-light-api.com, sg-b-light-api.com, sau-light-api.com
 Yandex (servicii) | Yandex | Rusia | com.yandex.mapkit | yandex.ru, yandex.net, yandex.com, yandexcloud.net
 VK și Mail.ru (servicii) | VK | Rusia |  | vk.com, vk.ru, mail.ru
-Google (servicii) | Google | SUA |  | google.com, googleapis.com, gstatic.com, firebaseio.com, googleusercontent.com, crashlytics.com
+Google (servicii) | Google | SUA |  | google.com, googleapis.com, gstatic.com, firebaseio.com, googleusercontent.com, crashlytics.com, gvt1.com, gvt2.com, gvt1-cn.com, recaptcha.net
+Pinterest (reclame și statistici) | Pinterest | SUA |  |
+Pinterest (servicii) | Pinterest | SUA |  | pinterest.com, pinimg.com
 Meta (servicii) | Meta (Facebook) | SUA |  | facebook.com, facebook.net, fbcdn.net, instagram.com, whatsapp.net
 Amazon AWS (servere) | Amazon | SUA |  | amazonaws.com, cloudfront.net
 Microsoft (servicii) | Microsoft | SUA |  | azure.com, windows.net, azurewebsites.net, azureedge.net, microsoft.com
