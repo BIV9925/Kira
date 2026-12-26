@@ -1074,6 +1074,10 @@ final class Pages {
             add(ui.note(problem));
             if (WebFilterVpn.problemDetails != null) add(ui.note(WebFilterVpn.problemDetails));
         }
+        if (!on && !starting && prefs().getBoolean(WebFilterVpn.RETRY, false)) {
+            add(ui.note("Kira încearcă singură din nou, la fiecare 15 minute și când o deschizi."));
+            second("Nu mai încerca", () -> { prefs().edit().remove(WebFilterVpn.RETRY).apply(); a.rerender(); });
+        }
         if (on || starting) second("Oprește filtrul", a::toggleFilter); else primary("Pornește filtrul", a::toggleFilter);
         long lost = WebFilterVpn.dropped.get();
         if (on && lost > 20) add(ui.note(num(lost, "întrebare lăsată", "întrebări lăsate") + " fără răspuns, pentru că erau prea multe deodată. Aplicațiile le repetă singure."));

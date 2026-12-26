@@ -48,10 +48,12 @@ final class DnsWire {
 
     /**
      * 3.0.3: names through which a phone or a browser learns that it may ask another, encrypted DNS server directly, past the filter.
-     * "resolver.arpa" must not be passed on by a DNS forwarder (RFC 9462, 6.1); the other is Mozilla's sign for "this network filters names".
+     * "resolver.arpa" must not be passed on by a DNS forwarder (RFC 9462, 6.1); the others are Mozilla's sign for "this network filters names" and Firefox's
+     * own servers: without them Firefox asks the phone again, like the other browsers.
      */
     static boolean detour(String name) {
-        return name != null && (name.equals("resolver.arpa") || name.endsWith(".resolver.arpa") || name.equals("use-application-dns.net"));
+        return name != null && (name.equals("resolver.arpa") || name.endsWith(".resolver.arpa") || name.equals("use-application-dns.net")
+            || name.equals("mozilla.cloudflare-dns.com") || name.equals("firefox.dns.nextdns.io"));
     }
 
     /** An answer without records: the question comes back with this result code. */

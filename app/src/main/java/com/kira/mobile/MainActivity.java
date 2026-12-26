@@ -264,6 +264,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         ScanEngine.addListener(scanListener);
+        WebFilterVpn.resume(this);
         if (!ready) return;
         rerender();
         Workers.MISC.execute(() -> {

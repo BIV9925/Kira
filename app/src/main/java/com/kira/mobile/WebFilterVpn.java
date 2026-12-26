@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class WebFilterVpn extends VpnService {
     public static final String ACTION_START = "com.kira.mobile.VPN_START", ACTION_STOP = "com.kira.mobile.VPN_STOP";
     private static final String TAG = "KiraFilter";
-    private static final String TUN_ADDR = "10.111.222.1", DNS_ADDR = "10.111.222.2", DNS_ADDR_2 = "10.111.222.3";
+    private static final String TUN_ADDR = "10.111.222.1", DNS_ADDR = "10.111.222.2";
     private static volatile boolean running;
     /** 3.0.0: questions waiting for an answer. An app that asks without end can no longer fill the memory: what does not fit is dropped and asked again by the app. */
     private static final int QUEUE = 256;
@@ -93,13 +93,33 @@ public final class WebFilterVpn extends VpnService {
         try { c.startForegroundService(new Intent(c, WebFilterVpn.class).setAction(ACTION_START).putExtra(EXTRA_USER, byUser)); }
         catch (RuntimeException e) { starting = false; throw e; }
     }
+    /**
+     * 3.0.3: turns the filter back on if it should be on: after a restart of the phone, after the system closed Kira to save battery or memory,
+     * or after the network stopped answering for a while. Called at boot, when Kira is opened and every 15 minutes.
+     */
+    static void resume(Context c) {
+        SharedPreferences p = Prefs.of(c);
+        if (running || starting || !(p.getBoolean("web_filter", false) || p.getBoolean(RETRY, false))) return;
+        try {
+            if (prepare(c) != null) { p.edit().putBoolean("web_filter", false).remove(RETRY).apply(); return; }   // another VPN took its place
+            start(c, false);
+        } catch (Throwable e) {      // Android refused the start from the background: one tap turns it on. Said once, not every 15 minutes
+            if (p.getBoolean(TOLD, false)) return;
+            p.edit().putBoolean(TOLD, true).apply();
+            Notifier.action(c, 9202, "Filtrul web s-a oprit", "Atinge ca să deschizi Kira. Filtrul pornește singur.",
+                new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        }
+    }
+    /** RETRY: the filter was on and stopped because the network did not answer. TOLD: the notification above was already shown. */
+    static final String RETRY = "web_filter_retry", TOLD = "web_filter_told";
+
     public static void stop(Context c) { c.startService(new Intent(c, WebFilterVpn.class).setAction(ACTION_STOP)); }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             stopAsked = true;
             problem = null;
-            Prefs.of(this).edit().putBoolean("web_filter", false).apply();
+            Prefs.of(this).edit().putBoolean("web_filter", false).remove(RETRY).apply();
             shutdown();
             stopSelf();
             return START_NOT_STICKY;
@@ -155,9 +175,13 @@ public final class WebFilterVpn extends VpnService {
     private void giveUp(String why) {
         problemDetails = why.equals(NO_ANSWER) || why.equals(NO_ACCESS) ? details() : null;
         problem = why;
-        Prefs.of(this).edit().putBoolean("web_filter", false).apply();
+        SharedPreferences p = Prefs.of(this);
+        boolean again = p.getBoolean(RETRY, false), network = why.equals(NO_ANSWER) || why.equals(NO_ACCESS);
+        // it was on, so the user wants it on: tried again later, by itself
+        p.edit().putBoolean(RETRY, network && (again || p.getBoolean("web_filter", false))).putBoolean("web_filter", false).apply();
         shutdown();
         stopSelf();
+        if (again && network) return;      // already said
         Notifier.action(this, NOTIF_PROBLEM, "Filtrul web s-a oprit", why,
             new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_TAB, "settings").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
     }
@@ -194,20 +218,12 @@ public final class WebFilterVpn extends VpnService {
         return false;
     }
 
-    /**
-     * 3.0.3: every start uses the other address. Android then forgets the names it already knew; otherwise a site opened before
-     * the filter (or before a category was turned on) would keep opening from Android's memory.
-     */
-    private boolean secondAddress;
-
     private void establish() throws Exception {
-        secondAddress = !secondAddress;
-        String dnsAddr = secondAddress ? DNS_ADDR_2 : DNS_ADDR;
         Builder b = new Builder()
             .setSession("Kira – filtru web")
             .addAddress(TUN_ADDR, 32)
-            .addDnsServer(dnsAddr)
-            .addRoute(dnsAddr, 32)
+            .addDnsServer(DNS_ADDR)
+            .addRoute(DNS_ADDR, 32)
             .allowFamily(OsConstants.AF_INET6)      // 3.0.2: without this Android blocks ALL IPv6 traffic while the filter is on
             .setBlocking(true)
             .setMtu(1500);
@@ -220,25 +236,31 @@ public final class WebFilterVpn extends VpnService {
         asked.set(0); answered.set(0); failed.set(0); dropped.set(0);
         health.reset();
         running = true;
-        Prefs.of(this).edit().putBoolean("web_filter", true).apply();
+        Prefs.of(this).edit().putBoolean("web_filter", true).remove(RETRY).remove(TOLD).apply();
         reader = new Thread(new Runnable() { @Override public void run() { loop(); } }, "kira-dns");
         reader.start();
     }
 
-    /** A category was turned on or off: a new tunnel replaces the old one, so that Android and the browsers ask for every name again. */
+    /**
+     * 3.0.3: a category was turned on or off. Android remembers the names it already asked for, so a site opened a little earlier would keep
+     * opening. It only forgets them when the tunnel really closes: a new tunnel over the old one keeps the memory (seen on Android 14).
+     */
     private void reopen() {
         new Thread(new Runnable() { @Override public void run() {
             synchronized (WebFilterVpn.this) {
                 if (!running || stopAsked) return;
-                ParcelFileDescriptor old = tun;
-                ExecutorService oldPool = pool;
-                try { establish(); }
-                catch (Throwable e) { Log.e(TAG, "cannot reopen", e); tun = old; giveUp("Android nu a repornit VPN-ul local. Încearcă din nou."); return; }
+                running = false;
+                ExecutorService oldPool = pool; pool = null;
                 if (oldPool != null) oldPool.shutdownNow();
-                try { old.close(); } catch (Exception ignored) {}
+                try { tun.close(); } catch (Exception ignored) {}
+                tun = null;
+                android.os.SystemClock.sleep(REOPEN_MS);      // Android takes the old network down
+                try { establish(); }
+                catch (Throwable e) { Log.e(TAG, "cannot reopen", e); giveUp("Android nu a repornit VPN-ul local. Încearcă din nou."); }
             }
         } }, "kira-dns-reopen").start();
     }
+    private static final int REOPEN_MS = 700;
 
     private void loop() {
         byte[] buf = new byte[32767];
@@ -547,7 +569,7 @@ public final class WebFilterVpn extends VpnService {
 
     @Override public void onRevoke() {
         stopAsked = true;
-        Prefs.of(this).edit().putBoolean("web_filter", false).apply();
+        Prefs.of(this).edit().putBoolean("web_filter", false).remove(RETRY).apply();
         shutdown();
         stopSelf();
     }

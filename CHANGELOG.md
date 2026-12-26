@@ -5,8 +5,9 @@ Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 ## 3.0.3
 - **Filtrul web** întreabă acum prin sistemul DNS al telefonului, pe rețeaua folosită chiar atunci. Înainte, cu Wi-Fi și date mobile pornite deodată, putea alege rețeaua greșită.
 - **Site-uri pentru adulți:** lista are acum 315.368 de site-uri, față de 105.229.
-- Când pornești o categorie, filtrul o aplică imediat și pentru site-urile deschise de curând.
+- Când pornești o categorie, filtrul o aplică imediat. Înainte, un site deschis cu puțin timp în urmă rămânea accesibil, pentru că Android îi ținea minte adresa.
 - Telefonul și browserele nu mai află prin filtru de servere DNS criptate care l-ar ocoli. Pagina filtrului spune ce să verifici dacă un site tot se deschide.
+- Dacă telefonul închide Kira sau rețeaua nu răspunde o vreme, filtrul repornește singur.
 - Dacă tot nu primește răspuns, pagina filtrului arată și eroarea exactă.
 - **Instagram:** Kira păstra rezultatul vechi până la o actualizare a aplicației. Acum verifică din nou.
 - Pagina filtrului se actualizează singură când filtrul se oprește.
