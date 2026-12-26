@@ -2,6 +2,11 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 3.0.4
+- **Instagram** nu mai este semnalat nici când nu e instalat din Google Play. Dacă o aplicație are semnătura publicată de producătorul ei, felul în care își împachetează codul nu mai este un semn rău. O imitație nu poate avea semnătura asta și este verificată ca înainte.
+- După o actualizare a Kira, avertismentele rămase de la ultima scanare sunt verificate din nou, singure.
+- Raportul unei aplicații și listele arată același rezultat.
+
 ## 3.0.3
 - **Filtrul web** întreabă acum prin sistemul DNS al telefonului, pe rețeaua folosită chiar atunci. Înainte, cu Wi-Fi și date mobile pornite deodată, putea alege rețeaua greșită.
 - **Site-uri pentru adulți:** lista are acum 315.368 de site-uri, față de 105.229.

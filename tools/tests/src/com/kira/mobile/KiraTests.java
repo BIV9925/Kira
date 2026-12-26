@@ -1778,6 +1778,15 @@ public final class KiraTests {
         for (String[] c : new String[][]{{"assets/heliumcore/helium_standalone.dex.force-store", ""}, {"assets/x.dex", ""}, {"assets/x.dex.png", "!"}, {"assets/x.dex.dat", "!"}, {"assets/force-store", "!"}})
             check((PackerDetector.scan(list2(tempZip("classes.dex", codeDex(c1, 3, seeds(2, 3, 0, 1)), c[0], codeDex(c2, 30, seeds(2, 30, 0, 1)))), list("com.bad.a")).disguised != null) == !c[1].isEmpty(),
                 "3.0.2: " + c[0] + (c[1].isEmpty() ? ": cod cu nume deschis, fără alarmă" : ": tot deghizat"));
+        KnownApps ig; try (InputStream in = new FileInputStream(new File(assets, "lists/known_apps.txt"))) { ig = new KnownApps(in); }
+        KnownApps.App insta = ig.byPackage("com.instagram.android");
+        PackerDetector.Result hid = new PackerDetector.Result(); hid.disguised = "assets/a.png"; hid.packer = "X";
+        check(PackerDetector.unlessGenuine(hid, ig.check(insta.pkg, "Instagram", insta.certs).kind) == null, "3.0.4: Instagram cu semnătura Meta: fără alarmă pentru cod");
+        check(PackerDetector.unlessGenuine(hid, ig.check(insta.pkg, "Instagram", list("00aa")).kind) == hid, "3.0.4: Instagram cu altă semnătură: verificat ca înainte");
+        check(PackerDetector.unlessGenuine(hid, ig.check("com.bad.a", "Lanternă", list("00aa")).kind) == hid, "3.0.4: aplicație necunoscută: verificată ca înainte");
+        hid.tampered = "t";
+        PackerDetector.Result jan = PackerDetector.unlessGenuine(hid, KnownApps.Kind.GENUINE);
+        check(jan != null && jan.tampered != null && jan.disguised == null, "3.0.4: arhivă modificată: semnalată chiar și cu semnătura bună");
         byte[] tz = zip("AndroidManifest.xml", "x", "classes.dex", "y");
         for (int i = 0; i < tz.length - 4; i++) if (tz[i] == 'P' && tz[i + 1] == 'K' && tz[i + 2] == 1 && tz[i + 3] == 2) { tz[i + 8] |= 1; break; }
         File tf = File.createTempFile("kira-apk", ".apk"); tf.deleteOnExit(); java.nio.file.Files.write(tf.toPath(), tz);

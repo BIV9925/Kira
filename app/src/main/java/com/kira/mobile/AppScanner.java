@@ -296,6 +296,7 @@ public final class AppScanner {
         else if (!installed && otherKeyThanInstalled(p, certs))
             v.add(Verdict.Level.INFO, 20, "Are același nume tehnic ca aplicația deja instalată, dar e semnată de altcineva. Nu e o actualizare a ei: ia actualizările doar din locul de unde ai instalat aplicația.");
 
+        pack = PackerDetector.unlessGenuine(pack, who.kind);
         boolean codeHidden = pack != null && (pack.codeHidden() || pack.tampered != null || pack.disguised != null);
         if (pack != null) for (PackerDetector.Line l : PackerDetector.lines(pack, accessibility || smsRead || notifListener || deviceAdmin || installs, overlay))
             v.add(l.suspicious ? Verdict.Level.SUSPICIOUS : Verdict.Level.INFO, l.points, l.text);

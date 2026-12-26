@@ -82,6 +82,29 @@ final class FindingsStore {
     /** Changes whenever findings disappear or come back, so that an open page knows it must be drawn again. */
     static volatile int version;
 
+    /**
+     * 3.0.4: after an update of Kira the warnings kept from the last scan are checked again with the new rules. Until now a false alarm
+     * that was already repaired stayed in the lists until the user scanned all the apps again.
+     */
+    static void recheckApps(Context c) {
+        SharedPreferences pr = Prefs.of(c);
+        long now = BuildInfo.versionCode(c);
+        if (pr.getLong("findings_version", 0) == now) return;
+        AppScanner scanner = new AppScanner(c);
+        boolean changed = false;
+        for (Verdict old : load(c, "app")) {
+            android.content.pm.PackageInfo i = scanner.installed(pkg(old));
+            if (i == null) continue;                  // prune() removes the apps that are gone
+            Verdict v = scanner.scanInstalled(i);
+            if (v.level == Verdict.Level.ERROR) continue;
+            updateApp(c, v);
+            changed = true;
+        }
+        ScanCache.get(c).flush();
+        pr.edit().putLong("findings_version", now).apply();
+        settle(c, changed);
+    }
+
     /** The same place on the phone. */
     private static boolean at(Verdict v, String uri) { return uri != null && uri.equals(v.uri); }
 
