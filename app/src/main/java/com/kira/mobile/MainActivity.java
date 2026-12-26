@@ -561,6 +561,7 @@ public final class MainActivity extends Activity {
                 sc.withTrackers = true;
                 PackageInfo p = sc.installed(pkg);
                 if (p != null) r = sc.scanInstalled(p);
+                if (r != null && r.level != Verdict.Level.ERROR) FindingsStore.updateApp(MainActivity.this, r);      // 3.0.4: the lists show the same thing as the report
             } catch (Throwable ignored) {}
             final Verdict res = r;
             ui(() -> {

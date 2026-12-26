@@ -129,6 +129,7 @@ public final class KiraJobService extends JobService {
 
     /** Scans apps installed/updated since the previous call. Returns the verdicts of threats. */
     static List<Verdict> scanChangedApps(Context c, boolean notify) {
+        FindingsStore.recheckApps(c);
         List<Verdict> threats = new ArrayList<Verdict>();
         SharedPreferences p = Prefs.of(c);
         // Android counts the changes from 0 again after every restart: an old number would hide all the apps installed since then

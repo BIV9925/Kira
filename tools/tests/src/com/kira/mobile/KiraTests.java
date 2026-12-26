@@ -1778,6 +1778,23 @@ public final class KiraTests {
         for (String[] c : new String[][]{{"assets/heliumcore/helium_standalone.dex.force-store", ""}, {"assets/x.dex", ""}, {"assets/x.dex.png", "!"}, {"assets/x.dex.dat", "!"}, {"assets/force-store", "!"}})
             check((PackerDetector.scan(list2(tempZip("classes.dex", codeDex(c1, 3, seeds(2, 3, 0, 1)), c[0], codeDex(c2, 30, seeds(2, 30, 0, 1)))), list("com.bad.a")).disguised != null) == !c[1].isEmpty(),
                 "3.0.2: " + c[0] + (c[1].isEmpty() ? ": cod cu nume deschis, fără alarmă" : ": tot deghizat"));
+        KnownApps ig; try (InputStream in = new FileInputStream(new File(assets, "lists/known_apps.txt"))) { ig = new KnownApps(in); }
+        KnownApps.App insta = ig.byPackage("com.instagram.android");
+        AppRules.Result own = AppRules.judge(java.util.Arrays.asList(hit("Kira_Android_Hidden_Dex_Payload", "info")), new AppRules.Facts());
+        check(!own.info.isEmpty() && own.codeSign(), "3.0.4: cod încărcat din memorie, producător neconfirmat: spus ca înainte");
+        own.genuine();
+        check(own.info.isEmpty() && own.lines.isEmpty() && !own.codeSign() && own.notes.size() == 1, "3.0.4: același cod la Instagram adevărat: doar o notă, fără Atenție");
+        AppRules.Facts sly = new AppRules.Facts(); sly.hidden = true;
+        AppRules.Result bad = AppRules.judge(java.util.Arrays.asList(hit("MINER_XMRIG", "malware")), sly);
+        bad.genuine();
+        check(!bad.lines.isEmpty(), "3.0.4: regulile grave rămân și la semnătura bună");
+        PackerDetector.Result hid = new PackerDetector.Result(); hid.disguised = "assets/a.png"; hid.packer = "X";
+        check(PackerDetector.unlessGenuine(hid, ig.check(insta.pkg, "Instagram", insta.certs).kind) == null, "3.0.4: Instagram cu semnătura Meta: fără alarmă pentru cod");
+        check(PackerDetector.unlessGenuine(hid, ig.check(insta.pkg, "Instagram", list("00aa")).kind) == hid, "3.0.4: Instagram cu altă semnătură: verificat ca înainte");
+        check(PackerDetector.unlessGenuine(hid, ig.check("com.bad.a", "Lanternă", list("00aa")).kind) == hid, "3.0.4: aplicație necunoscută: verificată ca înainte");
+        hid.tampered = "t";
+        PackerDetector.Result jan = PackerDetector.unlessGenuine(hid, KnownApps.Kind.GENUINE);
+        check(jan != null && jan.tampered != null && jan.disguised == null, "3.0.4: arhivă modificată: semnalată chiar și cu semnătura bună");
         byte[] tz = zip("AndroidManifest.xml", "x", "classes.dex", "y");
         for (int i = 0; i < tz.length - 4; i++) if (tz[i] == 'P' && tz[i + 1] == 'K' && tz[i + 2] == 1 && tz[i + 3] == 2) { tz[i + 8] |= 1; break; }
         File tf = File.createTempFile("kira-apk", ".apk"); tf.deleteOnExit(); java.nio.file.Files.write(tf.toPath(), tz);
@@ -1813,6 +1830,8 @@ public final class KiraTests {
         check(t.contains("a căutat events.appsflyer.com") && t.contains("Selectel, Rusia: adresa s3.ru-1.storage.selcdn.ru") && t.contains("Ogury, țara neconfirmată"), "2.8.0: raportul separă ce a văzut, ce e în cod și ce e doar scris");
         check(t.indexOf("Căutate cu adevărat") < t.indexOf("Cod al firmei") && t.contains("nu neapărat locul serverului"), "2.8.0: raportul spune limitele");
         check(DataPlaces.of(td, td.scanDex(fakeDex("Lcom/ok/Main;")), null).headline() == null, "2.8.0: aplicație fără firme cunoscute: niciun rând în plus");
+        for (String host : new String[]{"s0.2mdn.net", "www.googletagservices.com", "trk.pinterest.com"}) check(td.forDomain(host) != null && td.companyOf(host).country != null, "3.0.4: " + host + ": reclame sau urmărire, cu firmă");
+        for (String host : new String[]{"redirector.gvt1.com", "redirector.gvt1-cn.com", "www.recaptcha.net", "api.pinterest.com", "i.pinimg.com"}) check(td.forDomain(host) == null && td.companyOf(host) != null, "3.0.4: " + host + ": serviciu cu firmă, nu urmăritor");
         check(td.companyOf("selectel.ru.evil.com") == null, "2.8.0: domeniu care doar conține numele: nu se potrivește");
         java.util.Set<String> names = new java.util.HashSet<String>();
         for (TrackerDetector.Tracker x : td.all()) names.add(x.name);

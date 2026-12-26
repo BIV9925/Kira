@@ -6,7 +6,7 @@
 # Un prefix se potrivește doar pe segmente întregi: com.facebook.ads prinde com.facebook.ads.X, nu com.facebook.adsmanager.
 
 Google AdMob | reclame | com.google.android.gms.ads, com.google.ads | googleads.g.doubleclick.net, pagead2.googlesyndication.com, admob.com, googleadservices.com, googlesyndication.com
-Google DoubleClick | reclame | com.google.android.gms.ads.doubleclick | doubleclick.net, adservice.google.com
+Google DoubleClick | reclame | com.google.android.gms.ads.doubleclick | doubleclick.net, adservice.google.com, 2mdn.net, googletagservices.com
 Google IMA (reclame video) | reclame | com.google.ads.interactivemedia | imasdk.googleapis.com
 Facebook Audience Network | reclame | com.facebook.ads | an.facebook.com
 AppLovin | reclame | com.applovin | applovin.com, applvn.com
@@ -45,6 +45,7 @@ Google Firebase Analytics | analiză | com.google.firebase.analytics, com.google
 Google Analytics | analiză | com.google.android.gms.analytics, com.google.analytics | google-analytics.com, ssl.google-analytics.com
 Google Tag Manager | analiză | com.google.android.gms.tagmanager | googletagmanager.com
 Facebook Analytics (App Events) | profilare | com.facebook.appevents | graph.facebook.com
+Pinterest (reclame și statistici) | analiză |  | trk.pinterest.com, ct.pinterest.com, log.pinterest.com, ads.pinterest.com
 Facebook Login | social | com.facebook.login | 
 Facebook Share | social | com.facebook.share | 
 AppsFlyer | profilare | com.appsflyer | appsflyer.com, appsflyersdk.com

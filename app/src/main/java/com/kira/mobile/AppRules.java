@@ -54,6 +54,13 @@ final class AppRules {
 
         /** Risky code that says something together with Accessibility and overlay windows. */
         boolean codeSign() { return risky.size() >= 2 || risky.contains("dynamic") || risky.contains("sms"); }
+
+        /**
+         * 3.0.4: signed with the key its maker publishes. Weak signs (Instagram loads parts of its own code from memory) stay in the report
+         * as notes, as for apps from a store; the serious rules in "lines" still count.
+         */
+        void genuine() { notes.addAll(info); info.clear(); risky.clear(); topics.clear(); }
+
         private void add(Verdict.Level l, int p, String t) { lines.add(new Line(l, p, t)); }
     }
 

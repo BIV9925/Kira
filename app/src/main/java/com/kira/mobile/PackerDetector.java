@@ -194,6 +194,19 @@ final class PackerDetector {
     /** What a verdict line says and weighs. sensitive = the app asks for access banking trojans need. */
     static List<Line> lines(Result r, boolean sensitive) { return lines(r, sensitive, false); }
 
+    /**
+     * 3.0.4: signed with the key its maker publishes (Instagram, banks…): how the maker packs its own code says nothing about danger.
+     * An imitation cannot have this signature, so it is still judged by the lines below. A damaged archive still counts: code can be
+     * glued to a signed APK ("Janus").
+     */
+    static Result unlessGenuine(Result r, KnownApps.Kind kind) {
+        if (r == null || kind != KnownApps.Kind.GENUINE) return r;
+        if (r.tampered == null) return null;
+        Result t = new Result();
+        t.tampered = r.tampered;
+        return t;
+    }
+
     /** overlay = the app can draw over other apps: with code disguised as another file that is enough, with a packer it is not (games do both). */
     static List<Line> lines(Result r, boolean sensitive, boolean overlay) {
         List<Line> out = new ArrayList<Line>();
