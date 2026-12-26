@@ -15,6 +15,7 @@ The EICAR test file is always included so users can verify detection.
 
   python3 tools/build_db.py                 # everything, from scratch
   python3 tools/build_db.py --echap [DIR]   # only refreshes the Echap rows in the existing database (DIR = local clone)
+  python3 tools/build_db.py --feed adult    # only refreshes one list of web sites (threat, scam, adult, gambling)
 """
 import csv, io, os, re, shutil, sqlite3, sys, tempfile, time, urllib.request, zipfile
 from pathlib import Path
@@ -122,8 +123,26 @@ def refresh_echap(folder):
     db.execute('VACUUM'); db.close(); os.replace(tmp, OUT)
     print('OK', OUT, OUT.stat().st_size, 'bytes')
 
+def refresh_feed(cat):
+    url, minimum = next((u, m) for c, u, m in FEEDS if c == cat)
+    vals = {d for l in fetch(url).decode('utf-8', 'replace').splitlines() if (d := clean(l))}
+    if len(vals) < minimum: raise SystemExit(f'{cat}: only {len(vals)} domains')
+    fd, tmp = tempfile.mkstemp(suffix='.db', dir=str(OUT.parent)); os.close(fd)
+    shutil.copyfile(OUT, tmp)
+    db = sqlite3.connect(tmp)
+    db.execute('DELETE FROM domains WHERE source=?', ('feed:' + cat,))
+    db.executemany('INSERT OR IGNORE INTO domains VALUES(?,?,?)', ((d, cat, 'feed:' + cat) for d in vals))
+    old = db.execute("SELECT value FROM metadata WHERE key='counts'").fetchone()[0]
+    db.execute("UPDATE metadata SET value=? WHERE key='counts'", (re.sub(cat + r':\d+', f'{cat}:{len(vals)}', old),))
+    db.execute('INSERT OR REPLACE INTO metadata VALUES(?,?)', (cat, time.strftime('%Y-%m-%d', time.gmtime()) + f': {len(vals)} domains'))
+    db.commit()
+    assert db.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+    db.execute('VACUUM'); db.close(); os.replace(tmp, OUT)
+    print('OK', cat, len(vals), 'domains', OUT.stat().st_size, 'bytes')
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == '--echap': return refresh_echap(sys.argv[2] if len(sys.argv) > 2 else None)
+    if len(sys.argv) > 2 and sys.argv[1] == '--feed': return refresh_feed(sys.argv[2])
     OUT.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(suffix='.db', dir=str(OUT.parent)); os.close(fd)
     db = sqlite3.connect(tmp)

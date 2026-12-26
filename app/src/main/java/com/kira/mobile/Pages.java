@@ -1070,7 +1070,14 @@ final class Pages {
         String problem = WebFilterVpn.problem;
         add(ui.state(on ? "Filtrul este pornit" : starting ? "Filtrul pornește…" : "Filtrul este oprit", on ? Ui.GREEN : Ui.TEXT,
             on ? num(prefs().getLong("filter_blocked", 0), "cerere blocată", "cereri blocate") : starting ? "Kira verifică întâi că internetul va merge." : otherVpn() ? "Ai alt VPN pornit. Filtrul Kira l-ar opri." : "Blochează site-urile periculoase în toate aplicațiile."));
-        if (!on && !starting && problem != null) add(ui.note(problem));
+        if (!on && !starting && problem != null) {
+            add(ui.note(problem));
+            if (WebFilterVpn.problemDetails != null) add(ui.note(WebFilterVpn.problemDetails));
+        }
+        if (!on && !starting && prefs().getBoolean(WebFilterVpn.RETRY, false)) {
+            add(ui.note("Kira încearcă singură din nou, la fiecare 15 minute și când o deschizi."));
+            second("Nu mai încerca", () -> { prefs().edit().remove(WebFilterVpn.RETRY).apply(); a.rerender(); });
+        }
         if (on || starting) second("Oprește filtrul", a::toggleFilter); else primary("Pornește filtrul", a::toggleFilter);
         long lost = WebFilterVpn.dropped.get();
         if (on && lost > 20) add(ui.note(num(lost, "întrebare lăsată", "întrebări lăsate") + " fără răspuns, pentru că erau prea multe deodată. Aplicațiile le repetă singure."));
@@ -1078,13 +1085,18 @@ final class Pages {
         add(ui.group(filterRow("filter_threats", prefs().getBoolean("filter_threats", true), "Site-uri periculoase", "Malware, phishing, înșelătorii"),
             filterRow("filter_adult", Prefs.filterAdult(a), "Site-uri pentru adulți", null), filterRow("filter_gambling", Prefs.filterGambling(a), "Jocuri de noroc", null)));
         add(ui.group(nav(R.drawable.ic_k_web, "Site-uri blocate de Kira", "blocked").value(String.valueOf(AutoQuarantine.blocked(a).size()))));
+        if (on) {
+            String fixed = WebFilterVpn.privateDns(a);
+            if (fixed != null) add(ui.note("În Android este setat un „DNS privat” (" + fixed + "). Numele site-urilor pot trece pe lângă filtru. Alege „Automat” în Setări Android › Conexiune › DNS privat."));
+            add(ui.note("Un site tot se deschide? Închide și redeschide browserul. Dacă nu ajută, caută în setările browserului „DNS securizat” și oprește-l: prin el, browserul ocolește filtrul."));
+        }
         if (on) add(ui.note("De la pornire: " + num(WebFilterVpn.asked.get(), "întrebare", "întrebări") + " de la aplicații, " + num(WebFilterVpn.answered.get(), "răspuns", "răspunsuri")
             + ", " + WebFilterVpn.failed.get() + " fără răspuns de la rețea."));
         return "Filtru web";
     }
 
     private Ui.Row filterRow(String key, boolean on, String title, String sub) {
-        return ui.row(title).sub(sub).toggle(on, (s, now) -> { prefs().edit().putBoolean(key, now).apply(); WebFilterVpn.settingsChanged(a); });
+        return ui.row(title).sub(sub).toggle(on, (s, now) -> { prefs().edit().putBoolean(key, now).apply(); WebFilterVpn.categoriesChanged(a); });
     }
 
     private String scanSettings() {

@@ -203,6 +203,13 @@ public final class MainActivity extends Activity {
     }
 
     /** Re-draws the current page without jumping back to the top. */
+    /** 3.0.2: the filter can turn itself off while its page is open: the page must not keep saying "pornit". */
+    private final Runnable filterTick = new Runnable() { @Override public void run() {
+        if (!on("filter")) return;
+        if (!WebFilterVpn.signature().equals(filterSig)) rerender(); else scroll.postDelayed(this, 1500);
+    } };
+    private String filterSig = "";
+
     void rerender() { if (ready) render(scroll.getScrollY()); }
 
     private void render(final int y) {
@@ -224,6 +231,8 @@ public final class MainActivity extends Activity {
         backButton.setVisibility(stack.size() > 1 ? View.VISIBLE : View.GONE);
         if (backHook != null) backHook.set(stack.size() > 1 || !"home".equals(tab));
         renderedSig = scanSig();
+        scroll.removeCallbacks(filterTick);
+        if (on("filter")) { filterSig = WebFilterVpn.signature(); scroll.postDelayed(filterTick, 1500); }
         if (field != null) {
             EditText e = content.findViewWithTag(field);
             if (e != null) { e.requestFocus(); e.setSelection(Math.max(0, Math.min(cursor, e.length()))); }
@@ -255,6 +264,7 @@ public final class MainActivity extends Activity {
     @Override protected void onResume() {
         super.onResume();
         ScanEngine.addListener(scanListener);
+        WebFilterVpn.resume(this);
         if (!ready) return;
         rerender();
         Workers.MISC.execute(() -> {
@@ -272,7 +282,7 @@ public final class MainActivity extends Activity {
 
     private boolean installed(String pkg) { return FindingsStore.installed(this, pkg); }
 
-    @Override protected void onPause() { ScanEngine.removeListener(scanListener); super.onPause(); }
+    @Override protected void onPause() { if (scroll != null) scroll.removeCallbacks(filterTick); ScanEngine.removeListener(scanListener); super.onPause(); }
 
     // Scans are NOT stopped here: they belong to ScanEngine and continue in the background.
     @Override protected void onDestroy() {

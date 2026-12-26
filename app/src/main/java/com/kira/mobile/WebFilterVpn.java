@@ -54,6 +54,8 @@ public final class WebFilterVpn extends VpnService {
     static final AtomicLong asked = new AtomicLong(), answered = new AtomicLong(), failed = new AtomicLong();
     /** Why the filter did not start or stopped by itself, in the user's words; null = nothing to say. */
     static volatile String problem;
+    /** 3.0.3: the technical side of {@link #problem}, for a screenshot. */
+    static volatile String problemDetails;
     private static volatile boolean starting;
     private static final int NOTIF_ID = 7002, NOTIF_PROBLEM = 9203;
     private static final String EXTRA_USER = "user";
@@ -81,6 +83,9 @@ public final class WebFilterVpn extends VpnService {
     /** The start is being prepared: the check that names can really be resolved takes up to a few seconds. */
     static boolean isStarting() { return starting; }
 
+    /** Changes whenever the filter page has something new to show. */
+    static String signature() { return running + "|" + starting + "|" + problem + "|" + asked + "|" + answered + "|" + failed; }
+
     /** byUser = started from the screen: without any usable connection it is refused, with an explanation. After a restart of the phone Wi-Fi may simply come later. */
     public static void start(Context c, boolean byUser) {
         problem = null;
@@ -88,13 +93,33 @@ public final class WebFilterVpn extends VpnService {
         try { c.startForegroundService(new Intent(c, WebFilterVpn.class).setAction(ACTION_START).putExtra(EXTRA_USER, byUser)); }
         catch (RuntimeException e) { starting = false; throw e; }
     }
+    /**
+     * 3.0.3: turns the filter back on if it should be on: after a restart of the phone, after the system closed Kira to save battery or memory,
+     * or after the network stopped answering for a while. Called at boot, when Kira is opened and every 15 minutes.
+     */
+    static void resume(Context c) {
+        SharedPreferences p = Prefs.of(c);
+        if (running || starting || !(p.getBoolean("web_filter", false) || p.getBoolean(RETRY, false))) return;
+        try {
+            if (prepare(c) != null) { p.edit().putBoolean("web_filter", false).remove(RETRY).apply(); return; }   // another VPN took its place
+            start(c, false);
+        } catch (Throwable e) {      // Android refused the start from the background: one tap turns it on. Said once, not every 15 minutes
+            if (p.getBoolean(TOLD, false)) return;
+            p.edit().putBoolean(TOLD, true).apply();
+            Notifier.action(c, 9202, "Filtrul web s-a oprit", "Atinge ca să deschizi Kira. Filtrul pornește singur.",
+                new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
+        }
+    }
+    /** RETRY: the filter was on and stopped because the network did not answer. TOLD: the notification above was already shown. */
+    static final String RETRY = "web_filter_retry", TOLD = "web_filter_told";
+
     public static void stop(Context c) { c.startService(new Intent(c, WebFilterVpn.class).setAction(ACTION_STOP)); }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             stopAsked = true;
             problem = null;
-            Prefs.of(this).edit().putBoolean("web_filter", false).apply();
+            Prefs.of(this).edit().putBoolean("web_filter", false).remove(RETRY).apply();
             shutdown();
             stopSelf();
             return START_NOT_STICKY;
@@ -104,7 +129,7 @@ public final class WebFilterVpn extends VpnService {
             synchronized (cache) { cache.clear(); }
             userBlocked = AutoQuarantine.blocked(this);
             logApps = Prefs.dnsPerApp(this);
-            if (tun != null) return START_STICKY;
+            if (tun != null) { if (intent.getBooleanExtra(EXTRA_REOPEN, false)) reopen(); return START_STICKY; }
         }
         // Android restarts the service without an intent: only if the filter was on
         if (intent == null && !Prefs.of(this).getBoolean("web_filter", false)) { shutdown(); stopSelf(); return START_NOT_STICKY; }
@@ -148,10 +173,15 @@ public final class WebFilterVpn extends VpnService {
 
     /** The filter must never leave the phone without internet: it turns itself off and says why. */
     private void giveUp(String why) {
+        problemDetails = why.equals(NO_ANSWER) || why.equals(NO_ACCESS) ? details() : null;
         problem = why;
-        Prefs.of(this).edit().putBoolean("web_filter", false).apply();
+        SharedPreferences p = Prefs.of(this);
+        boolean again = p.getBoolean(RETRY, false), network = why.equals(NO_ANSWER) || why.equals(NO_ACCESS);
+        // it was on, so the user wants it on: tried again later, by itself
+        p.edit().putBoolean(RETRY, network && (again || p.getBoolean("web_filter", false))).putBoolean("web_filter", false).apply();
         shutdown();
         stopSelf();
+        if (again && network) return;      // already said
         Notifier.action(this, NOTIF_PROBLEM, "Filtrul web s-a oprit", why,
             new Intent(this, MainActivity.class).putExtra(MainActivity.EXTRA_TAB, "settings").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));
     }
@@ -202,14 +232,35 @@ public final class WebFilterVpn extends VpnService {
         tun = b.establish();
         if (tun == null) throw new IllegalStateException("VPN permission missing");
         out = new FileOutputStream(tun.getFileDescriptor());
-        pool = new ThreadPoolExecutor(6, 6, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<Runnable>(QUEUE), (r, e) -> dropped.incrementAndGet());      // a new one at every start: shutdown() ends the old one
+        pool = new ThreadPoolExecutor(12, 12, 30, TimeUnit.SECONDS, new ArrayBlockingQueue<Runnable>(QUEUE), (r, e) -> dropped.incrementAndGet());      // a new one at every start: shutdown() ends the old one
         asked.set(0); answered.set(0); failed.set(0); dropped.set(0);
         health.reset();
         running = true;
-        Prefs.of(this).edit().putBoolean("web_filter", true).apply();
+        Prefs.of(this).edit().putBoolean("web_filter", true).remove(RETRY).remove(TOLD).apply();
         reader = new Thread(new Runnable() { @Override public void run() { loop(); } }, "kira-dns");
         reader.start();
     }
+
+    /**
+     * 3.0.3: a category was turned on or off. Android remembers the names it already asked for, so a site opened a little earlier would keep
+     * opening. It only forgets them when the tunnel really closes: a new tunnel over the old one keeps the memory (seen on Android 14).
+     */
+    private void reopen() {
+        new Thread(new Runnable() { @Override public void run() {
+            synchronized (WebFilterVpn.this) {
+                if (!running || stopAsked) return;
+                running = false;
+                ExecutorService oldPool = pool; pool = null;
+                if (oldPool != null) oldPool.shutdownNow();
+                try { tun.close(); } catch (Exception ignored) {}
+                tun = null;
+                android.os.SystemClock.sleep(REOPEN_MS);      // Android takes the old network down
+                try { establish(); }
+                catch (Throwable e) { Log.e(TAG, "cannot reopen", e); giveUp("Android nu a repornit VPN-ul local. Încearcă din nou."); }
+            }
+        } }, "kira-dns-reopen").start();
+    }
+    private static final int REOPEN_MS = 700;
 
     private void loop() {
         byte[] buf = new byte[32767];
@@ -243,6 +294,12 @@ public final class WebFilterVpn extends VpnService {
         if (dnsLen < 12) return;
         asked.incrementAndGet();
         final String qname = DnsWire.qname(pkt, dnsOff, dnsLen);
+        if (DnsWire.detour(qname)) {
+            byte[] dns = DnsWire.answer(pkt, dnsOff, dnsLen, DnsWire.NXDOMAIN);
+            reply(pkt, ihl, dns, dns.length);
+            answered.incrementAndGet();
+            return;
+        }
         final boolean isBlocked = qname != null && blocked(qname);
         final SystemDefense.Ioc c2 = isBlocked ? SystemDefense.get(this).domain(qname) : null;
         if (c2 != null) c2Alert(pkt, ihl, qname, c2);                       // 2.7.0: always, even without the per-app log
@@ -293,25 +350,68 @@ public final class WebFilterVpn extends VpnService {
         }
     }
 
-    /** The network's DNS servers, one after another. Null = none answered. */
+    /**
+     * 3.0.3: the question goes first through Android's own resolver, on the network the phone really uses: the same way every app asks without Kira
+     * (saved network settings and "DNS privat" included). Only if that fails, straight to the network's DNS servers. Null = no answer at all.
+     */
     private byte[] ask(byte[] data, int off, int len) {
         Network net = upstreamNet;
+        StringBuilder why = new StringBuilder();
+        boolean system = Build.VERSION.SDK_INT >= 29 && net != null;
+        if (system && !direct) { byte[] r = SystemDns.ask(net, data, off, len, why); if (r != null) return r; }
         for (InetAddress server : upstream) {
             DatagramSocket s = null;
+            String what = why.length() == 0 ? "" : " · ";
             try {
                 s = new DatagramSocket();
                 protect(s);
-                if (net != null) try { net.bindSocket(s); } catch (Exception ignored) {}
+                if (net != null) try { net.bindSocket(s); } catch (Exception e) { why.append(what).append("legare: ").append(DnsWire.reason(e)); what = " · "; }
                 byte[] resp = DnsWire.exchange(s, new InetSocketAddress(server, 53), data, off, len, ASK_MS);
-                if (resp != null) return resp;
+                if (resp != null) { direct = true; return resp; }
+                why.append(what).append(DnsWire.kind(server)).append(": fără răspuns");
             } catch (Exception e) {
-                Log.w(TAG, "no answer from the network's DNS: " + e.getClass().getSimpleName());
+                why.append(what).append(DnsWire.kind(server)).append(": ").append(DnsWire.reason(e));
             } finally { if (s != null) s.close(); }
         }
+        if (system && direct) { direct = false; byte[] r = SystemDns.ask(net, data, off, len, why); if (r != null) return r; }
         upstreamCheckedAt = 0;
+        lastWhy = why.toString();
+        Log.w(TAG, "no answer: " + lastWhy);
         return null;
     }
     private static final int ASK_MS = 2500;
+    /** The direct way worked where Android's resolver did not. */
+    private volatile boolean direct;
+    private volatile String lastWhy = "";
+
+    /** Shown under the reason on the filter page. No addresses: only what kind of server and which error. */
+    private String details() {
+        return "Detalii tehnice: Android " + Build.VERSION.RELEASE + " · " + upstreamKind + " · " + (lastWhy.isEmpty() ? "nicio eroare" : lastWhy);
+    }
+
+    /** Android 10+. A class of its own, so that older phones never load it. */
+    @android.annotation.TargetApi(29) private static final class SystemDns {
+        static byte[] ask(Network net, byte[] data, int off, int len, StringBuilder why) {
+            final byte[] q = java.util.Arrays.copyOfRange(data, off, off + len);
+            final byte[][] got = new byte[1][];
+            final String[] err = {"fără răspuns"};
+            final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            android.os.CancellationSignal cancel = new android.os.CancellationSignal();
+            try {
+                android.net.DnsResolver.getInstance().rawQuery(net, q, android.net.DnsResolver.FLAG_EMPTY, new java.util.concurrent.Executor() { @Override public void execute(Runnable r) { r.run(); } }, cancel,
+                    new android.net.DnsResolver.Callback<byte[]>() {
+                        @Override public void onAnswer(byte[] a, int rcode) { if (a != null && a.length >= 12) got[0] = a; done.countDown(); }
+                        @Override public void onError(android.net.DnsResolver.DnsException e) { err[0] = DnsWire.reason(e.getCause() != null ? e.getCause() : e); done.countDown(); }
+                    });
+                if (!done.await(5, TimeUnit.SECONDS)) cancel.cancel();
+            } catch (InterruptedException e) { cancel.cancel(); Thread.currentThread().interrupt(); }
+            catch (Exception e) { err[0] = DnsWire.reason(e); }
+            byte[] a = got[0];
+            if (a == null) { why.append("Android: ").append(err[0]); return null; }
+            a = a.clone(); a[0] = q[0]; a[1] = q[1];      // the app waits for its own question number
+            return a;
+        }
+    }
 
     /** Sends a DNS answer back to the app that asked. */
     private void reply(byte[] req, int ihl, byte[] dns, int dnsLen) {
@@ -392,24 +492,44 @@ public final class WebFilterVpn extends VpnService {
             res = (Prefs.of(this).getBoolean("filter_threats", true) && (cats.contains("threat") || cats.contains("scam")))
                 || (Prefs.filterAdult(this) && cats.contains("adult"))
                 || (Prefs.filterGambling(this) && cats.contains("gambling"));
-        } catch (Exception ignored) {}
+        } catch (Exception e) { Log.w(TAG, "list not read", e); return res; }     // not remembered: the next question looks again
         synchronized (cache) { cache.put(host, res); }
         return res;
     }
 
     /** Clears cached decisions after the user changes the categories. */
-    static void settingsChanged(Context c) {
-        if (running) c.startService(new Intent(c, WebFilterVpn.class).setAction("com.kira.mobile.VPN_REFRESH"));
+    static void settingsChanged(Context c) { refresh(c, false); }
+    static void categoriesChanged(Context c) { refresh(c, true); }
+    private static void refresh(Context c, boolean reopen) {
+        if (running) c.startService(new Intent(c, WebFilterVpn.class).setAction("com.kira.mobile.VPN_REFRESH").putExtra(EXTRA_REOPEN, reopen));
+    }
+    private static final String EXTRA_REOPEN = "reopen";
+
+    /** The fixed "DNS privat" server set in Android, or null. Names asked through it go encrypted past any DNS filter. */
+    static String privateDns(Context c) {
+        if (Build.VERSION.SDK_INT < 28) return null;
+        try {
+            ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+            LinkProperties lp = cm.getLinkProperties(cm.getActiveNetwork());
+            return lp == null ? null : lp.getPrivateDnsServerName();
+        } catch (Exception e) { return null; }
     }
 
+    /**
+     * 3.0.3: the network Android itself uses now comes first. Until now it was the first one in Android's list: with Wi-Fi and mobile data on
+     * at the same time that could be the mobile one, whose DNS server does not answer over Wi-Fi, and nothing on the phone found the internet.
+     */
     private void refreshUpstream(boolean force) {
         long now = System.currentTimeMillis();
         if (!force && now - upstreamCheckedAt < 60_000 && !upstream.isEmpty()) return;
         upstreamCheckedAt = now;
         List<InetAddress> found = new ArrayList<InetAddress>();
         Network chosen = null;
+        int best = -1;
         boolean valid = false;
+        String kind = "nicio rețea";
         ConnectivityManager cm = getSystemService(ConnectivityManager.class);
+        Network active = cm == null ? null : cm.getActiveNetwork();      // Kira is outside its own VPN, so this is the real network
         if (cm != null) for (Network n : cm.getAllNetworks()) {
             NetworkCapabilities caps = cm.getNetworkCapabilities(n);
             if (caps == null || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue;
@@ -419,8 +539,11 @@ public final class WebFilterVpn extends VpnService {
             for (InetAddress a : lp.getDnsServers()) if (a instanceof Inet4Address) dns.add(a);
             for (InetAddress a : lp.getDnsServers()) if (!(a instanceof Inet4Address)) dns.add(a);
             if (dns.isEmpty()) continue;
-            boolean validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED);
-            if (chosen == null || validated) { chosen = n; found = dns; valid = validated; if (validated) break; }
+            boolean validated = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED), mobile = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+            int rank = DnsWire.rank(n.equals(active), validated, mobile);
+            if (rank <= best) continue;
+            best = rank; chosen = n; found = dns; valid = validated;
+            kind = (mobile ? "date mobile" : caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ? "Wi-Fi" : "altă rețea") + (active == null ? ", oprită pentru Kira" : n.equals(active) ? "" : ", nu cea principală");
         }
         if (found.isEmpty()) {
             // Last resort only when the network reports no DNS server: Quad9 (non-profit, no logging of IPs).
@@ -429,7 +552,9 @@ public final class WebFilterVpn extends VpnService {
         upstream = found;
         upstreamNet = chosen;
         upstreamValid = valid;
+        upstreamKind = kind;
     }
+    private volatile String upstreamKind = "";
 
     private synchronized void shutdown() {
         running = false;
@@ -444,7 +569,7 @@ public final class WebFilterVpn extends VpnService {
 
     @Override public void onRevoke() {
         stopAsked = true;
-        Prefs.of(this).edit().putBoolean("web_filter", false).apply();
+        Prefs.of(this).edit().putBoolean("web_filter", false).remove(RETRY).apply();
         shutdown();
         stopSelf();
     }

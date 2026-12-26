@@ -13,6 +13,24 @@ final class DnsWire {
     static final int SERVFAIL = 2, NXDOMAIN = 3;
     private DnsWire() {}
 
+    /** Which network to ask: the one Android uses, then one that surely reaches the internet, then Wi-Fi before mobile data. */
+    static int rank(boolean active, boolean validated, boolean mobile) { return (active ? 4 : 0) + (validated ? 2 : 0) + (mobile ? 0 : 1); }
+
+    /** "IPv4 local", "IPv6 public"…: enough to understand a failure, without the address itself. */
+    static String kind(java.net.InetAddress a) {
+        boolean v6 = a instanceof java.net.Inet6Address, local = a.isLinkLocalAddress() || a.isSiteLocalAddress() || a.isLoopbackAddress() || v6 && (a.getAddress()[0] & 0xfe) == 0xfc;
+        return (v6 ? "IPv6" : "IPv4") + (a.isLinkLocalAddress() ? " link-local" : local ? " local" : " public");
+    }
+
+    /** The error code (EPERM, ENETUNREACH…) if there is one, otherwise the kind of error. */
+    static String reason(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\\bE[A-Z]{3,}\\b").matcher(String.valueOf(t.getMessage()));
+            if (m.find()) return m.group();
+        }
+        return e.getClass().getSimpleName();
+    }
+
     /** The name asked for, in small letters, or null. */
     static String qname(byte[] p, int off, int len) {
         int i = off + 12, end = off + len;
@@ -26,6 +44,16 @@ final class DnsWire {
             i += 1 + l;
         }
         return b.length() == 0 ? null : b.toString().toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * 3.0.3: names through which a phone or a browser learns that it may ask another, encrypted DNS server directly, past the filter.
+     * "resolver.arpa" must not be passed on by a DNS forwarder (RFC 9462, 6.1); the others are Mozilla's sign for "this network filters names" and Firefox's
+     * own servers: without them Firefox asks the phone again, like the other browsers.
+     */
+    static boolean detour(String name) {
+        return name != null && (name.equals("resolver.arpa") || name.endsWith(".resolver.arpa") || name.equals("use-application-dns.net")
+            || name.equals("mozilla.cloudflare-dns.com") || name.equals("firefox.dns.nextdns.io"));
     }
 
     /** An answer without records: the question comes back with this result code. */

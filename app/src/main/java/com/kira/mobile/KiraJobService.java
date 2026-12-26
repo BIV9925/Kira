@@ -50,6 +50,7 @@ public final class KiraJobService extends JobService {
                 stop(params.getJobId()).set(false);
                 try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND); } catch (Throwable ignored) {}
                 try {
+                    WebFilterVpn.resume(KiraJobService.this);
                     if (params.getJobId() == JOB_DAILY) { dailyScan(KiraJobService.this); return; }
                     if (params.getJobId() == JOB_UPDATE) {
                         new SignatureUpdater(KiraJobService.this).updateAll(new SignatureUpdater.Progress() {

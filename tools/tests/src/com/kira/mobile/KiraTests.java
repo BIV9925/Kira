@@ -1853,6 +1853,12 @@ public final class KiraTests {
             try (java.net.DatagramSocket c2 = new java.net.DatagramSocket()) { r = DnsWire.exchange(c2, new java.net.InetSocketAddress(lo, mute.getLocalPort()), q, 0, q.length, 300); }
             check(r == null && System.nanoTime() - at < 2_000_000_000L, "3.0.2: DNS: server mut: renunță la timp");
         }
+        check(DnsWire.rank(true, false, true) > DnsWire.rank(false, true, false) && DnsWire.rank(false, true, true) > DnsWire.rank(false, false, false) && DnsWire.rank(false, true, false) > DnsWire.rank(false, true, true),
+            "3.0.3: DNS: rețeaua folosită de telefon înaintea celorlalte");
+        check(DnsWire.detour("_dns.resolver.arpa") && DnsWire.detour("use-application-dns.net") && !DnsWire.detour("example.com") && !DnsWire.detour("2.0.0.10.in-addr.arpa") && !DnsWire.detour(null), "3.0.3: DNS: ocolirea filtrului");
+        check("EPERM".equals(DnsWire.reason(new java.io.IOException("x", new Exception("sendto failed: EPERM (Operation not permitted)")))) && "IOException".equals(DnsWire.reason(new java.io.IOException())), "3.0.3: DNS: codul erorii");
+        check("IPv4 local".equals(DnsWire.kind(java.net.InetAddress.getByName("192.168.1.1"))) && "IPv6 link-local".equals(DnsWire.kind(java.net.InetAddress.getByName("fe80::1")))
+            && "IPv6 local".equals(DnsWire.kind(java.net.InetAddress.getByName("fd00::1"))) && "IPv4 public".equals(DnsWire.kind(java.net.InetAddress.getByName("9.9.9.9"))), "3.0.3: DNS: felul serverului, fără adresă");
         DnsHealth h = new DnsHealth(); boolean early = false;
         for (int i = 0; i < 30; i++) early |= h.fail(1000 + i * 100);
         check(!early && h.fail(20_000), "3.0.2: filtrul se declară mort doar după mai multe secunde fără niciun răspuns");

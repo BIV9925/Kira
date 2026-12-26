@@ -5,7 +5,7 @@
    ```bash
    KIRA_AAB=1 bash build-termux-debian.sh
    ```
-   Rezultat: `build-output/Kira-3.0.2.aab`. Scriptul cere parola; cheia și parola nu ajung în depozit.
+   Rezultat: `build-output/Kira-3.0.3.aab`. Scriptul cere parola; cheia și parola nu ajung în depozit.
 3. **Creează aplicația** în Play Console, apoi alege cheia **înainte de primul test**: la „Play App Signing” alege să folosești
    cheia ta existentă și urmează pașii din consolă (unealta PEPK). Așa, versiunea din Play are același certificat ca APK-urile
    de pe GitHub. Dacă lași Google să creeze altă cheie, cine are Kira de pe GitHub trebuie s-o dezinstaleze ca să treacă la Play.
@@ -21,5 +21,5 @@ La fiecare versiune nouă crește `versionCode` în `app/build.gradle`.
 
 ## Actualizare pentru testeri
 1. Fă `.aab`-ul versiunii noi (pasul 2) și încarcă-l în Play Console, pe **același test** unde sunt înscriși testerii.
-2. Un `versionCode` încărcat o dată nu mai poate fi folosit: 3.0.2 are 302.
+2. Un `versionCode` încărcat o dată nu mai poate fi folosit: 3.0.3 are 303.
 3. Dacă Google ține cheia aplicației, Kira din Play și APK-ul de pe GitHub au semnături diferite: una nu se instalează peste cealaltă.
