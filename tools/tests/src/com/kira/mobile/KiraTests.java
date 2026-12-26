@@ -1780,6 +1780,14 @@ public final class KiraTests {
                 "3.0.2: " + c[0] + (c[1].isEmpty() ? ": cod cu nume deschis, fără alarmă" : ": tot deghizat"));
         KnownApps ig; try (InputStream in = new FileInputStream(new File(assets, "lists/known_apps.txt"))) { ig = new KnownApps(in); }
         KnownApps.App insta = ig.byPackage("com.instagram.android");
+        AppRules.Result own = AppRules.judge(java.util.Arrays.asList(hit("Kira_Android_Hidden_Dex_Payload", "info")), new AppRules.Facts());
+        check(!own.info.isEmpty() && own.codeSign(), "3.0.4: cod încărcat din memorie, producător neconfirmat: spus ca înainte");
+        own.genuine();
+        check(own.info.isEmpty() && own.lines.isEmpty() && !own.codeSign() && own.notes.size() == 1, "3.0.4: același cod la Instagram adevărat: doar o notă, fără Atenție");
+        AppRules.Facts sly = new AppRules.Facts(); sly.hidden = true;
+        AppRules.Result bad = AppRules.judge(java.util.Arrays.asList(hit("MINER_XMRIG", "malware")), sly);
+        bad.genuine();
+        check(!bad.lines.isEmpty(), "3.0.4: regulile grave rămân și la semnătura bună");
         PackerDetector.Result hid = new PackerDetector.Result(); hid.disguised = "assets/a.png"; hid.packer = "X";
         check(PackerDetector.unlessGenuine(hid, ig.check(insta.pkg, "Instagram", insta.certs).kind) == null, "3.0.4: Instagram cu semnătura Meta: fără alarmă pentru cod");
         check(PackerDetector.unlessGenuine(hid, ig.check(insta.pkg, "Instagram", list("00aa")).kind) == hid, "3.0.4: Instagram cu altă semnătură: verificat ca înainte");

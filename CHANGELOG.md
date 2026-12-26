@@ -3,7 +3,7 @@
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
 ## 3.0.4
-- **Instagram** nu mai este semnalat nici când nu e instalat din Google Play. Dacă o aplicație are semnătura publicată de producătorul ei, felul în care își împachetează codul nu mai este un semn rău. O imitație nu poate avea semnătura asta și este verificată ca înainte.
+- **Instagram** nu mai este semnalat când este actualizat de „Meta App Installer” în loc de Google Play. Dacă o aplicație are semnătura publicată de producătorul ei, felul în care își împachetează și își încarcă codul nu mai este un semn rău, ci doar o notă în raport. O imitație nu poate avea semnătura asta și este verificată ca înainte.
 - După o actualizare a Kira, avertismentele rămase de la ultima scanare sunt verificate din nou, singure.
 - Raportul unei aplicații și listele arată același rezultat.
 

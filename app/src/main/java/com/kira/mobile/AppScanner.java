@@ -285,6 +285,7 @@ public final class AppScanner {
         KnownApps.Result who = knownApps(context).check(p.packageName, v.target, certs);
         if (who.kind == KnownApps.Kind.UNVERIFIED && !installed && installedFromStoreWithOtherKey(p, certs))
             who = new KnownApps.Result(KnownApps.Kind.RESIGNED, who.app, p.packageName);
+        if (who.kind == KnownApps.Kind.GENUINE) code.genuine();
         if (who.impostor()) {
             v.add(Verdict.Level.SUSPICIOUS, who.points(), who.text());
             v.category = "Aplicație impostoare (se dă drept " + who.app.name() + ")";
@@ -419,6 +420,7 @@ public final class AppScanner {
         if (debugSigned) caps.add("semnată cu cheie de dezvoltare (normal pentru aplicațiile compilate de tine)");
         if (!caps.isEmpty()) v.capabilities = "Acces sensibil: " + join(caps) + ". Sursă: " + src + ".";
         else v.capabilities = "Sursă: " + src + ".";
+        if (who.kind == KnownApps.Kind.GENUINE && !code.notes.isEmpty()) v.capabilities += "\n\nDe știut: " + join(code.notes);
         v.capabilities += "\n\n" + permissionReport(p, installed);
         finish(v);
         if (v.level != Verdict.Level.CLEAN && v.level != Verdict.Level.ERROR && v.isThreat() && !v.sources.contains(Verdict.SRC_RULES)) v.src(Verdict.SRC_HEURISTIC);
