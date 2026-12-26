@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compilează Kira în Debian (Termux / proot-distro), la fel ca versiunile anterioare.
-# Necesită: OpenJDK 17+, Gradle 8.13+, Android SDK cu platforms;android-34 și build-tools 34/35 (AAPT2 ARM64).
+# Necesită: OpenJDK 17+, Gradle 8.13+, Android SDK cu platforms;android-36 și build-tools 35/36 (AAPT2 ARM64).
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
@@ -20,12 +20,12 @@ GV="$(gradle --version 2>/dev/null | awk '/^Gradle / {print $2; exit}')"
 [ "$(printf '%s\n' "$GV" "8.13" | sort -V | head -n1)" = "8.13" ] || fail "Gradle $GV este prea vechi (minim 8.13)."
 
 SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-if [ ! -f "$ANDROID_HOME/platforms/android-34/android.jar" ]; then
-  [ -x "$SDKMANAGER" ] || fail "Lipsește platforms;android-34 și sdkmanager."
+if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]; then
+  [ -x "$SDKMANAGER" ] || fail "Lipsește platforms;android-36 și sdkmanager."
   yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
-  "$SDKMANAGER" "platforms;android-34" "build-tools;35.0.0" "platform-tools"
+  "$SDKMANAGER" "platforms;android-36" "build-tools;35.0.0" "platform-tools"
 fi
-[ -f "$ANDROID_HOME/platforms/android-34/android.jar" ] || fail "Android SDK Platform 34 nu este instalat."
+[ -f "$ANDROID_HOME/platforms/android-36/android.jar" ] || fail "Android SDK Platform 36 nu este instalat."
 
 # AAPT2 nativ ARM64 (cel descărcat de Gradle din Maven este x86-64 și nu rulează pe telefon).
 AAPT2_BIN=""
@@ -87,6 +87,21 @@ elif grep -qs '^KIRA_STORE_FILE=' "$HOME/.gradle/gradle.properties"; then
 else
   TASK=assembleDebug; APK="$ROOT/app/build/outputs/apk/debug/app-debug.apk"; KIND=debug
   echo "ATENȚIE: nu am găsit cheia ta (~/chei/kira-release.jks). Compilez varianta DEBUG: doar pentru teste, NU o publica."
+fi
+# KIRA_AAB=1: pachetul .aab pentru Google Play, semnat cu aceeași cheie (Play îl folosește drept cheie de încărcare).
+if [ "${KIRA_AAB:-0}" = "1" ]; then
+  [ "$KIND" = release ] || fail "Pentru Google Play e nevoie de cheia ta de release (~/chei/kira-release.jks)."
+  gradle --no-daemon --stacktrace -Pandroid.aapt2FromMavenOverride="$AAPT2_BIN" clean bundleRelease
+  AAB="$ROOT/app/build/outputs/bundle/release/app-release.aab"
+  [ -s "$AAB" ] || fail "Gradle nu a generat fișierul AAB."
+  VERIFY="$(jarsigner -verify "$AAB" 2>&1)" || fail "Semnătura AAB nu este validă."
+  echo "$VERIFY" | grep -q "jar verified" || fail "Fișierul AAB nu este semnat."
+  VERSION=$(sed -n "s/.*versionName '\(.*\)'.*/\1/p" app/build.gradle)
+  mkdir -p build-output
+  cp -f "$AAB" "build-output/Kira-$VERSION.aab"
+  for d in /mnt/dl /sdcard/Download; do [ -d "$d" ] && cp -f "$AAB" "$d/Kira-$VERSION.aab" && break; done || true
+  echo "GATA: build-output/Kira-$VERSION.aab (îl încarci în Play Console)"
+  exit 0
 fi
 gradle --no-daemon --stacktrace -Pandroid.aapt2FromMavenOverride="$AAPT2_BIN" clean $TASK
 

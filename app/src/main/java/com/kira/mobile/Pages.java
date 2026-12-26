@@ -109,6 +109,7 @@ final class Pages {
             case "blocked": return t("Site-uri blocate", "Kira adaugă aici site-urile periculoase găsite. Blocarea merge doar cu filtrul web pornit.");
             case "filter": return t("Înainte să-l pornești", "Filtrul merge ca un VPN local: doar numele site-urilor trec prin Kira și sunt căutate în listele de pe telefon. Nimic nu e salvat.",
                 "Android permite un singur VPN. Dacă folosești NordVPN, filtrul Kira îl oprește, și invers.",
+                "Dacă rețeaua nu îi mai răspunde lui Kira, filtrul se oprește singur, ca să nu rămâi fără internet, și îți spune de ce.",
                 "Setarea Android „DNS privat” trebuie să fie Oprit sau Automat. Browserele cu DNS securizat propriu ocolesc filtrul.",
                 "Site-urile deja deschise pot rămâne accesibile câteva minute.");
             case "scanset": return t("Scanarea aplicațiilor", "Aplicațiile de sistem fac scanarea mai lentă.", "Aplicațiile de încredere sunt ignorate la scanare cât timp semnătura lor rămâne aceeași.");
@@ -1037,7 +1038,6 @@ final class Pages {
             ui.row("Fișiere noi").sub(canRead ? "Descărcări, WhatsApp, Telegram, Bluetooth" : "Cere „Acces la toate fișierele”").toggle(Prefs.watchFiles(a) && canRead, (s, on) -> {
                 if (on && !FileWatcher.canRead(a)) {
                     s.setChecked(false);
-                    a.toast("Permite întâi „Acces la toate fișierele” pentru Kira, apoi pornește din nou.");
                     a.requestAllFiles();
                     return;
                 }
@@ -1066,16 +1066,20 @@ final class Pages {
     }
 
     private String filter() {
-        boolean on = WebFilterVpn.isRunning();
-        add(ui.state(on ? "Filtrul este pornit" : "Filtrul este oprit", on ? Ui.GREEN : Ui.TEXT,
-            on ? num(prefs().getLong("filter_blocked", 0), "cerere blocată", "cereri blocate") : otherVpn() ? "Ai alt VPN pornit. Filtrul Kira l-ar opri." : "Blochează site-urile periculoase în toate aplicațiile."));
-        if (on) second("Oprește filtrul", a::toggleFilter); else primary("Pornește filtrul", a::toggleFilter);
+        boolean on = WebFilterVpn.isRunning(), starting = !on && WebFilterVpn.isStarting();
+        String problem = WebFilterVpn.problem;
+        add(ui.state(on ? "Filtrul este pornit" : starting ? "Filtrul pornește…" : "Filtrul este oprit", on ? Ui.GREEN : Ui.TEXT,
+            on ? num(prefs().getLong("filter_blocked", 0), "cerere blocată", "cereri blocate") : starting ? "Kira verifică întâi că internetul va merge." : otherVpn() ? "Ai alt VPN pornit. Filtrul Kira l-ar opri." : "Blochează site-urile periculoase în toate aplicațiile."));
+        if (!on && !starting && problem != null) add(ui.note(problem));
+        if (on || starting) second("Oprește filtrul", a::toggleFilter); else primary("Pornește filtrul", a::toggleFilter);
         long lost = WebFilterVpn.dropped.get();
         if (on && lost > 20) add(ui.note(num(lost, "întrebare lăsată", "întrebări lăsate") + " fără răspuns, pentru că erau prea multe deodată. Aplicațiile le repetă singure."));
         add(ui.label("Ce blochează"));
         add(ui.group(filterRow("filter_threats", prefs().getBoolean("filter_threats", true), "Site-uri periculoase", "Malware, phishing, înșelătorii"),
             filterRow("filter_adult", Prefs.filterAdult(a), "Site-uri pentru adulți", null), filterRow("filter_gambling", Prefs.filterGambling(a), "Jocuri de noroc", null)));
         add(ui.group(nav(R.drawable.ic_k_web, "Site-uri blocate de Kira", "blocked").value(String.valueOf(AutoQuarantine.blocked(a).size()))));
+        if (on) add(ui.note("De la pornire: " + num(WebFilterVpn.asked.get(), "întrebare", "întrebări") + " de la aplicații, " + num(WebFilterVpn.answered.get(), "răspuns", "răspunsuri")
+            + ", " + WebFilterVpn.failed.get() + " fără răspuns de la rețea."));
         return "Filtru web";
     }
 
@@ -1241,10 +1245,10 @@ final class Pages {
                     });
             })));
         add(ui.group(usage ? ui.row("Date trimise de fiecare aplicație").sub("Acces permis", Ui.GREEN).icon(R.drawable.ic_k_check, Ui.GREEN)
-                : ui.row("Permite datele de utilizare").sub("Cât trimite fiecare aplicație").icon(R.drawable.ic_k_plus).open(() -> {
+                : ui.row("Permite datele de utilizare").sub("Cât trimite fiecare aplicație").icon(R.drawable.ic_k_plus).open(() -> a.ask("Acces la datele de utilizare",
+                    "Kira citește câți octeți a trimis și a primit fiecare aplicație. Rămân doar pe telefon.\n\nPe pagina următoare, caută Kira în listă și activează accesul.", "Accept", () -> {
                     try { a.startActivity(NetworkUsage.settingsIntent(a)); } catch (Exception e) { a.startActivity(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)); }
-                    a.toast("Caută Kira în listă și activează accesul.");
-                }),
+                })),
             !Prefs.dnsPerApp(a) && DnsLog.get(a).isEmpty() ? null : ui.row("Șterge jurnalul de domenii").icon(R.drawable.ic_k_bin).open(() -> { DnsLog.get(a).clear(); a.toast("Jurnal șters."); a.rerender(); })));
         return "Kira Pro";
     }
@@ -1254,6 +1258,7 @@ final class Pages {
         add(ui.group(ui.row("Versiune").value(BuildInfo.versionName(a)), ui.row("Preț").value("Gratuită"),
             nav(R.drawable.ic_k_down, "Semnături", "lists").value(st == null ? "…" : n(st[0] + st[5])),
             ui.row("Model AI pentru mesaje").sub("Română și engleză, doar pe telefon"),
+            ui.row("Politica de confidențialitate").sub("Pe pagina oficială Kira").icon(R.drawable.ic_k_open).open(() -> a.web("https://github.com/BIV9925/Kira/blob/main/PRIVACY.md")),
             ui.row("Codul sursă").sub("github.com/BIV9925/Kira").icon(R.drawable.ic_k_open).open(() -> a.web("https://github.com/BIV9925/Kira"))));
         return "Despre Kira";
     }

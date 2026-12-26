@@ -3,7 +3,7 @@
 Kira se compilează direct pe telefon, în **Termux cu Debian** (proot-distro), sau pe orice calculator cu Debian/Ubuntu.
 
 ## Cerințe
-OpenJDK 17+, Gradle 8.13+, Android SDK cu `platforms;android-34` și build-tools 34/35 (AAPT2 ARM64).
+OpenJDK 17+, Gradle 8.13+, Android SDK cu `platforms;android-36` și build-tools 35/36 (AAPT2 ARM64).
 
 ## Compilare
 ```bash
@@ -19,7 +19,7 @@ Teste automate (doar JDK, fără SDK Android, fără internet, durează câteva 
 bash tools/tests/run-tests.sh
 ```
 
-Alternativ, fără Gradle (aapt2 + javac + d8/dx + apksigner): `ANDROID_JAR=.../android-34/android.jar bash tools/build-without-gradle.sh`.
+Alternativ, fără Gradle (aapt2 + javac + d8/dx + apksigner): `ANDROID_JAR=.../android-36/android.jar bash tools/build-without-gradle.sh`.
 
 
 ### Pașii completi în Termux

@@ -21,7 +21,7 @@ final class QrDecoder {
     static List<String> decode(byte[] lum, int w, int h) {
         List<String> out = new ArrayList<String>();
         if (w < 21 || h < 21 || lum.length < (long) w * h) return out;
-        long[] integral = integral(lum, w, h);
+        int[] integral = integral(lum, w, h);
         int big = Math.max(w, h);
         int[] windows = {big / 8, big / 24, 0, big / 3};
         for (int k = 0; k < windows.length; k++) {
@@ -37,24 +37,24 @@ final class QrDecoder {
 
     // ------------------------------------------------------------------ black and white
 
-    private static long[] integral(byte[] lum, int w, int h) {
-        long[] s = new long[(w + 1) * (h + 1)];
+    private static int[] integral(byte[] lum, int w, int h) {
+        int[] s = new int[(w + 1) * (h + 1)];         // may wrap on huge pictures: only differences are used, and those fit
         for (int y = 0; y < h; y++) {
-            long row = 0;
+            int row = 0;
             for (int x = 0; x < w; x++) { row += lum[y * w + x] & 0xff; s[(y + 1) * (w + 1) + x + 1] = s[y * (w + 1) + x + 1] + row; }
         }
         return s;
     }
 
     /** Darker than the area around it: works with shadows and gradients. */
-    private static boolean[] adaptive(byte[] lum, long[] s, int w, int h, int r) {
+    private static boolean[] adaptive(byte[] lum, int[] s, int w, int h, int r) {
         boolean[] b = new boolean[w * h];
         for (int y = 0; y < h; y++) {
             int y0 = Math.max(0, y - r), y1 = Math.min(h, y + r + 1);
             for (int x = 0; x < w; x++) {
                 int x0 = Math.max(0, x - r), x1 = Math.min(w, x + r + 1);
-                long sum = s[y1 * (w + 1) + x1] - s[y0 * (w + 1) + x1] - s[y1 * (w + 1) + x0] + s[y0 * (w + 1) + x0];
-                b[y * w + x] = (lum[y * w + x] & 0xff) * (long) (x1 - x0) * (y1 - y0) * 100 < sum * 96;
+                int sum = s[y1 * (w + 1) + x1] - s[y0 * (w + 1) + x1] - s[y1 * (w + 1) + x0] + s[y0 * (w + 1) + x0];
+                b[y * w + x] = (lum[y * w + x] & 0xff) * (long) (x1 - x0) * (y1 - y0) * 100 < sum * 96L;
             }
         }
         return b;

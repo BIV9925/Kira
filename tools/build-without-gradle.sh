@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Builds Kira without Gradle: aapt2 + javac + d8/dx + zipalign + apksigner.
-# Usage: ANDROID_JAR=/path/android-34/android.jar bash tools/build-without-gradle.sh
+# Usage: ANDROID_JAR=/path/android-36/android.jar bash tools/build-without-gradle.sh
 set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-ANDROID_JAR="${ANDROID_JAR:?set ANDROID_JAR to platforms/android-34/android.jar}"
+ANDROID_JAR="${ANDROID_JAR:?set ANDROID_JAR to platforms/android-36/android.jar}"
 OUT="$ROOT/build-output"; W="$OUT/work"
 rm -rf "$W"; mkdir -p "$W"/{res,gen,classes,dex}
 M="$ROOT/app/src/main"
@@ -14,16 +14,18 @@ VCODE=$(sed -n "s/.*versionCode \([0-9]*\).*/\1/p" "$ROOT/app/build.gradle")
 
 echo "[1/5] Resurse"
 # AGP keeps the package name in build.gradle (namespace); aapt2 alone needs it in the manifest.
-sed 's|<manifest xmlns:android="http://schemas.android.com/apk/res/android">|<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.kira.mobile">|' \
+sed 's|<manifest |<manifest package="com.kira.mobile" |' \
   "$M/AndroidManifest.xml" > "$W/AndroidManifest.xml"
 aapt2 compile --dir "$M/res" -o "$W/res/res.zip"
 aapt2 link -o "$W/base.apk" -I "$ANDROID_JAR" --manifest "$W/AndroidManifest.xml" \
-  --java "$W/gen" -A "$M/assets" --min-sdk-version 26 --target-sdk-version 34 \
+  --java "$W/gen" -A "$M/assets" --min-sdk-version 26 --target-sdk-version 36 \
   --version-code "$VCODE" --version-name "$VERSION" --rename-manifest-package com.kira.mobile \
   --custom-package com.kira.mobile "$W/res/res.zip"
 
 echo "[2/5] Java"
-javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR" \
+# android.jar has no LambdaMetafactory: javac takes it from the build-tools (d8 removes the need for it on the phone)
+LAMBDA=""; STUBS="$(dirname "$(readlink -f "$(command -v aapt2)")")/core-lambda-stubs.jar"; [ -f "$STUBS" ] && LAMBDA=":$STUBS"
+javac -nowarn -encoding UTF-8 -source 8 -target 8 -bootclasspath "$ANDROID_JAR" -classpath "$ANDROID_JAR$LAMBDA" \
   -d "$W/classes" $(find "$M/java" "$W/gen" -name '*.java') 2>&1 | grep -v "^warning: \[options\]" || true
 [ -f "$W/classes/com/kira/mobile/MainActivity.class" ] || { echo "javac a eșuat"; exit 1; }
 

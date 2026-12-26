@@ -12,7 +12,8 @@ un server propriu. Autorul Kira nu primește nicio dată de la aplicație.
 - mesajele sau textul pe care îl lipești pentru verificare;
 - linkurile complete pe care le verifici;
 - istoricul scanărilor (este doar local și îl poți șterge din aplicație);
-- site-urile pe care le vizitezi când e pornit filtrul web;
+- site-urile pe care le vizitezi când e pornit filtrul web nu ajung la autorul Kira; întrebările DNS neblocate merg doar la serverul DNS
+  al rețelei tale, ca și fără Kira;
 - (2.6.0, Kira Pro) statisticile de date per aplicație și jurnalul de domenii per aplicație: se calculează și se păstrează doar pe telefon
   (jurnalul de domenii doar dacă îl pornești, 7 zile, se poate șterge din Setări › Kira Pro); rapoartele Pro se salvează doar unde alegi tu.
 
@@ -64,7 +65,8 @@ Kira works **offline**. Apps, files and links are scanned on the device against 
 There is no account, no analytics, no ads and no Kira server; the author receives no data from the app.
 
 **Never sent:** your installed app list, your files or their contents, the messages or text you paste, full URLs you check,
-your local scan history, or the sites you visit while the web filter is on.
+or your local scan history. The sites you visit while the web filter is on never reach the author of Kira; DNS queries that are
+not blocked go only to your network's own DNS server, as they would without Kira.
 
 **Sent only if you turn the feature on (all off by default, using your own API keys):**
 - **Google Safe Browsing v5:** only a 4-byte prefix of the SHA-256 hash of the normalized URL, plus your API key. Matching is done on the phone.
