@@ -2,6 +2,12 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 3.0.3
+- **Filtrul web** întreabă acum prin sistemul DNS al telefonului, pe rețeaua folosită chiar atunci. Înainte, cu Wi-Fi și date mobile pornite deodată, putea alege rețeaua greșită.
+- Dacă tot nu primește răspuns, pagina filtrului arată și eroarea exactă.
+- **Instagram:** Kira păstra rezultatul vechi până la o actualizare a aplicației. Acum verifică din nou.
+- Pagina filtrului se actualizează singură când filtrul se oprește.
+
 ## 3.0.2
 Filtrul web nu mai taie internetul.
 - **Filtrul web verifică întâi** că rețeaua îi răspunde lui Kira. Dacă nu, nu pornește și spune de ce. Dacă răspunsurile dispar mai târziu, se oprește singur și te anunță.

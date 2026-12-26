@@ -1070,7 +1070,10 @@ final class Pages {
         String problem = WebFilterVpn.problem;
         add(ui.state(on ? "Filtrul este pornit" : starting ? "Filtrul pornește…" : "Filtrul este oprit", on ? Ui.GREEN : Ui.TEXT,
             on ? num(prefs().getLong("filter_blocked", 0), "cerere blocată", "cereri blocate") : starting ? "Kira verifică întâi că internetul va merge." : otherVpn() ? "Ai alt VPN pornit. Filtrul Kira l-ar opri." : "Blochează site-urile periculoase în toate aplicațiile."));
-        if (!on && !starting && problem != null) add(ui.note(problem));
+        if (!on && !starting && problem != null) {
+            add(ui.note(problem));
+            if (WebFilterVpn.problemDetails != null) add(ui.note(WebFilterVpn.problemDetails));
+        }
         if (on || starting) second("Oprește filtrul", a::toggleFilter); else primary("Pornește filtrul", a::toggleFilter);
         long lost = WebFilterVpn.dropped.get();
         if (on && lost > 20) add(ui.note(num(lost, "întrebare lăsată", "întrebări lăsate") + " fără răspuns, pentru că erau prea multe deodată. Aplicațiile le repetă singure."));

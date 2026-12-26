@@ -487,7 +487,7 @@ public final class AppScanner {
 
     private PackerDetector.Result packing(PackageInfo p, String apkPath, boolean installed) {
         if (apkPath == null || cancelled) return null;
-        String key = installed ? "pk1:" + p.packageName + "@" + p.lastUpdateTime : null;
+        String key = installed ? "pk" + PACK_RULES + ":" + p.packageName + "@" + p.lastUpdateTime : null;
         PackerDetector.Result r = key == null ? null : PackerDetector.Result.decode(cache.get(key));
         if (r != null) return r;
         List<File> apks = apkFiles(p, apkPath, installed);
@@ -577,6 +577,8 @@ public final class AppScanner {
     }
 
     private static final int ENGINE = 8;
+    /** Raised whenever PackerDetector changes what it finds: old results kept on the phone are then not used any more (3.0.2 forgot this). */
+    private static final int PACK_RULES = 2;
 
     /** A miner that says what it is (name / package) and has an icon is a choice of the user, not a hidden infection. */
     private static boolean declaresMining(PackageInfo p, String label) {
