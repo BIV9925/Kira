@@ -583,6 +583,9 @@ public final class LinkAnalyzer {
         if (!noDomain && u.decodedPath.toLowerCase(Locale.ROOT).matches(".*\\.(exe|msi|scr|bat|cmd|vbs|hta|ps1|iso|lnk|dll)$")
             && (cloud != null || FREE_HOSTING.contains(suffixOf(host)) || RISKY_TLDS.contains(host.substring(host.lastIndexOf('.') + 1)) || matchesSet(host, FILE_DROPS)))
             v.add(Verdict.Level.SUSPICIOUS, 45, "Linkul descarcă direct un program de calculator urcat de cineva pe un spațiu de fișiere.");
+        else if (!official && u.decodedPath.toLowerCase(Locale.ROOT).matches(".*\\.(exe|msi|msix|scr|pif|bat|cmd|vbs|vbe|wsf|hta|ps1|jar|lnk)$"))   // 3.0.2. Not ".com": it is also the end of site names
+            v.add(Verdict.Level.INFO, 25, "Linkul descarcă direct un program de calculator. Deschide-l doar dacă l-ai căutat tu și cunoști site-ul.");
+        addTestPage(v, noDomain ? "" : reg, u.decodedPath.toLowerCase(Locale.ROOT));
 
         // ---- 5. redirects hidden in parameters, in the path or after '#' (2.1.6: deeper, with the final destination)
         if (depth < 3) for (int i = 0; i < u.nestedUrls.size(); i++) {
@@ -659,6 +662,18 @@ public final class LinkAnalyzer {
      */
     private static final Set<String> FILE_DROPS = set("cdn.discordapp.com", "media.discordapp.net", "dropbox.com", "dropboxusercontent.com", "mediafire.com", "transfer.sh", "anonfiles.com", "gofile.io",
         "catbox.moe", "file.io", "sendspace.com", "4shared.com", "mega.nz", "drive.google.com", "bitbucket.org");
+
+    /** 3.0.2: the pages people use to try out an antivirus. Harmless, but "Curat" without a word looked as if Kira had missed them. */
+    private static void addTestPage(Verdict v, String reg, String path) {
+        if (v.isThreat()) return;
+        if (reg.equals("eicar.org") && path.matches(".*/eicar[^/]*\\.(com|zip|txt)$")) {
+            v.headline = "Fișier de test pentru antivirus, inofensiv";
+            v.add(Verdict.Level.INFO, 25, "Linkul descarcă fișierul de test EICAR. Nu este un virus: e făcut ca să vezi dacă antivirusul reacționează. După descărcare, Kira trebuie să-l găsească la scanare.");
+        } else if (reg.equals("amtso.org") && path.contains("check")) {
+            v.headline = "Pagină de test pentru antivirus, inofensivă";
+            v.add(Verdict.Level.INFO, 10, "Pagina AMTSO verifică dacă antivirusul reacționează la un fișier de test. Site-ul nu este periculos.");
+        }
+    }
 
     /** Mail and chat services that rewrite every link they receive: what counts is the destination. */
     private static boolean isWrapper(String host) {

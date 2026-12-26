@@ -2,6 +2,27 @@
 
 Versiunile sunt trecute de la cea mai nouă la cea mai veche.
 
+## 3.0.2
+Filtrul web nu mai taie internetul.
+- **Filtrul web verifică întâi** că rețeaua îi răspunde lui Kira. Dacă nu, nu pornește și spune de ce. Dacă răspunsurile dispar mai târziu, se oprește singur și te anunță.
+- Filtrul rulează acum cu o notificare permanentă, ca orice VPN, ca telefonul să nu-l „înghețe” în fundal. Are și buton „Oprește”.
+- Conexiunile IPv6 nu mai sunt blocate cât timp e pornit filtrul, iar Wi-Fi-ul nu mai este socotit date mobile.
+- „VPN mereu activ” și „Blochează conexiunile fără VPN” nu mai pot fi pornite pentru Kira: Android ar fi blocat tot în afară de DNS. După repornirea telefonului, Kira repornește singură filtrul.
+- Pagina filtrului arată câte întrebări au primit răspuns.
+- **Instagram** nu mai este semnalat pentru „cod ascuns”: fișierul lui își spune deschis numele de cod. Codul ascuns în imagini sau alte fișiere este semnalat ca înainte.
+- **Linkurile care descarcă direct un program** (.exe, .msi, .jar…) primesc „Atenție”. Fișierul de test EICAR și pagina de test AMTSO sunt recunoscute și explicate.
+- Citirea codurilor QR din poze foarte mari folosește mult mai puțină memorie.
+- Kira din Google Play recunoaște și APK-ul Kira de pe GitHub, care are altă semnătură.
+- PRIVACY.md explică mai exact ce se întâmplă cu întrebările DNS.
+
+## 3.0.1
+Pregătită pentru Google Play și Android 16.
+- Construită pentru Android 16 (API 36), cerut de Google Play. Butonul Înapoi și marginile ecranului folosesc regulile noi.
+- Înainte de filtrul web, „Acces la toate fișierele” și datele de utilizare, Kira spune ce citește și de ce, apoi întreabă.
+- În „Despre Kira” este un link către politica de confidențialitate, care are acum și o adresă de contact.
+- Reparată o metodă care nu există pe Android 8.0 și 8.1 și putea opri pregătirea bazei de semnături.
+- `KIRA_AAB=1 bash build-termux-debian.sh` face pachetul `.aab` pentru Google Play. Compilarea fără Gradle merge din nou.
+
 ## 3.0.0
 O versiune mare: mai puține alarme greșite, amenințări care dispar imediat ce sunt rezolvate și ajutor după o înșelătorie.
 

@@ -24,6 +24,7 @@
     <application
         android:name=".KiraApp"
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="true"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
@@ -36,6 +37,7 @@
         android:theme="@style/AppTheme">
 
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
@@ -70,7 +72,12 @@
         <service android:name=".WebFilterVpn"
             android:label="Kira – filtru web"
             android:permission="android.permission.BIND_VPN_SERVICE"
+            android:foregroundServiceType="specialUse"
             android:exported="false">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Local DNS filter (VpnService) turned on by the user: answers the phone's DNS questions on the device, so it must keep running."/>
+            <!-- "Always-on" would let Android block everything that does not pass through the VPN, and only DNS passes through this one. Kira turns the filter back on after a restart by itself. -->
+            <meta-data android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON" android:value="false"/>
             <intent-filter>
                 <action android:name="android.net.VpnService"/>
             </intent-filter>

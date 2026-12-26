@@ -28,6 +28,7 @@ public final class KiraTests {
         File assets = new File(args.length > 0 ? args[0] : "app/src/main/assets");
         la = new LinkAnalyzer(assets);
 
+        version302();
         urlRegressions();
         urlRedirects();
         shortLinks();
@@ -1601,6 +1602,10 @@ public final class KiraTests {
         byte[] turned = new byte[side * side];
         for (int y = 0; y < side; y++) for (int x = 0; x < side; x++) turned[x * side + side - 1 - y] = lum[y * side + x];
         check(QrDecoder.decode(turned, side, side).contains(url), "3.0.0: cod QR rotit");
+        Shrink big = new Shrink(side * 4, side * 4, side * 3 / 2, side * 3 / 2);       // 3.0.2: the same code in a picture that has to be made smaller
+        int[] line = new int[side * 4];
+        for (int y = 0; y < side * 4; y++) { for (int x = 0; x < side * 4; x++) line[x] = lum[y / 4 * side + x / 4] & 0xff; big.row(y, line); }
+        check(QrDecoder.decode(big.done(), side * 3 / 2, side * 3 / 2).contains(url), "3.0.2: cod QR citit dintr-o poză micșorată");
         java.util.Arrays.fill(lum, (byte) 200);
         check(QrDecoder.decode(lum, side, side).isEmpty() && QrDecoder.decode(new byte[4], 2, 2).isEmpty(), "3.0.0: poză fără cod: nimic");
 
@@ -1770,6 +1775,9 @@ public final class KiraTests {
         PackerDetector.Result clean = PackerDetector.scan(list2(tempZip("classes.dex", codeDex(new String[]{"Lcom/ok/Main;"}, 3, seeds(1, 3, 0, 1)), "assets/a.png", rnd)), list("com.ok.Main"));
         check(!clean.any() && PackerDetector.lines(clean, true).isEmpty(), "2.8.0: aplicație normală: nimic ascuns");
         check(PackerDetector.scan(list2(tempZip("classes.dex", codeDex(c1, 3, seeds(2, 3, 0, 1)), "assets/logo.png", codeDex(c2, 30, seeds(2, 30, 0, 1)))), list("com.bad.a")).disguised != null, "2.8.0: cod deghizat în imagine: găsit");
+        for (String[] c : new String[][]{{"assets/heliumcore/helium_standalone.dex.force-store", ""}, {"assets/x.dex", ""}, {"assets/x.dex.png", "!"}, {"assets/x.dex.dat", "!"}, {"assets/force-store", "!"}})
+            check((PackerDetector.scan(list2(tempZip("classes.dex", codeDex(c1, 3, seeds(2, 3, 0, 1)), c[0], codeDex(c2, 30, seeds(2, 30, 0, 1)))), list("com.bad.a")).disguised != null) == !c[1].isEmpty(),
+                "3.0.2: " + c[0] + (c[1].isEmpty() ? ": cod cu nume deschis, fără alarmă" : ": tot deghizat"));
         byte[] tz = zip("AndroidManifest.xml", "x", "classes.dex", "y");
         for (int i = 0; i < tz.length - 4; i++) if (tz[i] == 'P' && tz[i + 1] == 'K' && tz[i + 2] == 1 && tz[i + 3] == 2) { tz[i + 8] |= 1; break; }
         File tf = File.createTempFile("kira-apk", ".apk"); tf.deleteOnExit(); java.nio.file.Files.write(tf.toPath(), tz);
@@ -1813,6 +1821,55 @@ public final class KiraTests {
             String[] p = l.split("\\|", -1);
             if (p.length != 5 || p[2].trim().isEmpty() || p[3].trim().isEmpty() && p[4].trim().isEmpty() && !names.contains(p[0].trim())) check(false, "2.8.0: linie greșită în data_places.txt: " + l);
         }
+    }
+
+    // ------------------------------------------------------------------ 3.0.2: web filter, program links, big pictures
+
+    static void version302() throws Exception {
+        byte[] q = DnsWire.query("Test.Example.com", 0x1234), pkt = new byte[28 + q.length + 11];
+        check("test.example.com".equals(DnsWire.qname(q, 0, q.length)), "3.0.2: DNS: numele din întrebare");
+        System.arraycopy(new byte[]{0x45, 0, 0, 0, 0, 0, 0, 0, 64, 17, 0, 0, 10, 111, (byte) 222, 1, 10, 111, (byte) 222, 2, 0x30, 0x39, 0, 53}, 0, pkt, 0, 24);
+        System.arraycopy(q, 0, pkt, 28, q.length); pkt[28 + 11] = 1;       // with an EDNS record after the question
+        byte[] a = DnsWire.answer(pkt, 28, q.length + 11, DnsWire.SERVFAIL);
+        check(a.length == q.length && a[0] == 0x12 && a[1] == 0x34 && (a[2] & 0x80) != 0 && (a[3] & 15) == 2 && a[5] == 1 && a[11] == 0, "3.0.2: DNS: răspuns „încearcă din nou”, fără resturi");
+        check((DnsWire.answer(q, 0, q.length, DnsWire.NXDOMAIN)[3] & 15) == 3 && DnsWire.answer(new byte[12], 0, 12, 2).length == 12, "3.0.2: DNS: site blocat, întrebare goală");
+        byte[] w = DnsWire.wrap(pkt, 20, a, a.length);
+        int sum = 0; for (int i = 0; i < 20; i += 2) sum += (w[i] & 0xff) << 8 | w[i + 1] & 0xff;
+        while (sum >> 16 != 0) sum = (sum & 0xffff) + (sum >> 16);
+        check(sum == 0xffff && w[15] == 2 && w[19] == 1 && w[21] == 53 && w[22] == 0x30 && w[23] == 0x39 && w.length == 28 + a.length, "3.0.2: DNS: pachetul se întoarce la aplicația care a întrebat");
+
+        final java.net.InetAddress lo = java.net.InetAddress.getByName("127.0.0.1");
+        try (final java.net.DatagramSocket server = new java.net.DatagramSocket(0, lo); java.net.DatagramSocket c = new java.net.DatagramSocket(); java.net.DatagramSocket mute = new java.net.DatagramSocket(0, lo)) {
+            Thread t = new Thread(() -> { try {
+                java.net.DatagramPacket p = new java.net.DatagramPacket(new byte[600], 600); server.receive(p);
+                byte[] r = java.util.Arrays.copyOf(p.getData(), p.getLength()), wrong = r.clone(); wrong[0]++;
+                server.send(new java.net.DatagramPacket(wrong, wrong.length, p.getSocketAddress())); r[2] |= 0x80;
+                server.send(new java.net.DatagramPacket(r, r.length, p.getSocketAddress()));
+            } catch (Exception ignored) {} });
+            t.start();
+            byte[] r = DnsWire.exchange(c, new java.net.InetSocketAddress(lo, server.getLocalPort()), pkt, 28, q.length, 3000);
+            check(r != null && r[0] == 0x12 && (r[2] & 0x80) != 0 && r.length == q.length, "3.0.2: DNS: răspunsul cu alt număr e ignorat, cel bun e luat");
+            long at = System.nanoTime();
+            try (java.net.DatagramSocket c2 = new java.net.DatagramSocket()) { r = DnsWire.exchange(c2, new java.net.InetSocketAddress(lo, mute.getLocalPort()), q, 0, q.length, 300); }
+            check(r == null && System.nanoTime() - at < 2_000_000_000L, "3.0.2: DNS: server mut: renunță la timp");
+        }
+        DnsHealth h = new DnsHealth(); boolean early = false;
+        for (int i = 0; i < 30; i++) early |= h.fail(1000 + i * 100);
+        check(!early && h.fail(20_000), "3.0.2: filtrul se declară mort doar după mai multe secunde fără niciun răspuns");
+        h.ok(); check(!h.fail(40_000) && !h.fail(60_000), "3.0.2: un singur răspuns bun o ia de la capăt");
+
+        for (String u : new String[]{"https://site-oarecare.ro/dl/setup.exe", "https://exemplu.net/a/joc.jar"})
+            check(la.analyze(u, false).level == Verdict.Level.INFO, "3.0.2: link direct spre un program: Atenție " + u);
+        for (String u : new String[]{"https://www.whois.com/whois/exemplu.com", "https://site-oarecare.ro/dl/manual.pdf", "https://www.microsoft.com/x/setup.exe"})
+            check(la.analyze(u, false).level == Verdict.Level.CLEAN, "3.0.2: fără alarmă " + u);
+        Verdict e = la.analyze("https://secure.eicar.org/eicar.com", false), m = la.analyze("https://www.amtso.org/feature-settings-check-download-of-malware/", false);
+        check(e.level == Verdict.Level.INFO && e.plainHeadline().contains("test") && m.level == Verdict.Level.INFO && m.plainHeadline().contains("inofensivă"), "3.0.2: EICAR și AMTSO: test, inofensiv");
+        check(la.analyze("https://eicar.org.evil.top/eicar.com", false).headline == null, "3.0.2: site care doar imită eicar.org: fără text liniștitor");
+
+        Shrink same = new Shrink(3, 2, 3, 2); same.row(0, new int[]{1, 2, 3}); same.row(1, new int[]{4, 5, 255});
+        check(java.util.Arrays.equals(same.done(), new byte[]{1, 2, 3, 4, 5, (byte) 255}), "3.0.2: poză mică: neschimbată");
+        Shrink half = new Shrink(4, 4, 2, 2); for (int y = 0; y < 4; y++) half.row(y, y < 2 ? new int[]{0, 100, 200, 200} : new int[]{10, 10, 0, 0});
+        check(java.util.Arrays.equals(half.done(), new byte[]{50, (byte) 200, 10, 0}), "3.0.2: poză mare: micșorată prin medie");
     }
 
     static List<File> list2(File f) { return java.util.Collections.singletonList(f); }

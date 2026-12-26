@@ -612,7 +612,9 @@ public final class AppScanner {
             PackageInfo own = installed(context.getPackageName());
             if (own == null) return false;
             List<String> mine = certHashes(own);
-            return !mine.isEmpty() && mine.containsAll(certs) && certs.containsAll(mine);
+            if (!mine.isEmpty() && mine.containsAll(certs) && certs.containsAll(mine)) return true;
+            KnownApps.App kira = knownApps(context).byPackage(p.packageName);      // 3.0.2: Kira from Google Play is signed by Google, the APK on GitHub by its author
+            return kira != null && kira.certs.containsAll(certs);
         } catch (Exception e) { return false; }
     }
 

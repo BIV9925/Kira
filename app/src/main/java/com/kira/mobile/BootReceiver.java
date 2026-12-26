@@ -15,7 +15,7 @@ public final class BootReceiver extends BroadcastReceiver {
         if (!Prefs.of(c).getBoolean("web_filter", false) || WebFilterVpn.isRunning()) return;
         try {
             if (android.net.VpnService.prepare(c) != null) { Prefs.of(c).edit().putBoolean("web_filter", false).apply(); return; }   // another VPN took its place
-            WebFilterVpn.start(c);
+            WebFilterVpn.start(c, false);
         } catch (Throwable e) {      // Android refused the start from the background: one tap turns it on
             Notifier.action(c, 9202, "Filtrul web s-a oprit la repornire", "Atinge ca să deschizi Kira și să-l pornești din nou.",
                 new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP));

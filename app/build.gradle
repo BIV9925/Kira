@@ -4,14 +4,14 @@ plugins {
 
 android {
     namespace 'com.kira.mobile'
-    compileSdk 34
+    compileSdk 36
 
     defaultConfig {
         applicationId 'com.kira.mobile'
         minSdk 26
-        targetSdk 34
-        versionCode 300
-        versionName '3.0.0'
+        targetSdk 36
+        versionCode 302
+        versionName '3.0.2'
     }
 
     // Release signing: one private key, kept safe and reused for every update.

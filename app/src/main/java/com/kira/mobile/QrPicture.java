@@ -14,8 +14,10 @@ final class QrPicture {
 
     /** Big enough for a code in the corner of a screenshot, small enough for old phones. */
     private static final int SIDE = 1800;
+    /** 3.0.2: the longest side that is searched. Bigger pictures are averaged down while they are read: about 25 MB instead of 140. */
+    static final int MAX_SIDE = 2400;
 
-    static List<String> read(Context c, Uri uri) throws Exception {
+    static synchronized List<String> read(Context c, Uri uri) throws Exception {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         try (InputStream in = c.getContentResolver().openInputStream(uri)) { BitmapFactory.decodeStream(in, null, o); }
@@ -38,17 +40,20 @@ final class QrPicture {
         try (InputStream in = c.getContentResolver().openInputStream(uri)) { b = BitmapFactory.decodeStream(in, null, o); }
         if (b == null) throw new IllegalArgumentException("not a picture");
         int w = b.getWidth(), h = b.getHeight();
-        byte[] lum = new byte[w * h];
+        int long0 = Math.max(w, h), nw = w, nh = h;
+        if (long0 > MAX_SIDE) { nw = Math.max(1, (int) ((long) w * MAX_SIDE / long0)); nh = Math.max(1, (int) ((long) h * MAX_SIDE / long0)); }
+        Shrink lum = new Shrink(w, h, nw, nh);
         int[] row = new int[w];
         for (int y = 0; y < h; y++) {
             b.getPixels(row, 0, w, 0, y, w, 1);
             for (int x = 0; x < w; x++) {
                 int p = row[x], a = Color.alpha(p);
                 int g = (Color.red(p) * 77 + Color.green(p) * 151 + Color.blue(p) * 28) >> 8;
-                lum[y * w + x] = (byte) ((g * a + 255 * (255 - a)) / 255);         // transparent = white, as pictures are shown
+                row[x] = (g * a + 255 * (255 - a)) / 255;         // transparent = white, as pictures are shown
             }
+            lum.row(y, row);
         }
         b.recycle();
-        return QrDecoder.decode(lum, w, h);
+        return QrDecoder.decode(lum.done(), nw, nh);
     }
 }

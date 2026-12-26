@@ -1,6 +1,7 @@
 package com.kira.mobile;
 
 import android.Manifest;
+import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
@@ -20,7 +21,10 @@ import android.provider.Settings;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowInsets;
 import android.view.Window;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -66,6 +70,7 @@ public final class MainActivity extends Activity {
     private final List<LinearLayout> navButtons = new ArrayList<LinearLayout>();
     private String tab = "home";
     boolean ready;
+    private BackHook backHook;
 
     // state kept across pages (scans themselves live in ScanEngine, outside the screen)
     PrivacyAudit.Result privacy;
@@ -98,6 +103,7 @@ public final class MainActivity extends Activity {
         getWindow().setStatusBarColor(Ui.BG);
         getWindow().setNavigationBarColor(Ui.CARD);
         buildShell();
+        if (Build.VERSION.SDK_INT >= 33) backHook = new BackHook(this);
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_PERMS);
         Notifier.ensureChannels(this);
@@ -167,11 +173,28 @@ public final class MainActivity extends Activity {
         render(0);
     }
 
-    /** The phone's Back button: previous page, then Acasă, then out of Kira. */
-    @Override public void onBackPressed() {
-        if (stack.size() > 1) back();
-        else if (!"home".equals(tab) && ready) show("home");
-        else super.onBackPressed();
+    /** The phone's Back button: previous page, then Acasă, then out of Kira. Up to Android 12; newer versions use {@link BackHook}. */
+    @Override public void onBackPressed() { if (!backInside()) super.onBackPressed(); }
+
+    /** Back inside Kira. False: nothing left to go back to, Android closes the screen. */
+    private boolean backInside() {
+        if (stack.size() > 1) { back(); return true; }
+        if (!"home".equals(tab) && ready) { show("home"); return true; }
+        return false;
+    }
+
+    /** 3.0.1: from Android 16 onBackPressed is no longer called. Registered only while there is a page to go back to, so Android can show its own way out. */
+    @TargetApi(33) private static final class BackHook {
+        private final MainActivity a;
+        private final OnBackInvokedCallback callback;
+        private boolean on;
+        BackHook(MainActivity a) { this.a = a; callback = () -> a.backInside(); }
+        void set(boolean want) {
+            if (want == on) return;
+            on = want;
+            if (want) a.getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+            else a.getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(callback);
+        }
     }
 
     /** Keys that were typed but not saved are forgotten when their page closes. */
@@ -199,6 +222,7 @@ public final class MainActivity extends Activity {
         progress = null; status = null; counter = null;
         titleView.setText(pages.build(p.id, p.arg, content));
         backButton.setVisibility(stack.size() > 1 ? View.VISIBLE : View.GONE);
+        if (backHook != null) backHook.set(stack.size() > 1 || !"home".equals(tab));
         renderedSig = scanSig();
         if (field != null) {
             EditText e = content.findViewWithTag(field);
@@ -328,7 +352,13 @@ public final class MainActivity extends Activity {
     private void buildShell() {
         LinearLayout root = ui.column();
         root.setBackgroundColor(Ui.BG);
-        root.setFitsSystemWindows(true);
+        // 3.0.1: from Android 15 the page is drawn under the system bars; the room for them, the camera cut-out and the keyboard is left here
+        if (Build.VERSION.SDK_INT >= 35) root.setOnApplyWindowInsetsListener((v, in) -> {
+            android.graphics.Insets i = in.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
+            v.setPadding(i.left, i.top, i.right, i.bottom);
+            return WindowInsets.CONSUMED;
+        });
+        else root.setFitsSystemWindows(true);
 
         LinearLayout header = ui.row();
         header.setMinimumHeight(ui.dp(64));
@@ -495,9 +525,16 @@ public final class MainActivity extends Activity {
     }
 
     void toggleFilter() {
-        if (WebFilterVpn.isRunning()) { WebFilterVpn.stop(this); scroll.postDelayed(() -> { if (on("filter")) rerender(); }, 600); return; }
+        if (WebFilterVpn.isRunning() || WebFilterVpn.isStarting()) { WebFilterVpn.stop(this); scroll.postDelayed(() -> { if (on("filter")) rerender(); }, 600); return; }
         Intent prep = android.net.VpnService.prepare(this);
-        if (prep != null) startActivityForResult(prep, REQ_VPN); else onActivityResult(REQ_VPN, RESULT_OK, new Intent());
+        if (prep == null) { onActivityResult(REQ_VPN, RESULT_OK, new Intent()); return; }
+        // 3.0.1: what the filter does with the data is said before Android asks (also a Google Play rule)
+        ask("Filtrul web folosește un VPN local",
+            "Kira vede numele site-urilor pe care le caută aplicațiile (întrebările DNS), ca să le compare cu listele de pe telefon și să le blocheze pe cele periculoase.\n\n"
+            + "• Verificarea se face pe telefon. Nimic nu ajunge la autorul Kira.\n"
+            + "• Întrebările care nu sunt blocate merg la serverul DNS al rețelei tale, ca și fără Kira.\n"
+            + "• Site-urile nu sunt notate, decât dacă pornești tu „Domenii per aplicație”.\n"
+            + "• Android permite un singur VPN deodată.", "Accept", () -> startActivityForResult(prep, REQ_VPN));
     }
 
     /** Result page of an app: opened at once, then the app is analysed again (live permissions, trackers). */
@@ -755,7 +792,16 @@ public final class MainActivity extends Activity {
         return checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** 3.0.1: says what the access is for before Android asks. */
     void requestAllFiles() {
+        ask("Acces la toate fișierele",
+            "Kira citește fișierele din memoria telefonului, inclusiv poze, documente și descărcări, ca să caute viruși. "
+            + "Dacă pornești „Fișiere noi”, le verifică și când aplicația este închisă.\n\n"
+            + "• Fișierele sunt citite doar pe telefon și nu sunt trimise nicăieri.\n"
+            + "• Poți opri accesul oricând din setările Android.", "Accept", this::openAllFilesSetting);
+    }
+
+    private void openAllFilesSetting() {
         if (Build.VERSION.SDK_INT >= 30) {
             try { startActivity(new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:" + getPackageName()))); }
             catch (Exception e) { startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)); }
@@ -1047,9 +1093,12 @@ public final class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req == REQ_VPN) {
             if (res == RESULT_OK) {
-                WebFilterVpn.start(this);
-                Toast.makeText(this, "Filtrul web pornește…", Toast.LENGTH_SHORT).show();
-                scroll.postDelayed(new Runnable() { @Override public void run() { if (on("filter")) rerender(); } }, 800);
+                try { WebFilterVpn.start(this, true); } catch (RuntimeException e) { WebFilterVpn.problem = "Android nu a pornit filtrul. Încearcă din nou."; }
+                if (on("filter")) rerender();
+                scroll.postDelayed(new Runnable() { @Override public void run() {      // the start is checked first: wait for the result
+                    if (WebFilterVpn.isStarting()) { scroll.postDelayed(this, 500); return; }
+                    if (on("filter")) rerender();
+                } }, 500);
             }
             return;
         }

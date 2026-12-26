@@ -112,6 +112,9 @@ final class PackerDetector {
 
     private static final java.util.regex.Pattern PACKED_EXT = java.util.regex.Pattern.compile(".*\\.(png|jpe?g|webp|gif|heic|avif|mp3|ogg|opus|m4a|aac|flac|mp4|webm|mkv|3gp|zip|jar|apk|gz|br|xz|zst|7z|lzma|woff2?|ttf|otf|ktx2?|astc|basis|unity3d|bundle|ab|pak|obb|tflite|onnx|pdf|docx|xlsx|epub|p12|bks|jks)$");
 
+    /** 3.0.2: the name says openly that it is Android code. ".dex.force-store" = Instagram's own browser part; "x.dex.png" still counts as disguised. */
+    private static final java.util.regex.Pattern OPEN_DEX = java.util.regex.Pattern.compile(".*\\.dex(\\.(force-store|no-?compress|uncompressed))?$");
+
     private static void look(ZipFile z, ZipEntry e, String name, String base, Result r) {
         if (r.disguised != null && r.payload != null) return;
         long size = e.getSize();
@@ -120,7 +123,7 @@ final class PackerDetector {
         byte[] h;   // the first bytes are enough to recognise code; only a possible payload is sampled
         try (InputStream in = z.getInputStream(e)) { h = readUpTo(in, compressed || size < MIN_PAYLOAD ? 16 : SAMPLE); } catch (Exception x) { return; }
         if (h.length < 16) return;
-        if (Dex.isDex(h, h.length) && !base.endsWith(".dex")) { if (r.disguised == null) r.disguised = name; return; }
+        if (Dex.isDex(h, h.length) && !OPEN_DEX.matcher(base).matches()) { if (r.disguised == null) r.disguised = name; return; }
         if (r.payload == null && size >= MIN_PAYLOAD && h.length == SAMPLE && !knownFormat(h) && entropy(h, h.length) > 7.98) r.payload = name;
     }
 
