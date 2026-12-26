@@ -46,6 +46,14 @@ final class DnsWire {
         return b.length() == 0 ? null : b.toString().toLowerCase(Locale.ROOT);
     }
 
+    /**
+     * 3.0.3: names through which a phone or a browser learns that it may ask another, encrypted DNS server directly, past the filter.
+     * "resolver.arpa" must not be passed on by a DNS forwarder (RFC 9462, 6.1); the other is Mozilla's sign for "this network filters names".
+     */
+    static boolean detour(String name) {
+        return name != null && (name.equals("resolver.arpa") || name.endsWith(".resolver.arpa") || name.equals("use-application-dns.net"));
+    }
+
     /** An answer without records: the question comes back with this result code. */
     static byte[] answer(byte[] p, int off, int len, int rcode) {
         int end = off + 12;

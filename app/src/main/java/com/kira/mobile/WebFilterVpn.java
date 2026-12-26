@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class WebFilterVpn extends VpnService {
     public static final String ACTION_START = "com.kira.mobile.VPN_START", ACTION_STOP = "com.kira.mobile.VPN_STOP";
     private static final String TAG = "KiraFilter";
-    private static final String TUN_ADDR = "10.111.222.1", DNS_ADDR = "10.111.222.2";
+    private static final String TUN_ADDR = "10.111.222.1", DNS_ADDR = "10.111.222.2", DNS_ADDR_2 = "10.111.222.3";
     private static volatile boolean running;
     /** 3.0.0: questions waiting for an answer. An app that asks without end can no longer fill the memory: what does not fit is dropped and asked again by the app. */
     private static final int QUEUE = 256;
@@ -109,7 +109,7 @@ public final class WebFilterVpn extends VpnService {
             synchronized (cache) { cache.clear(); }
             userBlocked = AutoQuarantine.blocked(this);
             logApps = Prefs.dnsPerApp(this);
-            if (tun != null) return START_STICKY;
+            if (tun != null) { if (intent.getBooleanExtra(EXTRA_REOPEN, false)) reopen(); return START_STICKY; }
         }
         // Android restarts the service without an intent: only if the filter was on
         if (intent == null && !Prefs.of(this).getBoolean("web_filter", false)) { shutdown(); stopSelf(); return START_NOT_STICKY; }
@@ -194,12 +194,20 @@ public final class WebFilterVpn extends VpnService {
         return false;
     }
 
+    /**
+     * 3.0.3: every start uses the other address. Android then forgets the names it already knew; otherwise a site opened before
+     * the filter (or before a category was turned on) would keep opening from Android's memory.
+     */
+    private boolean secondAddress;
+
     private void establish() throws Exception {
+        secondAddress = !secondAddress;
+        String dnsAddr = secondAddress ? DNS_ADDR_2 : DNS_ADDR;
         Builder b = new Builder()
             .setSession("Kira – filtru web")
             .addAddress(TUN_ADDR, 32)
-            .addDnsServer(DNS_ADDR)
-            .addRoute(DNS_ADDR, 32)
+            .addDnsServer(dnsAddr)
+            .addRoute(dnsAddr, 32)
             .allowFamily(OsConstants.AF_INET6)      // 3.0.2: without this Android blocks ALL IPv6 traffic while the filter is on
             .setBlocking(true)
             .setMtu(1500);
@@ -215,6 +223,21 @@ public final class WebFilterVpn extends VpnService {
         Prefs.of(this).edit().putBoolean("web_filter", true).apply();
         reader = new Thread(new Runnable() { @Override public void run() { loop(); } }, "kira-dns");
         reader.start();
+    }
+
+    /** A category was turned on or off: a new tunnel replaces the old one, so that Android and the browsers ask for every name again. */
+    private void reopen() {
+        new Thread(new Runnable() { @Override public void run() {
+            synchronized (WebFilterVpn.this) {
+                if (!running || stopAsked) return;
+                ParcelFileDescriptor old = tun;
+                ExecutorService oldPool = pool;
+                try { establish(); }
+                catch (Throwable e) { Log.e(TAG, "cannot reopen", e); tun = old; giveUp("Android nu a repornit VPN-ul local. Încearcă din nou."); return; }
+                if (oldPool != null) oldPool.shutdownNow();
+                try { old.close(); } catch (Exception ignored) {}
+            }
+        } }, "kira-dns-reopen").start();
     }
 
     private void loop() {
@@ -249,6 +272,12 @@ public final class WebFilterVpn extends VpnService {
         if (dnsLen < 12) return;
         asked.incrementAndGet();
         final String qname = DnsWire.qname(pkt, dnsOff, dnsLen);
+        if (DnsWire.detour(qname)) {
+            byte[] dns = DnsWire.answer(pkt, dnsOff, dnsLen, DnsWire.NXDOMAIN);
+            reply(pkt, ihl, dns, dns.length);
+            answered.incrementAndGet();
+            return;
+        }
         final boolean isBlocked = qname != null && blocked(qname);
         final SystemDefense.Ioc c2 = isBlocked ? SystemDefense.get(this).domain(qname) : null;
         if (c2 != null) c2Alert(pkt, ihl, qname, c2);                       // 2.7.0: always, even without the per-app log
@@ -441,14 +470,27 @@ public final class WebFilterVpn extends VpnService {
             res = (Prefs.of(this).getBoolean("filter_threats", true) && (cats.contains("threat") || cats.contains("scam")))
                 || (Prefs.filterAdult(this) && cats.contains("adult"))
                 || (Prefs.filterGambling(this) && cats.contains("gambling"));
-        } catch (Exception ignored) {}
+        } catch (Exception e) { Log.w(TAG, "list not read", e); return res; }     // not remembered: the next question looks again
         synchronized (cache) { cache.put(host, res); }
         return res;
     }
 
     /** Clears cached decisions after the user changes the categories. */
-    static void settingsChanged(Context c) {
-        if (running) c.startService(new Intent(c, WebFilterVpn.class).setAction("com.kira.mobile.VPN_REFRESH"));
+    static void settingsChanged(Context c) { refresh(c, false); }
+    static void categoriesChanged(Context c) { refresh(c, true); }
+    private static void refresh(Context c, boolean reopen) {
+        if (running) c.startService(new Intent(c, WebFilterVpn.class).setAction("com.kira.mobile.VPN_REFRESH").putExtra(EXTRA_REOPEN, reopen));
+    }
+    private static final String EXTRA_REOPEN = "reopen";
+
+    /** The fixed "DNS privat" server set in Android, or null. Names asked through it go encrypted past any DNS filter. */
+    static String privateDns(Context c) {
+        if (Build.VERSION.SDK_INT < 28) return null;
+        try {
+            ConnectivityManager cm = c.getSystemService(ConnectivityManager.class);
+            LinkProperties lp = cm.getLinkProperties(cm.getActiveNetwork());
+            return lp == null ? null : lp.getPrivateDnsServerName();
+        } catch (Exception e) { return null; }
     }
 
     /**
