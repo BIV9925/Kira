@@ -81,6 +81,9 @@ public final class WebFilterVpn extends VpnService {
     /** The start is being prepared: the check that names can really be resolved takes up to a few seconds. */
     static boolean isStarting() { return starting; }
 
+    /** Changes whenever the filter page has something new to show. */
+    static String signature() { return running + "|" + starting + "|" + problem + "|" + asked + "|" + answered + "|" + failed; }
+
     /** byUser = started from the screen: without any usable connection it is refused, with an explanation. After a restart of the phone Wi-Fi may simply come later. */
     public static void start(Context c, boolean byUser) {
         problem = null;
